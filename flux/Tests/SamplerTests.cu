@@ -189,30 +189,49 @@ makeLightSampler(std::span<float const> cdf, std::vector<flux::AliasBin> &bins) 
     };
 }
 
-/// Returns a light whose box spans \p lower to \p upper.
-[[nodiscard]] flux::LightBounds makeLight(flux::Vec3f lower, flux::Vec3f upper, float power) {
-    return {.bounds = {.lower = lower, .upper = upper}, .power = power};
+[[nodiscard]] flux::LightBounds makeLight(
+    flux::Vec3f lower, flux::Vec3f upper, float power, flux::DirectionCone normalBounds = {},
+    bool twoSided = false
+) {
+    return {
+        .bounds = {.lower = lower, .upper = upper},
+        .normalBounds = normalBounds,
+        .power = power,
+        .twoSided = twoSided,
+    };
 }
 
-/// \brief Expects that each light of \p tree takes the share of all the unit samples at
-/// \p position that its \c pmf gives, that \c sample returns that \c pmf, and that the \c pmf
-/// of the lights sums to 1.
-///
-/// The unit samples that select a light form one run, since each choice compares a remapped
-/// sample, which grows with \c u, against a threshold. A run of \f$P \cdot 2^{24}\f$ grid steps
-/// holds that many samples, within 1 at each end. Rounding the remap moves each end by less than
-/// one grid step per level, and the product of \c pmf errs by less than 2 grid steps per level
-/// relative to its value. With a depth below the number of leaves \f$L\f$, a count therefore
-/// differs from \f$pmf \cdot 2^{24}\f$ by at most \f$2 + 4 (L - 1)\f$, and the sum of the
-/// \c pmf from 1 by at most \f$(2 (L - 1) + n) \cdot 2^{-24}\f$, over \f$n\f$ lights. A light of
-/// \c pmf 0 is never selected. \c sample and \c pmf multiply the same factors in opposite orders,
-/// so they differ by at most \f$2 (L - 1) \cdot 2^{-24}\f$ relative to the \c pmf.
-void expectSelectionsMatchPMF(flux::LightTree tree, flux::Vec3f position) {
+[[nodiscard]] flux::DirectionCone facing(flux::Vec3f axis) {
+    return {.axis = axis, .cosTheta = 1.0F};
+}
+
+void expectNodesBoundTheirLight(
+    flux::LightTree tree, flux::Vec3f position, flux::Vec3f normal, std::uint32_t light
+) {
+    auto const leaf = tree.leaves[light];
+    if (leaf == flux::LightTree::invalidNode ||
+        !(tree.nodes[leaf].lightBounds.importance(position, normal) > 0.0F))
+        return;
+    for (auto node = tree.parents[leaf]; node != flux::LightTree::invalidNode;
+         node = tree.parents[node])
+        EXPECT_GT(tree.nodes[node].lightBounds.importance(position, normal), 0.0F)
+            << light << ' ' << node;
+}
+
+std::uint32_t expectSelectionsMatchPMF(
+    flux::LightTree tree, flux::Vec3f position, flux::Vec3f normal = flux::Vec3f{0.0F}
+) {
     std::vector<std::uint32_t> counts(tree.numLights);
     std::vector<float> samplePMFs(tree.numLights);
+    std::uint32_t numFailures = 0;
     for (std::uint32_t index = 0; index < numUnitSamples; ++index) {
         float pmf;
-        auto const light = tree.sample(position, unitSample(index), pmf);
+        auto const light = tree.sample(position, normal, unitSample(index), pmf);
+        if (light == flux::LightTree::invalidSlot) {
+            ++numFailures;
+            EXPECT_EQ(pmf, 0.0F);
+            continue;
+        }
         ++counts.at(light);
         samplePMFs[light] = pmf;
     }
@@ -221,16 +240,19 @@ void expectSelectionsMatchPMF(flux::LightTree tree, flux::Vec3f position) {
     auto const countTolerance = 2.0F + 4.0F * maxDepth;
     auto sum = 0.0F;
     for (std::uint32_t light = 0; light < tree.numLights; ++light) {
-        auto const pmf = tree.pmf(position, light);
+        auto const pmf = tree.pmf(position, normal, light);
         if (pmf == 0.0F)
             EXPECT_EQ(counts[light], 0U) << light;
         EXPECT_NEAR(static_cast<float>(counts[light]), pmf * 0x1p24F, countTolerance) << light;
         if (counts[light] != 0)
             EXPECT_NEAR(samplePMFs[light], pmf, 2.0F * maxDepth * 0x1p-24F * pmf) << light;
+        expectNodesBoundTheirLight(tree, position, normal, light);
         sum += pmf;
     }
     auto const sumTolerance = (2.0F * maxDepth + static_cast<float>(tree.numLights)) * 0x1p-24F;
-    EXPECT_NEAR(sum, 1.0F, sumTolerance);
+    if (numFailures == 0)
+        EXPECT_NEAR(sum, 1.0F, sumTolerance);
+    return numFailures;
 }
 
 // Weights 3, 3, 0, 2 over 8 give every bin a threshold of 0, 1/2 or 1, so that a count over all
@@ -445,7 +467,7 @@ TEST(SamplerTests, SelectsEachLightWithItsProbability) {
 }
 
 TEST(SamplerTests, TreeSelectsEachLightWithItsPMF) {
-    // Boxes and point lights. Light 3 has no power and coincides with lights 2 and 4.
+    auto const zero = flux::Vec3f{0.0F};
     auto const lights = std::array{
         makeLight({0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F}, 4.0F),
         makeLight({4.0F, 0.0F, 0.0F}, {6.0F, 2.0F, 1.0F}, 2.0F),
@@ -454,6 +476,8 @@ TEST(SamplerTests, TreeSelectsEachLightWithItsPMF) {
         makeLight({0.0F, 5.0F, 0.0F}, {0.0F, 5.0F, 0.0F}, 2.0F),
         makeLight({8.0F, 1.0F, 0.0F}, {8.0F, 1.0F, 0.0F}, 3.0F),
         makeLight({2.0F, -3.0F, 1.0F}, {2.0F, -3.0F, 1.0F}, 1.0F),
+        makeLight({-6.0F, 0.0F, 0.0F}, {-6.0F, 0.0F, 0.0F}, 2.0F, facing({1.0F, 0.0F, 0.0F})),
+        makeLight({-6.0F, 0.0F, 0.0F}, {-6.0F, 0.0F, 0.0F}, 2.0F, facing({-1.0F, 0.0F, 0.0F})),
     };
     auto const data = flux::buildLightTree(lights);
     auto const tree = makeLightTree(data);
@@ -467,41 +491,84 @@ TEST(SamplerTests, TreeSelectsEachLightWithItsPMF) {
         SCOPED_TRACE(
             testing::Message() << position.x() << ' ' << position.y() << ' ' << position.z()
         );
-        expectSelectionsMatchPMF(tree, position);
-        EXPECT_EQ(tree.pmf(position, 3), 0.0F);
-        EXPECT_EQ(tree.pmf(position, lights.size()), 0.0F);
+        (void)expectSelectionsMatchPMF(tree, position);
+        EXPECT_EQ(tree.pmf(position, zero, 3), 0.0F);
+        EXPECT_EQ(tree.pmf(position, zero, lights.size()), 0.0F);
     }
+
+    auto const beside = flux::Vec3f{-6.0F, 2.0F, 0.0F};
+    EXPECT_GT(expectSelectionsMatchPMF(tree, beside), 0U);
+    EXPECT_EQ(tree.pmf(beside, zero, 7), 0.0F);
 }
 
-TEST(SamplerTests, TreeWeighsEachChildByPowerOverSquaredDistance) {
+TEST(SamplerTests, TreeWeighsEachChildByItsImportance) {
     auto const origin = flux::Vec3f{0.0F, 0.0F, 0.0F};
+    auto const pmf = [&](std::span<flux::LightBounds const> lights, flux::Vec3f normal = {}) {
+        auto const data = flux::buildLightTree(lights);
+        return makeLightTree(data).pmf(origin, normal, 0);
+    };
 
-    // Equal powers at distances 1 and 2: importances 1 and 1/4.
-    auto const distances = std::array{
+    EXPECT_FLOAT_EQ(
+        pmf(std::array{
+            makeLight({1.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, 1.0F),
+            makeLight({-2.0F, 0.0F, 0.0F}, {-2.0F, 0.0F, 0.0F}, 1.0F),
+        }),
+        0.8F
+    );
+
+    EXPECT_FLOAT_EQ(
+        pmf(std::array{
+            makeLight({-1.0F, -1.0F, -1.0F}, {1.0F, 1.0F, 1.0F}, 1.0F, facing({1.0F, 0.0F, 0.0F})),
+            makeLight({3.0F, 0.0F, 0.0F}, {3.0F, 0.0F, 0.0F}, 1.0F),
+        }),
+        0.75F
+    );
+
+    EXPECT_FLOAT_EQ(
+        pmf(std::array{
+            makeLight({-1.0F, 0.0F, 0.0F}, {-1.0F, 0.0F, 0.0F}, 1.0F),
+            makeLight({2.0F, 0.0F, 0.0F}, {2.0F, 0.0F, 0.0F}, 2.0F),
+            makeLight({2.0F, 0.0F, 0.0F}, {2.0F, 0.0F, 0.0F}, 2.0F),
+        }),
+        0.5F
+    );
+
+    auto const toward =
+        makeLight({1.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, 1.0F, facing({-1.0F, 0.0F, 0.0F}));
+    auto const away =
+        makeLight({-1.0F, 0.0F, 0.0F}, {-1.0F, 0.0F, 0.0F}, 1.0F, facing({-1.0F, 0.0F, 0.0F}));
+    auto twoSided = away;
+    twoSided.twoSided = true;
+    EXPECT_EQ(pmf(std::array{toward, away}), 1.0F);
+    EXPECT_EQ(pmf(std::array{toward, twoSided}), 0.5F);
+
+    auto const sideways = std::array{
         makeLight({1.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, 1.0F),
-        makeLight({-2.0F, 0.0F, 0.0F}, {-2.0F, 0.0F, 0.0F}, 1.0F),
+        makeLight({0.0F, -1.0F, 0.0F}, {0.0F, -1.0F, 0.0F}, 1.0F),
     };
-    auto const distanceData = flux::buildLightTree(distances);
-    EXPECT_FLOAT_EQ(makeLightTree(distanceData).pmf(origin, 0), 0.8F);
+    EXPECT_EQ(pmf(sideways, {0.0F, 1.0F, 0.0F}), 0.0F);
+    EXPECT_EQ(pmf(sideways), 0.5F);
 
-    // Inside a box whose squared half diagonal is 3, beside a light at squared distance 9:
-    // importances 1/3 and 1/9.
-    auto const clamped = std::array{
-        makeLight({-1.0F, -1.0F, -1.0F}, {1.0F, 1.0F, 1.0F}, 1.0F),
-        makeLight({3.0F, 0.0F, 0.0F}, {3.0F, 0.0F, 0.0F}, 1.0F),
+    auto const across = flux::Vec3f{0.0F, 1.0F, 0.0F};
+    auto const point = makeLight({0.0F, 5.0F, 0.0F}, {0.0F, 5.0F, 0.0F}, 1.0F);
+    auto const box = makeLight({3.0F, -2.0F, -1.0F}, {7.0F, 2.0F, 1.0F}, 1.0F);
+    auto tilted = box;
+    tilted.normalBounds = {
+        .axis = flux::Vec3f{1.0F, 1.0F, 0.0F}.normalize(), .cosTheta = std::sqrt(0.5F)
     };
-    auto const clampedData = flux::buildLightTree(clamped);
-    EXPECT_FLOAT_EQ(makeLightTree(clampedData).pmf(origin, 0), 0.75F);
+    EXPECT_NEAR(pmf(std::array{tilted, point}), 0.375F, 1.0e-6F);
+    EXPECT_FLOAT_EQ(pmf(std::array{box, point}, across), 0.375F);
 
-    // Two lights of power 2 at distance 2 form a node of power 4 and importance 1, beside a light
-    // of importance 1.
-    auto const summed = std::array{
-        makeLight({-1.0F, 0.0F, 0.0F}, {-1.0F, 0.0F, 0.0F}, 1.0F),
-        makeLight({2.0F, 0.0F, 0.0F}, {2.0F, 0.0F, 0.0F}, 2.0F),
-        makeLight({2.0F, 0.0F, 0.0F}, {2.0F, 0.0F, 0.0F}, 2.0F),
-    };
-    auto const summedData = flux::buildLightTree(summed);
-    EXPECT_FLOAT_EQ(makeLightTree(summedData).pmf(origin, 0), 0.5F);
+    auto const quarterData = flux::buildLightTree(
+        std::array{
+            makeLight(origin, origin, 1.0F, facing({1.0F, 0.0F, 0.0F})),
+            makeLight(origin, origin, 1.0F, facing({0.0F, 1.0F, 0.0F})),
+        }
+    );
+    EXPECT_FLOAT_EQ(
+        quarterData.nodes[0].lightBounds.importance({3.0F, -3.0F, 0.0F}, {}),
+        2.0F * std::sqrt(0.5F) / 18.0F
+    );
 }
 
 TEST(SamplerTests, TreeLetsEveryLightTakePartWhenNoPowerIsPositive) {
@@ -514,29 +581,39 @@ TEST(SamplerTests, TreeLetsEveryLightTakePartWhenNoPowerIsPositive) {
     auto const tree = makeLightTree(data);
 
     auto const position = flux::Vec3f{2.0F, 2.0F, 2.0F};
-    expectSelectionsMatchPMF(tree, position);
+    (void)expectSelectionsMatchPMF(tree, position);
     for (std::uint32_t light = 0; light < lights.size(); ++light)
-        EXPECT_GT(tree.pmf(position, light), 0.0F) << light;
+        EXPECT_GT(tree.pmf(position, flux::Vec3f{0.0F}, light), 0.0F) << light;
 }
 
-TEST(SamplerTests, TreeOfOneLightSelectsItAndEmptyTreeSelectsNothing) {
+TEST(SamplerTests, TreeOfOneLightSelectsItUnlessItFacesAwayAndEmptyTreeSelectsNothing) {
     auto const position = flux::Vec3f{2.0F, 2.0F, 2.0F};
+    auto const zero = flux::Vec3f{0.0F};
     auto const single = std::array{makeLight({0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F}, 4.0F)};
     auto const singleData = flux::buildLightTree(single);
     auto const singleTree = makeLightTree(singleData);
     for (auto const u : {0.0F, std::nextafter(1.0F, 0.0F)}) {
         float pmf;
-        EXPECT_EQ(singleTree.sample(position, u, pmf), 0U);
+        EXPECT_EQ(singleTree.sample(position, zero, u, pmf), 0U);
         EXPECT_EQ(pmf, 1.0F);
     }
-    EXPECT_EQ(singleTree.pmf(position, 0), 1.0F);
+    EXPECT_EQ(singleTree.pmf(position, zero, 0), 1.0F);
+
+    auto const away = std::array{
+        makeLight({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F}, 4.0F, facing({0.0F, 0.0F, -1.0F}))
+    };
+    auto const awayData = flux::buildLightTree(away);
+    auto const awayTree = makeLightTree(awayData);
+    float pmf;
+    EXPECT_EQ(awayTree.sample(position, zero, 0.0F, pmf), flux::LightTree::invalidSlot);
+    EXPECT_EQ(pmf, 0.0F);
+    EXPECT_EQ(awayTree.pmf(position, zero, 0), 0.0F);
 
     auto const emptyData = flux::buildLightTree({});
     auto const emptyTree = makeLightTree(emptyData);
-    float pmf;
-    EXPECT_EQ(emptyTree.sample(position, 0.0F, pmf), flux::LightTree::invalidSlot);
+    EXPECT_EQ(emptyTree.sample(position, zero, 0.0F, pmf), flux::LightTree::invalidSlot);
     EXPECT_EQ(pmf, 0.0F);
-    EXPECT_EQ(emptyTree.pmf(position, 0), 0.0F);
+    EXPECT_EQ(emptyTree.pmf(position, zero, 0), 0.0F);
 }
 
 TEST(SamplerTests, RemapsAliasSamplesUniformly) {

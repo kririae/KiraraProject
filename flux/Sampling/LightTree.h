@@ -14,33 +14,88 @@
 #include "kira/Compiler.h"
 
 namespace flux {
-/// \brief The world box and the power of one light, from which \c buildLightTree builds a tree.
+/// \brief Cosine of the largest angle between a normal of a light and a direction it emits to.
+inline constexpr float cosEmissionSpread = 0.0F;
+
+/// \brief The world box, the normals, and the power of a set of lights.
 struct LightBounds {
     Bounds3f bounds;
+    /// Cone that holds the world normals of the lights.
+    DirectionCone normalBounds;
     float power{};
+    bool twoSided{};
+
+public:
+    [[nodiscard]] bool operator==(LightBounds const &) const = default;
+
+    void extend(LightBounds const &lights) noexcept;
+
+    [[nodiscard]] KIRA_HOST_DEVICE float importance(Vec3f position, Vec3f normal) const noexcept {
+        auto const center = bounds.getCenter();
+        auto const squaredRadius = bounds.getDiagonal().norm2() * 0.25F;
+        auto const squaredDistance = (position - center).norm2();
+        if (squaredDistance <= squaredRadius)
+            return power / squaredRadius;
+
+        auto const fromLight = (position - center) / std::sqrt(squaredDistance);
+        auto const squaredSinBox = squaredRadius / squaredDistance;
+        auto const boxAngle = Vec2f{std::sqrt(1.0F - squaredSinBox), std::sqrt(squaredSinBox)};
+        auto cosEmit = 1.0F;
+        if (normalBounds.cosTheta > -1.0F) {
+            auto cosToAxis = normalBounds.axis.dot(fromLight);
+            if (twoSided)
+                cosToAxis = std::abs(cosToAxis);
+            auto const emitAngle = subtractAngles(
+                subtractAngles(makeAngle(cosToAxis), makeAngle(normalBounds.cosTheta)), boxAngle
+            );
+            if (emitAngle.x() <= cosEmissionSpread)
+                return 0.0F;
+            cosEmit = emitAngle.x();
+        }
+
+        auto const importance = power * cosEmit / squaredDistance;
+        if (!(normal.norm2() > 0.0F))
+            return importance;
+        auto const receiveAngle =
+            subtractAngles(makeAngle(std::abs(fromLight.dot(normal))), boxAngle);
+        return importance * std::max(receiveAngle.x(), 0.0F);
+    }
+
+private:
+    [[nodiscard]] KIRA_HOST_DEVICE static Vec2f makeAngle(float cosine) noexcept {
+        return {cosine, std::sqrt(std::max(1.0F - cosine * cosine, 0.0F))};
+    }
+
+    [[nodiscard]] KIRA_HOST_DEVICE static Vec2f subtractAngles(Vec2f a, Vec2f b) noexcept {
+        if (a.x() > b.x())
+            return {1.0F, 0.0F};
+        return {a.x() * b.x() + a.y() * b.y(), a.y() * b.x() - a.x() * b.y()};
+    }
 };
 
 /// \brief One node of a light tree, over the lights below it.
 ///
 /// Nodes are in depth-first order: the left child of an interior node is the next node.
 struct LightTreeNode {
-    /// Union of the boxes of the lights below.
-    Bounds3f bounds;
-    /// Sum of the powers of the lights below.
-    float power{};
-    /// Right child of an interior node, or the slot of the light of a leaf.
+    static constexpr std::uint32_t leafBit = 1U << 31U;
+
+    LightBounds lightBounds;
+    /// Right child of an interior node, or \c leafBit with the slot of the light of a leaf.
     std::uint32_t childOrSlot{};
-    bool isLeaf{};
 
 public:
     [[nodiscard]] bool operator==(LightTreeNode const &) const = default;
 
-    /// \brief Returns the power over the squared distance from \p position to the center, which
-    /// is bounded below by the squared half diagonal.
-    [[nodiscard]] KIRA_HOST_DEVICE float importance(Vec3f position) const noexcept {
-        auto const squaredDistance = (position - bounds.getCenter()).norm2();
-        auto const squaredHalfDiagonal = bounds.getDiagonal().norm2() * 0.25F;
-        return power / std::max(squaredDistance, squaredHalfDiagonal);
+    [[nodiscard]] KIRA_HOST_DEVICE bool isLeaf() const noexcept {
+        return (childOrSlot & leafBit) != 0;
+    }
+
+    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t getRightChild() const noexcept {
+        return childOrSlot;
+    }
+
+    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t getSlot() const noexcept {
+        return childOrSlot & ~leafBit;
     }
 };
 
@@ -63,70 +118,72 @@ struct LightTree {
     std::uint32_t numLights{};
 
 public:
-    /// \brief Selects one light by its importance at \p position.
-    ///
-    /// An empty tree returns an invalid selection.
-    ///
-    /// Each choice consumes bits of \p u. A light whose probability falls below the step of the
-    /// bits left may never be selected, while \c pmf returns it.
     /// \pre \p u is in \f$[0,1)\f$.
     [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t
-    sample(Vec3f position, float u, float &pmfValue) const noexcept {
-        if (numNodes == 0) {
-            pmfValue = 0.0F;
+    sample(Vec3f position, Vec3f normal, float u, float &pmfValue) const noexcept {
+        pmfValue = 0.0F;
+        if (numNodes == 0 ||
+            (numNodes == 1 && !(nodes[0].lightBounds.importance(position, normal) > 0.0F)))
             return invalidSlot;
-        }
 
         auto const belowOne = std::nextafter(1.0F, 0.0F);
         std::uint32_t node = 0;
-        pmfValue = 1.0F;
-        while (!nodes[node].isLeaf) {
-            auto const left = computeLeftProbability(position, node);
-            if (u < left) {
-                u = std::min(u / left, belowOne);
-                pmfValue *= left;
+        auto probability = 1.0F;
+        while (!nodes[node].isLeaf()) {
+            auto const children = computeChildProbabilities(position, normal, node);
+            if (children.left == 0.0F && children.right == 0.0F)
+                return invalidSlot;
+
+            if (u < children.left) {
+                u = std::min(u / children.left, belowOne);
+                probability *= children.left;
                 node += 1;
             } else {
-                u = std::min((u - left) / (1.0F - left), belowOne);
-                pmfValue *= 1.0F - left;
-                node = nodes[node].childOrSlot;
+                u = std::min((u - children.left) / children.right, belowOne);
+                probability *= children.right;
+                node = nodes[node].getRightChild();
             }
         }
-        return nodes[node].childOrSlot;
+        pmfValue = probability;
+        return nodes[node].getSlot();
     }
 
-    /// \brief Returns the selection probability of \p slot at \p position.
-    ///
-    /// Returns zero when \p slot is outside the tree or takes no part.
-    [[nodiscard]] KIRA_HOST_DEVICE float pmf(Vec3f position, std::uint32_t slot) const noexcept {
+    [[nodiscard]] KIRA_HOST_DEVICE float
+    pmf(Vec3f position, Vec3f normal, std::uint32_t slot) const noexcept {
         if (slot >= numLights)
             return 0.0F;
         auto node = leaves[slot];
         if (node == invalidNode)
             return 0.0F;
+        if (numNodes == 1)
+            return nodes[0].lightBounds.importance(position, normal) > 0.0F ? 1.0F : 0.0F;
 
         auto probability = 1.0F;
         for (auto parent = parents[node]; parent != invalidNode; parent = parents[node]) {
-            auto const left = computeLeftProbability(position, parent);
-            probability *= node == parent + 1 ? left : 1.0F - left;
+            auto const children = computeChildProbabilities(position, normal, parent);
+            probability *= node == parent + 1 ? children.left : children.right;
             node = parent;
         }
         return probability;
     }
 
 private:
-    /// \brief Returns the probability that a selection at \p position takes the left child of
-    /// the interior node \p node, in proportion to the importances of the two children.
-    ///
-    /// It is one half where the importances are equal, which includes both zero and both
-    /// infinite.
-    [[nodiscard]] KIRA_HOST_DEVICE float
-    computeLeftProbability(Vec3f position, std::uint32_t node) const noexcept {
-        auto const leftImportance = nodes[node + 1].importance(position);
-        auto const rightImportance = nodes[nodes[node].childOrSlot].importance(position);
-        if (leftImportance == rightImportance)
-            return 0.5F;
-        return 1.0F / (1.0F + rightImportance / leftImportance);
+    struct ChildProbabilities {
+        float left;
+        float right;
+    };
+
+    [[nodiscard]] KIRA_HOST_DEVICE ChildProbabilities
+    computeChildProbabilities(Vec3f position, Vec3f normal, std::uint32_t node) const noexcept {
+        auto const leftImportance = nodes[node + 1].lightBounds.importance(position, normal);
+        auto const rightImportance =
+            nodes[nodes[node].getRightChild()].lightBounds.importance(position, normal);
+        if (leftImportance == rightImportance) {
+            auto const half = leftImportance == 0.0F ? 0.0F : 0.5F;
+            return {.left = half, .right = half};
+        }
+        auto const left = 1.0F / (1.0F + rightImportance / leftImportance);
+        return {.left = left, .right = 1.0F - left};
     }
 };
 

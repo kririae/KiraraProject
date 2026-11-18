@@ -6,6 +6,7 @@
 #include "flux/Core/Logging.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/LightSampler.h"
+#include "flux/Shading/EDF.h"
 #include "kira/Assertions.h"
 
 namespace flux {
@@ -42,10 +43,10 @@ void LightTableData::build(
         powers.push_back(power);
         return slot;
     };
-    auto const addBoundedSlot = [&](LightHandle handle, float power, Bounds3f const &bounds) {
-        auto const slot = addSlot(handle, power);
+    auto const addBoundedSlot = [&](LightHandle handle, LightBounds const &bounds) {
+        auto const slot = addSlot(handle, bounds.power);
         if (slot != invalidSlot)
-            boundedLights.push_back({.bounds = bounds, .power = power});
+            boundedLights.push_back(bounds);
         return slot;
     };
 
@@ -62,8 +63,12 @@ void LightTableData::build(
             auto const impl = point->getImpl();
             lights.points.push_back(impl);
             (void)addBoundedSlot(
-                {.type = LightType::Point, .index = pointIndex}, point->estimatePower(),
-                {.lower = impl.position, .upper = impl.position}
+                {.type = LightType::Point, .index = pointIndex},
+                {
+                    .bounds = {.lower = impl.position, .upper = impl.position},
+                    .normalBounds = {},
+                    .power = point->estimatePower(),
+                }
             );
             break;
         }
@@ -82,8 +87,13 @@ void LightTableData::build(
         auto const index = context.getIndex<Primitive>(primitive->getContextId());
         lights.primVolumeScales[index] = primitive->getVolumeScale();
         slots.primSlots[index] = addBoundedSlot(
-            {.type = LightType::Primitive, .index = index}, primitive->estimatePower(),
-            primitive->getWorldBounds()
+            {.type = LightType::Primitive, .index = index},
+            {
+                .bounds = primitive->getWorldBounds(),
+                .normalBounds = primitive->getWorldNormalBounds(),
+                .power = primitive->estimatePower(),
+                .twoSided = primitive->getEDF()->isTwoSided(),
+            }
         );
     }
 

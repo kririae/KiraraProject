@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <compare>
 #include <cstddef>
+#include <numbers>
 #include <optional>
 
 namespace flux {
@@ -11,21 +13,9 @@ namespace {
 constexpr int numBuckets = 12;
 
 struct BuildLight {
-    Bounds3f bounds;
+    LightBounds bounds;
     Vec3f centroid;
-    float power;
     std::uint32_t slot;
-};
-
-struct Bucket {
-    Bounds3f bounds;
-    float power{};
-
-public:
-    void extend(Bucket const &bucket) noexcept {
-        bounds.extend(bucket.bounds);
-        power += bucket.power;
-    }
 };
 
 struct Split {
@@ -40,37 +30,47 @@ std::size_t findBucket(Bounds3f const &centroidBounds, Vec3f centroid, std::size
     return static_cast<std::size_t>(std::clamp(scaled, 0, numBuckets - 1));
 }
 
-[[nodiscard]] Bucket mergeBuckets(std::span<Bucket const> buckets) {
-    Bucket merged;
+[[nodiscard]] LightBounds mergeBuckets(std::span<LightBounds const> buckets) {
+    LightBounds merged;
     for (auto const &bucket : buckets)
         merged.extend(bucket);
     return merged;
 }
 
-/// \brief Returns the split along \p axis with the least positive cost, if one has a positive
-/// cost.
-///
-/// The cost of a split is the power times the surface area of each side, summed, and scaled by
-/// the longest extent of \p bounds over its extent along \p axis.
+[[nodiscard]] float computeDirectionMeasure(DirectionCone const &normalBounds) {
+    constexpr auto pi = std::numbers::pi_v<float>;
+    auto const cosTheta = std::clamp(normalBounds.cosTheta, -1.0F, 1.0F);
+    auto const theta = std::acos(cosTheta);
+    auto const spread = std::min(theta + std::acos(cosEmissionSpread), pi);
+    auto const sinTheta = std::sqrt(1.0F - cosTheta * cosTheta);
+    return 2.0F * pi * (1.0F - cosTheta) +
+           pi / 2.0F *
+               (2.0F * spread * sinTheta - std::cos(theta - 2.0F * spread) -
+                2.0F * theta * sinTheta + cosTheta);
+}
+
 std::optional<Split> findCheapestSplitAlong(
     std::span<BuildLight const> lights, Bounds3f const &bounds, Bounds3f const &centroidBounds,
     std::size_t axis
 ) {
-    std::array<Bucket, numBuckets> buckets{};
-    for (auto const &light : lights) {
-        buckets[findBucket(centroidBounds, light.centroid, axis)].extend(
-            {.bounds = light.bounds, .power = light.power}
-        );
-    }
+    std::array<LightBounds, numBuckets> buckets{};
+    for (auto const &light : lights)
+        buckets[findBucket(centroidBounds, light.centroid, axis)].extend(light.bounds);
 
+    auto const computeCost = [](LightBounds const &side) {
+        return side.power * computeDirectionMeasure(side.normalBounds) *
+               side.bounds.getSurfaceArea();
+    };
     auto const diagonal = bounds.getDiagonal();
     auto const aspect = diagonal.hmax() / diagonal[axis];
     std::optional<Split> cheapest;
     for (std::size_t numBelow = 1; numBelow < buckets.size(); ++numBelow) {
         auto const below = mergeBuckets(std::span{buckets}.first(numBelow));
         auto const above = mergeBuckets(std::span{buckets}.subspan(numBelow));
-        auto const cost = aspect * (below.power * below.bounds.getSurfaceArea() +
-                                    above.power * above.bounds.getSurfaceArea());
+        if (below.power == 0.0F || above.power == 0.0F)
+            continue;
+
+        auto const cost = aspect * (computeCost(below) + computeCost(above));
         if (cost > 0.0F && (!cheapest || cost < cheapest->cost))
             cheapest = Split{.cost = cost, .axis = axis, .numBucketsBelow = numBelow};
     }
@@ -114,7 +114,7 @@ std::size_t partitionLights(std::span<BuildLight> lights) {
     Bounds3f bounds;
     Bounds3f centroidBounds;
     for (auto const &light : lights) {
-        bounds.extend(light.bounds);
+        bounds.extend(light.bounds.bounds);
         centroidBounds.extend(light.centroid);
     }
 
@@ -140,16 +140,28 @@ std::vector<BuildLight> selectBuildLights(std::span<LightBounds const> lights) {
         auto const &light = lights[slot];
         if (anyPositive && !(light.power > 0.0F))
             continue;
-        selected.push_back({
-            .bounds = light.bounds,
-            .centroid = light.bounds.getCenter(),
-            .power = anyPositive ? light.power : 1.0F,
-            .slot = slot,
-        });
+        auto bounds = light;
+        if (!anyPositive)
+            bounds.power = 1.0F;
+        selected.push_back({.bounds = bounds, .centroid = light.bounds.getCenter(), .slot = slot});
     }
     return selected;
 }
 } // namespace
+
+void LightBounds::extend(LightBounds const &lights) noexcept {
+    if (lights.power == 0.0F)
+        return;
+    if (power == 0.0F) {
+        *this = lights;
+        return;
+    }
+
+    bounds.extend(lights.bounds);
+    normalBounds.extend(lights.normalBounds);
+    power += lights.power;
+    twoSided = twoSided || lights.twoSided;
+}
 
 LightTreeData buildLightTree(std::span<LightBounds const> lights) {
     LightTreeData tree;
@@ -179,10 +191,8 @@ LightTreeData buildLightTree(std::span<LightBounds const> lights) {
         if (part.size() == 1) {
             auto const &light = part.front();
             tree.nodes.push_back({
-                .bounds = light.bounds,
-                .power = light.power,
-                .childOrSlot = light.slot,
-                .isLeaf = true,
+                .lightBounds = light.bounds,
+                .childOrSlot = LightTreeNode::leafBit | light.slot,
             });
             tree.leaves[light.slot] = index;
             continue;
@@ -194,12 +204,8 @@ LightTreeData buildLightTree(std::span<LightBounds const> lights) {
         stack.push_back({.begin = range.begin, .end = middle, .parent = index});
     }
 
-    // A node follows its parent, so a pass in reverse completes each node before its parent.
-    for (auto node = tree.nodes.size() - 1; node > 0; --node) {
-        auto &parent = tree.nodes[tree.parents[node]];
-        parent.bounds.extend(tree.nodes[node].bounds);
-        parent.power += tree.nodes[node].power;
-    }
+    for (auto node = tree.nodes.size() - 1; node > 0; --node)
+        tree.nodes[tree.parents[node]].lightBounds.extend(tree.nodes[node].lightBounds);
     return tree;
 }
 } // namespace flux

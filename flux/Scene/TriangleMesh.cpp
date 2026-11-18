@@ -83,6 +83,45 @@ template <typename T>
             TriangleMesh::computeVertexNormals(data.vertices->span(), data.triangles->span());
     return data;
 }
+
+[[nodiscard]] DirectionCone
+computeNormalBounds(std::span<Vec3f const> vertices, std::span<Vec3u const> triangles) {
+    auto const computeFaceNormal = [&](std::size_t triangleIndex) {
+        auto const &triangle = triangles[triangleIndex];
+        auto const &vertex0 = vertices[triangle[0u]];
+        auto const faceVector =
+            cross(vertices[triangle[1u]] - vertex0, vertices[triangle[2u]] - vertex0);
+        auto const faceLengthSquared = faceVector.norm2();
+        if (!(faceLengthSquared > 0.0F))
+            return Vec3f{0.0F};
+        return faceVector / std::sqrt(faceLengthSquared);
+    };
+
+    auto const sum = tbb::parallel_deterministic_reduce(
+        tbb::blocked_range<std::size_t>{0, triangles.size(), 1024}, Vec3f{0.0F},
+        [&](auto const &range, Vec3f sum) {
+        for (auto triangle = range.begin(); triangle != range.end(); ++triangle)
+            sum = sum + computeFaceNormal(triangle);
+        return sum;
+    }, std::plus<>{}
+    );
+    if (!(sum.norm2() > 0.0F))
+        return {};
+
+    auto const axis = sum.normalize();
+    auto const cosTheta = tbb::parallel_reduce(
+        tbb::blocked_range<std::size_t>{0, triangles.size()}, 1.0F,
+        [&](auto const &range, float cosTheta) {
+        for (auto triangle = range.begin(); triangle != range.end(); ++triangle) {
+            auto const normal = computeFaceNormal(triangle);
+            if (normal.norm2() > 0.0F)
+                cosTheta = std::min(cosTheta, axis.dot(normal));
+        }
+        return cosTheta;
+    }, [](float a, float b) { return std::min(a, b); }
+    );
+    return {.axis = axis, .cosTheta = cosTheta};
+}
 } // namespace
 
 TriangleMesh::TriangleMesh(TXContext &tx, kira::Properties const &props)
@@ -141,6 +180,8 @@ TriangleMesh::TriangleMesh(TXContext &tx, Data &&data)
         return bounds;
     }
     );
+
+    normalBounds_ = computeNormalBounds(vertices, getTriangles());
 }
 
 void TriangleMesh::checkIndices(Data const &data) {
@@ -220,9 +261,7 @@ Shared<HostBuffer<Vec3f>> TriangleMesh::computeVertexNormals(
 
             previous = previous / std::sqrt(previousLengthSquared);
             next = next / std::sqrt(nextLengthSquared);
-            auto const angle =
-                2.0F * std::atan2((previous - next).norm(), (previous + next).norm());
-            auto const contribution = faceNormal * angle;
+            auto const contribution = faceNormal * angleBetween(previous, next);
             auto &normal = normals[triangle[corner]];
             for (std::size_t component = 0; component < 3; ++component)
                 std::atomic_ref<float>(normal[component])

@@ -65,6 +65,8 @@ public:
     /// and never reaches a device.
     [[nodiscard]] virtual float estimateLuminance() const noexcept = 0;
 
+    [[nodiscard]] virtual bool isTwoSided() const noexcept = 0;
+
 protected:
     /// \brief Creates an EDF of \p type in \p tx.
     EDF(TXContext &tx, EDFType type) : RenderObject(tx), type_(type) {}
@@ -98,6 +100,7 @@ public:
 
     [[nodiscard]] EDF::Impl getImpl() const override;
     [[nodiscard]] float estimateLuminance() const noexcept override;
+    [[nodiscard]] bool isTwoSided() const noexcept override { return false; }
 
 private:
     ConstantEDF(TXContext &tx, kira::Properties const &props);
@@ -142,6 +145,10 @@ public:
     /// Does not estimate the emission, so every shader EDF that may emit reports luminance 1.
     [[nodiscard]] float estimateLuminance() const noexcept override {
         return mayEmit() ? 1.0F : 0.0F;
+    }
+
+    [[nodiscard]] bool isTwoSided() const noexcept override {
+        return asset_->getSpec().twoSidedEmission;
     }
 
 private:

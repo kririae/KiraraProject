@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -53,9 +54,9 @@ namespace {
     );
 }
 
-[[nodiscard]] std::array<float, 12> scaled(float s) {
+[[nodiscard]] std::array<float, 12> scaled(flux::Vec3f s) {
     return {
-        s, 0.0F, 0.0F, 0.0F, 0.0F, s, 0.0F, 0.0F, 0.0F, 0.0F, s, 0.0F,
+        s.x(), 0.0F, 0.0F, 0.0F, 0.0F, s.y(), 0.0F, 0.0F, 0.0F, 0.0F, s.z(), 0.0F,
     };
 }
 
@@ -135,11 +136,12 @@ TEST(LightTableTests, GivesASlotToAShaderEDFOnlyIfItsShaderMayEmit) {
     auto table = flux::LightTableData{};
     table.build(*context, std::nullopt);
 
-    // A shader EDF that may emit weighs 1. One that cannot emit is no light: it has no slot and
-    // no device EDF.
     expectConsistentSlots(scene, table);
-    EXPECT_NEAR(getPmf(table, table.slots.primSlots[0]), 1.0F / 3.0F, 1.0e-6F);
-    EXPECT_NEAR(getPmf(table, table.slots.primSlots[1]), 2.0F / 3.0F, 1.0e-6F);
+    EXPECT_NEAR(getPmf(table, table.slots.primSlots[0]), 0.5F, 1.0e-6F);
+    EXPECT_NEAR(getPmf(table, table.slots.primSlots[1]), 0.5F, 1.0e-6F);
+    auto const &tree = table.slots.tree;
+    EXPECT_TRUE(tree.nodes[tree.leaves[table.slots.primSlots[0]]].lightBounds.twoSided);
+    EXPECT_FALSE(tree.nodes[tree.leaves[table.slots.primSlots[1]]].lightBounds.twoSided);
     EXPECT_EQ(table.slots.primSlots[2], flux::LightTableData::invalidSlot);
     EXPECT_FALSE(scene.primitives[2].hasEDF());
 }
@@ -149,9 +151,9 @@ TEST(LightTableTests, IndexesEmittersByPrimitiveIndexAroundAHole) {
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     auto const edf = makeEDF(*context, {1.0F, 1.0F, 1.0F});
     (void)makePrimitive(*context, mesh, edf);
-    makePrimitive(*context, mesh)->setTransform(scaled(3.0F));
+    makePrimitive(*context, mesh)->setTransform(scaled(flux::Vec3f{3.0F}));
     makePrimitive(*context, mesh, edf)->setVisible(false);
-    makePrimitive(*context, mesh, edf)->setTransform(scaled(2.0F));
+    makePrimitive(*context, mesh, edf)->setTransform(scaled(flux::Vec3f{2.0F}));
 
     auto scene = flux::SceneTableData{};
     scene.build(*context);
@@ -306,6 +308,19 @@ TEST(LightTableTests, BoundsEachLightInWorldSpace) {
             5.0F,
         });
 
+    auto const faces = context->create<flux::TriangleMesh>(flux::TriangleMesh::Data{
+        .vertices = flux::test::sharedBuffer(
+            flux::Vec3f{0.0F, 0.0F, 0.0F}, flux::Vec3f{1.0F, 0.0F, 0.0F},
+            flux::Vec3f{0.0F, 1.0F, 0.0F}, flux::Vec3f{0.0F, 0.0F, 1.0F},
+            flux::Vec3f{2.0F, 0.0F, 0.0F}
+        ),
+        .triangles = flux::test::sharedBuffer(
+            flux::Vec3u{0, 1, 2}, flux::Vec3u{0, 2, 3}, flux::Vec3u{0, 1, 4}
+        ),
+    });
+    makePrimitive(*context, faces, makeEDF(*context, {1.0F, 1.0F, 1.0F}))
+        ->setTransform(scaled(flux::Vec3f{1.0F, 1.0F, -1.0F}));
+
     (void)makePointLight(*context);
 
     auto table = flux::LightTableData{};
@@ -313,17 +328,21 @@ TEST(LightTableTests, BoundsEachLightInWorldSpace) {
     auto const &tree = table.slots.tree;
     ASSERT_EQ(table.slots.firstBoundedSlot, 0);
 
-    // The corners of the triangle's box (0, 0, 0) to (1, 1, 0) map to (3, 4), (4, 5), (2, 5),
-    // and (3, 6) in x and y.
-    auto const &emitter = tree.nodes[tree.leaves[table.slots.primSlots[0]]];
+    auto const &emitter = tree.nodes[tree.leaves[table.slots.primSlots[0]]].lightBounds;
     EXPECT_EQ(emitter.bounds.lower, (flux::Vec3f{2.0F, 4.0F, 5.0F}));
     EXPECT_EQ(emitter.bounds.upper, (flux::Vec3f{4.0F, 6.0F, 5.0F}));
+    EXPECT_EQ(emitter.normalBounds, flux::DirectionCone{});
 
-    // The box of a point light is its position. Point lights take the first bounded slots.
+    auto const &reflected = tree.nodes[tree.leaves[table.slots.primSlots[1]]].lightBounds;
+    auto const expectedAxis = flux::Vec3f{1.0F, 0.0F, -1.0F} / std::sqrt(2.0F);
+    EXPECT_LT((reflected.normalBounds.axis - expectedAxis).norm(), 1.0e-6F);
+    EXPECT_FLOAT_EQ(reflected.normalBounds.cosTheta, 1.0F / std::sqrt(2.0F));
+
     ASSERT_EQ(table.slots.handles[0].type, flux::LightType::Point);
-    auto const &point = tree.nodes[tree.leaves[0]];
+    auto const &point = tree.nodes[tree.leaves[0]].lightBounds;
     EXPECT_EQ(point.bounds.lower, (flux::Vec3f{0.0F, 0.0F, 1.0F}));
     EXPECT_EQ(point.bounds.upper, (flux::Vec3f{0.0F, 0.0F, 1.0F}));
+    EXPECT_EQ(point.normalBounds, flux::DirectionCone{});
 }
 
 TEST(LightTableTests, TreeSamplerSelectsABlackEnvironmentMapAloneAsThePowerSamplerDoes) {

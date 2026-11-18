@@ -99,6 +99,8 @@ public:
 
     [[nodiscard]] virtual Bounds3f getBounds() const noexcept = 0;
 
+    [[nodiscard]] virtual DirectionCone getNormalBounds() const noexcept = 0;
+
 private:
     [[nodiscard]] static Ref<Geometry> create(TXContext &tx, kira::Properties const &props);
 

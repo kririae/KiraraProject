@@ -41,7 +41,7 @@ public:
             slot = root.sample(u, pmfValue, remapped);
             if (slot == firstBoundedSlot) {
                 float treePmf;
-                slot = firstBoundedSlot + tree.sample(ctx.position, remapped, treePmf);
+                slot = firstBoundedSlot + tree.sample(ctx.position, ctx.normal, remapped, treePmf);
                 pmfValue *= treePmf;
             }
         }
@@ -62,7 +62,8 @@ public:
             return power.pmf(slot);
         if (slot < firstBoundedSlot)
             return root.pmf(slot);
-        return root.pmf(firstBoundedSlot) * tree.pmf(ctx.position, slot - firstBoundedSlot);
+        return root.pmf(firstBoundedSlot) *
+               tree.pmf(ctx.position, ctx.normal, slot - firstBoundedSlot);
     }
 };
 

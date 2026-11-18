@@ -110,6 +110,10 @@ KIRA_HOST_DEVICE inline void sinCos(float angle, float &sinValue, float &cosValu
     };
 }
 
+[[nodiscard]] KIRA_HOST_DEVICE inline float angleBetween(Vec3f const &a, Vec3f const &b) noexcept {
+    return 2.0F * std::atan2((a - b).norm(), (a + b).norm());
+}
+
 /// \brief Transforms a point by a row-major 3x4 affine transform.
 ///
 /// \pre \p transform addresses 12 floats.

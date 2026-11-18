@@ -44,6 +44,23 @@ public:
     }
 };
 
+/// \brief A cone of directions: those within an angle of an axis.
+///
+/// The default cone is the whole sphere.
+struct DirectionCone {
+    /// Unit axis.
+    Vec3f axis{0.0F, 0.0F, 1.0F};
+    /// Cosine of the largest angle between the axis and a direction of the cone.
+    float cosTheta{-1.0F};
+
+public:
+    [[nodiscard]] bool operator==(DirectionCone const &) const = default;
+
+    void extend(DirectionCone const &cone) noexcept;
+};
+
 static_assert(std::is_standard_layout_v<Bounds3f>);
 static_assert(std::is_trivially_copyable_v<Bounds3f>);
+static_assert(std::is_standard_layout_v<DirectionCone>);
+static_assert(std::is_trivially_copyable_v<DirectionCone>);
 } // namespace flux

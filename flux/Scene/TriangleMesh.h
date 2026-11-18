@@ -139,6 +139,8 @@ public:
 
     [[nodiscard]] Bounds3f getBounds() const noexcept override { return bounds_; }
 
+    [[nodiscard]] DirectionCone getNormalBounds() const noexcept override { return normalBounds_; }
+
 private:
     /// \brief Builds a mesh from shared host arrays.
     ///
@@ -162,6 +164,7 @@ private:
     Data data_;
     float surfaceArea_{};
     Bounds3f bounds_;
+    DirectionCone normalBounds_;
 };
 
 /// \brief Indexed triangle mesh used during rendering.
