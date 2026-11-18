@@ -115,6 +115,7 @@ add_library(
     Sampling/AliasTable.cpp
     Sampling/Distribution2D.cpp
     Sampling/LightPowerDistribution.cpp
+    Sampling/LightTree.cpp
     Sampling/Sampler.cpp
     Scene/Camera.cpp
     Scene/Context.cpp
