@@ -160,7 +160,8 @@ constexpr std::uint32_t numUnitSamples = 1U << 24U;
     std::vector<std::uint32_t> counts(sampler.numLights);
     for (std::uint32_t index = 0; index < numUnitSamples; ++index) {
         float pmf;
-        ++counts[sampler.sample(unitSample(index), pmf)];
+        float remapped;
+        ++counts[sampler.sample(unitSample(index), pmf, remapped)];
     }
     return counts;
 }
@@ -371,8 +372,9 @@ TEST(SamplerTests, SelectsLightsByPower) {
     auto const sampler = makeLightSampler(powerCDF, bins);
     float firstPMF;
     float lastPMF;
-    auto const first = sampler.sample(0.0F, firstPMF);
-    auto const last = sampler.sample(std::nextafter(1.0F, 0.0F), lastPMF);
+    float remapped;
+    auto const first = sampler.sample(0.0F, firstPMF, remapped);
+    auto const last = sampler.sample(std::nextafter(1.0F, 0.0F), lastPMF, remapped);
     EXPECT_EQ(first, 0);
     EXPECT_EQ(last, 1);
     EXPECT_FLOAT_EQ(firstPMF, 1.0F / 3.0F);
@@ -380,14 +382,21 @@ TEST(SamplerTests, SelectsLightsByPower) {
     EXPECT_FLOAT_EQ(sampler.pmf(first), firstPMF);
     EXPECT_FLOAT_EQ(sampler.pmf(powers.size()), 0.0F);
 
+    float pmf;
+    float aliasRemapped;
+    (void)sampler.sample(0.25F, pmf, remapped);
+    (void)flux::sampleAliasTable(bins.data(), 2, 0.25F, aliasRemapped);
+    EXPECT_EQ(remapped, aliasRemapped);
+
     auto const single = flux::LightPowerDistribution{.numLights = 1};
     float singlePMF;
-    EXPECT_EQ(single.sample(0.5F, singlePMF), 0);
+    EXPECT_EQ(single.sample(0.5F, singlePMF, remapped), 0);
     EXPECT_FLOAT_EQ(singlePMF, 1.0F);
+    EXPECT_EQ(remapped, 0.5F);
     EXPECT_FLOAT_EQ(single.pmf(0), 1.0F);
 
     float emptyPMF;
-    auto const empty = flux::LightPowerDistribution{}.sample(0.0F, emptyPMF);
+    auto const empty = flux::LightPowerDistribution{}.sample(0.0F, emptyPMF, remapped);
     EXPECT_EQ(empty, std::numeric_limits<std::uint32_t>::max());
     EXPECT_FLOAT_EQ(emptyPMF, 0.0F);
 }

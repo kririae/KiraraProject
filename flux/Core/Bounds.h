@@ -15,6 +15,8 @@ struct Bounds3f {
     Vec3f upper{-std::numeric_limits<float>::infinity()};
 
 public:
+    [[nodiscard]] bool operator==(Bounds3f const &) const = default;
+
     KIRA_HOST_DEVICE void extend(Vec3f point) noexcept {
         lower = lower.min(point);
         upper = upper.max(point);

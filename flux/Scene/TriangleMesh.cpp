@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -127,6 +128,18 @@ TriangleMesh::TriangleMesh(TXContext &tx, Data &&data)
             area += impl.getTriangleArea(triangle);
         return area;
     }, std::plus<>{}
+    );
+
+    bounds_ = tbb::parallel_reduce(
+        tbb::blocked_range<std::size_t>{0, vertices.size()}, Bounds3f{},
+        [&](auto const &range, Bounds3f bounds) {
+        for (auto vertex = range.begin(); vertex != range.end(); ++vertex)
+            bounds.extend(vertices[vertex]);
+        return bounds;
+    }, [](Bounds3f bounds, Bounds3f const &other) {
+        bounds.extend(other);
+        return bounds;
+    }
     );
 }
 

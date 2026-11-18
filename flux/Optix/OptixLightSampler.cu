@@ -51,6 +51,11 @@ void OptixLightSampler::sync(
     cdf_.clear();
     bins_.clear();
     primSlots_.clear();
+    rootCDF_.clear();
+    rootBins_.clear();
+    treeNodes_.clear();
+    treeParents_.clear();
+    treeLeaves_.clear();
 
     auto const envMap = context.getActiveEnvMap();
     auto const image = envMap ? envMap->getTexture().dynamicCast<ImageTexture const>() : nullptr;
@@ -82,6 +87,11 @@ void OptixLightSampler::sync(
     cdf_.copyFromHost(table_.slots.cdf, deletionQueue_);
     bins_.copyFromHost(table_.slots.bins, deletionQueue_);
     primSlots_.copyFromHost(table_.slots.primSlots, deletionQueue_);
+    rootCDF_.copyFromHost(table_.slots.rootCDF, deletionQueue_);
+    rootBins_.copyFromHost(table_.slots.rootBins, deletionQueue_);
+    treeNodes_.copyFromHost(table_.slots.tree.nodes, deletionQueue_);
+    treeParents_.copyFromHost(table_.slots.tree.parents, deletionQueue_);
+    treeLeaves_.copyFromHost(table_.slots.tree.leaves, deletionQueue_);
 }
 
 OptixLightSampler::EnvMapDistribution OptixLightSampler::buildEnvMapDistribution(
@@ -164,12 +174,29 @@ LightSampler OptixLightSampler::getImpl() const noexcept {
         .handles = handles_.data(),
         .primSlots = primSlots_.data(),
         .envMapSlot = table_.slots.envMapSlot,
-        .power = {
-            .cdf = cdf_.data(),
-            .bins = bins_.data(),
-            .sum = table_.slots.cdf.empty() ? 0.0F : table_.slots.cdf.back(),
-            .numLights = static_cast<std::uint32_t>(handles_.size()),
-        },
+        .power =
+            {
+                .cdf = cdf_.data(),
+                .bins = bins_.data(),
+                .sum = table_.slots.cdf.empty() ? 0.0F : table_.slots.cdf.back(),
+                .numLights = static_cast<std::uint32_t>(handles_.size()),
+            },
+        .root =
+            {
+                .cdf = rootCDF_.data(),
+                .bins = rootBins_.data(),
+                .sum = table_.slots.rootCDF.empty() ? 0.0F : table_.slots.rootCDF.back(),
+                .numLights = static_cast<std::uint32_t>(rootCDF_.size()),
+            },
+        .tree =
+            {
+                .nodes = treeNodes_.data(),
+                .parents = treeParents_.data(),
+                .leaves = treeLeaves_.data(),
+                .numNodes = static_cast<std::uint32_t>(treeNodes_.size()),
+                .numLights = static_cast<std::uint32_t>(treeLeaves_.size()),
+            },
+        .firstBoundedSlot = table_.slots.firstBoundedSlot,
     };
 }
 } // namespace flux

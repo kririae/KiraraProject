@@ -10,6 +10,7 @@
 #include "flux/Core/Object.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/Geometry.h"
+#include "flux/Scene/LightSampler.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
 
@@ -23,6 +24,7 @@ inline constexpr unsigned int megakernelMaxRegisterCount = 160;
 /// \brief Values that specialize the megakernel module.
 struct OptixMegaKernelModuleSpec {
     SamplerType samplerType;
+    LightSamplerType lightSamplerType;
     BSDFTypeMask bsdfTypes;
     EDFTypeMask edfTypes;
     bool shaderReorder;

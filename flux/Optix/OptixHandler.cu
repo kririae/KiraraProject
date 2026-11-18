@@ -234,9 +234,11 @@ RenderStats OptixHandler::pImpl::render(
 
         // The stream orders normalization, parameter upload, and OptiX work.
         chunkCounter.zero();
+        auto scene = optixContext.getImpl();
+        scene.lightSampler.type = moduleSpec.lightSamplerType;
         auto const params = OptixLaunchParams{
             .callable = optixContext.getCallableLaunchParams(),
-            .scene = optixContext.getImpl(),
+            .scene = scene,
             .camera = cameraImpl,
             .sampler = sampler,
             .integrator = integrator,

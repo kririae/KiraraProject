@@ -13,7 +13,7 @@
 namespace flux {
 class Context;
 
-/// \brief Owns the light table and power distribution used by OptiX.
+/// \brief Owns the light table and selection distributions used by OptiX.
 class OptixLightSampler final : private Noncopyable, private CudaStreamMixin {
 public:
     explicit OptixLightSampler(DeletionQueue &deletionQueue) noexcept
@@ -86,5 +86,10 @@ private:
     DeviceBuffer<float> cdf_{getStream()};
     DeviceBuffer<AliasBin> bins_{getStream()};
     DeviceBuffer<std::uint32_t> primSlots_{getStream()};
+    DeviceBuffer<float> rootCDF_{getStream()};
+    DeviceBuffer<AliasBin> rootBins_{getStream()};
+    DeviceBuffer<LightTreeNode> treeNodes_{getStream()};
+    DeviceBuffer<std::uint32_t> treeParents_{getStream()};
+    DeviceBuffer<std::uint32_t> treeLeaves_{getStream()};
 };
 } // namespace flux

@@ -33,6 +33,8 @@ struct LightTreeNode {
     bool isLeaf{};
 
 public:
+    [[nodiscard]] bool operator==(LightTreeNode const &) const = default;
+
     /// \brief Returns the power over the squared distance from \p position to the center, which
     /// is bounded below by the squared half diagonal.
     [[nodiscard]] KIRA_HOST_DEVICE float importance(Vec3f position) const noexcept {

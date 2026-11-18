@@ -6,12 +6,14 @@
 
 #include "flux/Core/Object.h"
 #include "flux/Sampling/LightPowerDistribution.h"
+#include "flux/Sampling/LightTree.h"
 #include "flux/Scene/EnvMapLight.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/Primitive.h"
 
 namespace flux {
 class Context;
+struct LightSampler;
 
 /// \brief Per-light data read while rendering.
 struct LightTable {
@@ -37,6 +39,9 @@ struct LightTableData final : private Noncopyable {
     } lights;
 
     /// How a light is selected. A slot is a position in the selection distribution.
+    ///
+    /// The infinite lights hold the slots below \c firstBoundedSlot, and the bounded lights the
+    /// slots from it.
     struct {
         /// Light at each slot. A primitive's handle index is its primitive index.
         std::vector<LightHandle> handles;
@@ -46,6 +51,16 @@ struct LightTableData final : private Noncopyable {
 
         /// Alias table of the distribution that \c cdf describes.
         std::vector<AliasBin> bins;
+
+        std::uint32_t firstBoundedSlot{};
+
+        /// Tree over the bounded lights.
+        LightTreeData tree;
+
+        std::vector<float> rootCDF;
+
+        /// Alias table of the distribution that \c rootCDF describes.
+        std::vector<AliasBin> rootBins;
 
         /// Slot of each primitive by primitive index, or \c invalidSlot. A hole has none.
         std::vector<std::uint32_t> primSlots;
@@ -67,6 +82,9 @@ public:
     );
 
     void clear() noexcept;
+
+    /// The result remains valid until the next \c build or \c clear.
+    [[nodiscard]] LightSampler getLightSampler() const noexcept;
 };
 
 static_assert(std::is_standard_layout_v<LightTable>);

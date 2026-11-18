@@ -85,22 +85,12 @@ void EmbreeLightSampler::clear() noexcept {
 }
 
 LightSampler EmbreeLightSampler::getImpl() const noexcept {
-    return {
-        .table =
-            {
-                .points = tableData_.lights.points.data(),
-                .primVolumeScales = tableData_.lights.primVolumeScales.data(),
-                .envMap = envMap_ ? &*envMap_ : nullptr,
-            },
-        .handles = tableData_.slots.handles.data(),
-        .primSlots = tableData_.slots.primSlots.data(),
-        .envMapSlot = tableData_.slots.envMapSlot,
-        .power = {
-            .cdf = tableData_.slots.cdf.data(),
-            .bins = tableData_.slots.bins.data(),
-            .sum = tableData_.slots.cdf.empty() ? 0.0F : tableData_.slots.cdf.back(),
-            .numLights = static_cast<std::uint32_t>(tableData_.slots.handles.size()),
-        },
+    auto sampler = tableData_.getLightSampler();
+    sampler.table = {
+        .points = tableData_.lights.points.data(),
+        .primVolumeScales = tableData_.lights.primVolumeScales.data(),
+        .envMap = envMap_ ? &*envMap_ : nullptr,
     };
+    return sampler;
 }
 } // namespace flux

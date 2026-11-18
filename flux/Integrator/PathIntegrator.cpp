@@ -7,6 +7,17 @@
 #include "kira/Anyhow.h"
 
 namespace flux {
+namespace {
+[[nodiscard]] LightSamplerType parseLightSamplerType(kira::Properties const &props) {
+    auto const value = props.use_or<std::string>("light_sampler", "power");
+    if (value == "power")
+        return LightSamplerType::Power;
+    if (value == "tree")
+        return LightSamplerType::Tree;
+    throw kira::Anyhow("PathIntegrator: unsupported light sampler '{}'", value);
+}
+} // namespace
+
 PathIntegrator::PathIntegrator(TXContext &tx, kira::Properties const &props)
     : RenderObject(tx),
       impl_{
@@ -15,7 +26,8 @@ PathIntegrator::PathIntegrator(TXContext &tx, kira::Properties const &props)
           props.use_or<float>("rr_prob", 0.95F),
       },
       shaderReorder_(props.use_or<bool>("shader_reorder", false)),
-      chunkSize_(props.use_or<std::uint32_t>("chunk_size", 1)) {
+      chunkSize_(props.use_or<std::uint32_t>("chunk_size", 1)),
+      lightSamplerType_(parseLightSamplerType(props)) {
     auto const type = props.use_or<std::string>("type", "path");
     if (type != "path")
         throw kira::Anyhow("PathIntegrator: unsupported type '{}'", type);

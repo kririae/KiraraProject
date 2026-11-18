@@ -4,42 +4,65 @@
 #include <type_traits>
 
 #include "flux/Sampling/LightPowerDistribution.h"
+#include "flux/Sampling/LightTree.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightTableData.h"
 #include "kira/Compiler.h"
 
 namespace flux {
-/// \brief Light table and selection distribution read while rendering.
+/// \brief Identifies how a \c LightSampler selects a light.
+enum class LightSamplerType : std::uint8_t {
+    Power,
+    Tree,
+};
+
+/// \brief Light table and selection distributions read while rendering.
 struct LightSampler {
     LightTable table{};
 
     LightHandle const *handles{};
     std::uint32_t const *primSlots{};
     std::uint32_t envMapSlot{LightTableData::invalidSlot};
+    LightSamplerType type{};
     LightPowerDistribution power{};
+    LightPowerDistribution root{};
+    LightTree tree{};
+    std::uint32_t firstBoundedSlot{};
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE SampledLight
     sample(LightSamplingContext const &ctx, float u) const noexcept {
-        (void)ctx;
         float pmfValue;
-        auto const slot = power.sample(u, pmfValue);
+        float remapped;
+        auto slot = LightTableData::invalidSlot;
+        if (type == LightSamplerType::Power) {
+            slot = power.sample(u, pmfValue, remapped);
+        } else {
+            slot = root.sample(u, pmfValue, remapped);
+            if (slot == firstBoundedSlot) {
+                float treePmf;
+                slot = firstBoundedSlot + tree.sample(ctx.position, remapped, treePmf);
+                pmfValue *= treePmf;
+            }
+        }
         if (pmfValue <= 0.0F)
             return {};
         return {.light = handles[slot], .pmf = pmfValue};
     }
 
-    /// \brief Returns the probability that \c sample selects \p light, or zero for a
-    ///        point light.
     [[nodiscard]] KIRA_HOST_DEVICE float
     pmf(LightSamplingContext const &ctx, LightHandle light) const noexcept {
-        (void)ctx;
         auto slot = LightTableData::invalidSlot;
         if (light.type == LightType::Primitive)
             slot = primSlots[light.index];
         else if (light.type == LightType::EnvMap)
             slot = envMapSlot;
-        return power.pmf(slot);
+
+        if (type == LightSamplerType::Power)
+            return power.pmf(slot);
+        if (slot < firstBoundedSlot)
+            return root.pmf(slot);
+        return root.pmf(firstBoundedSlot) * tree.pmf(ctx.position, slot - firstBoundedSlot);
     }
 };
 

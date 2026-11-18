@@ -90,6 +90,7 @@ TEST(OptixShaderModule, TwoSourcesThatDifferOnlyByACommentLinkIntoOnePipeline) {
     flux::OptixMegaKernelModule const megaKernel(
         device.context, flux::getOptixMegaKernelIr(),
         {.samplerType = flux::SamplerType::Independent,
+         .lightSamplerType = flux::LightSamplerType::Power,
          .bsdfTypes = 0,
          .edfTypes = 0,
          .shaderReorder = false,

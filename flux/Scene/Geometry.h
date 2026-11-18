@@ -4,6 +4,7 @@
 #include <optional>
 #include <type_traits>
 
+#include "flux/Core/Bounds.h"
 #include "flux/Core/Math.h"
 #include "flux/Scene/RenderObject.h"
 
@@ -95,6 +96,8 @@ public:
 
     /// \brief Returns the geometry-space surface area.
     [[nodiscard]] virtual float getSurfaceArea() const noexcept = 0;
+
+    [[nodiscard]] virtual Bounds3f getBounds() const noexcept = 0;
 
 private:
     [[nodiscard]] static Ref<Geometry> create(TXContext &tx, kira::Properties const &props);

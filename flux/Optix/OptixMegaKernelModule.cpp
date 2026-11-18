@@ -65,6 +65,7 @@ OptixMegaKernelModuleSpec OptixMegaKernelModule::makeSpec(Context const &context
 
     return {
         .samplerType = sampler->getType(),
+        .lightSamplerType = integrator->getLightSamplerType(),
         .bsdfTypes = bsdfTypes,
         .edfTypes = edfTypes,
         .shaderReorder = integrator->usesShaderReorder(),
@@ -87,6 +88,14 @@ void OptixMegaKernelModule::buildModule(std::span<char const> ir) {
             .sizeInBytes = sizeof(spec_.samplerType),
             .boundValuePtr = &spec_.samplerType,
             .annotation = "Active sampler implementation",
+        },
+        OptixModuleCompileBoundValueEntry{
+            .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, scene) +
+                                          offsetof(OptixContext::Impl, lightSampler) +
+                                          offsetof(LightSampler, type),
+            .sizeInBytes = sizeof(spec_.lightSamplerType),
+            .boundValuePtr = &spec_.lightSamplerType,
+            .annotation = "Active light sampler",
         },
         OptixModuleCompileBoundValueEntry{
             .pipelineParamOffsetInBytes =

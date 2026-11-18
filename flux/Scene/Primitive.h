@@ -6,6 +6,7 @@
 #include <optional>
 #include <type_traits>
 
+#include "flux/Core/Bounds.h"
 #include "flux/Core/EnumFlags.h"
 #include "flux/Scene/RenderObject.h"
 #include "kira/Compiler.h"
@@ -130,6 +131,8 @@ public:
     /// only on this primitive and the indices that Context assigned, never on
     /// another table.
     [[nodiscard]] Impl getImpl() const;
+
+    [[nodiscard]] Bounds3f getWorldBounds() const noexcept;
 
     /// \brief Returns the factor by which the transform scales volume.
     [[nodiscard]] float getVolumeScale() const noexcept;

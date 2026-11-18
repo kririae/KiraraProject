@@ -5,6 +5,7 @@
 
 #include "flux/Core/Logging.h"
 #include "flux/Scene/Context.h"
+#include "flux/Scene/LightSampler.h"
 #include "kira/Assertions.h"
 
 namespace flux {
@@ -25,9 +26,10 @@ void LightTableData::build(
     slots.handles.reserve(contextLights.size() + numPrimitives);
     slots.primSlots.assign(numPrimitives, invalidSlot);
 
-    // Give a light the next slot, or none past the cap. Powers only feed the CDF.
     std::vector<float> powers;
     powers.reserve(contextLights.size() + numPrimitives);
+    std::vector<LightBounds> boundedLights;
+    boundedLights.reserve(contextLights.size() + numPrimitives);
     std::size_t numDropped = 0;
     auto const addSlot = [&](LightHandle handle, float power) {
         if (slots.handles.size() >= maxSlots) {
@@ -40,9 +42,16 @@ void LightTableData::build(
         powers.push_back(power);
         return slot;
     };
+    auto const addBoundedSlot = [&](LightHandle handle, float power, Bounds3f const &bounds) {
+        auto const slot = addSlot(handle, power);
+        if (slot != invalidSlot)
+            boundedLights.push_back({.bounds = bounds, .power = power});
+        return slot;
+    };
 
-    // Assign slots to point lights first. BSDF sampling never hits a point light,
-    // so the cap must drop an emitter instead.
+    if (envMapPower)
+        slots.envMapSlot = addSlot({.type = LightType::EnvMap, .index = 0}, *envMapPower);
+    slots.firstBoundedSlot = static_cast<std::uint32_t>(slots.handles.size());
     for (auto const &light : contextLights) {
         switch (light->getType()) {
         case LightType::Point: {
@@ -50,8 +59,12 @@ void LightTableData::build(
             KIRA_ASSERT(point, "LightTableData: light type does not match its host implementation");
 
             auto const pointIndex = static_cast<std::uint32_t>(lights.points.size());
-            lights.points.push_back(point->getImpl());
-            (void)addSlot({.type = LightType::Point, .index = pointIndex}, point->estimatePower());
+            auto const impl = point->getImpl();
+            lights.points.push_back(impl);
+            (void)addBoundedSlot(
+                {.type = LightType::Point, .index = pointIndex}, point->estimatePower(),
+                {.lower = impl.position, .upper = impl.position}
+            );
             break;
         }
         case LightType::EnvMap: break;
@@ -59,11 +72,6 @@ void LightTableData::build(
         case LightType::Count: KIRA_ASSERT(false, "LightTableData: unsupported light type"); break;
         }
     }
-
-    // Assign a slot to the environment map. A ray miss finds it, so it ranks before
-    // emitters for the same reason.
-    if (envMapPower)
-        slots.envMapSlot = addSlot({.type = LightType::EnvMap, .index = 0}, *envMapPower);
 
     // Assign slots to primitives that are lights, in Context ID order. An emitter past
     // the cap stays reachable by BSDF sampling, where MIS weights it one.
@@ -73,8 +81,10 @@ void LightTableData::build(
 
         auto const index = context.getIndex<Primitive>(primitive->getContextId());
         lights.primVolumeScales[index] = primitive->getVolumeScale();
-        slots.primSlots[index] =
-            addSlot({.type = LightType::Primitive, .index = index}, primitive->estimatePower());
+        slots.primSlots[index] = addBoundedSlot(
+            {.type = LightType::Primitive, .index = index}, primitive->estimatePower(),
+            primitive->getWorldBounds()
+        );
     }
 
     // Report lights past the cap.
@@ -88,6 +98,18 @@ void LightTableData::build(
     slots.cdf = buildLightPowerCDF(powers);
     slots.bins.resize(slots.cdf.size());
     buildAliasTable(slots.cdf, slots.bins);
+
+    slots.tree = buildLightTree(boundedLights);
+    std::vector<float> rootWeights(powers.begin(), powers.begin() + slots.firstBoundedSlot);
+    if (!boundedLights.empty()) {
+        double treePower = 0.0;
+        for (auto const &light : boundedLights)
+            treePower += light.power > 0.0F ? light.power : 0.0F;
+        rootWeights.push_back(static_cast<float>(treePower));
+    }
+    slots.rootCDF = buildLightPowerCDF(rootWeights);
+    slots.rootBins.resize(slots.rootCDF.size());
+    buildAliasTable(slots.rootCDF, slots.rootBins);
 }
 
 void LightTableData::clear() noexcept {
@@ -98,5 +120,42 @@ void LightTableData::clear() noexcept {
     slots.bins.clear();
     slots.primSlots.clear();
     slots.envMapSlot = invalidSlot;
+    slots.firstBoundedSlot = 0;
+    slots.tree.nodes.clear();
+    slots.tree.parents.clear();
+    slots.tree.leaves.clear();
+    slots.rootCDF.clear();
+    slots.rootBins.clear();
+}
+
+LightSampler LightTableData::getLightSampler() const noexcept {
+    return {
+        .handles = slots.handles.data(),
+        .primSlots = slots.primSlots.data(),
+        .envMapSlot = slots.envMapSlot,
+        .power =
+            {
+                .cdf = slots.cdf.data(),
+                .bins = slots.bins.data(),
+                .sum = slots.cdf.empty() ? 0.0F : slots.cdf.back(),
+                .numLights = static_cast<std::uint32_t>(slots.handles.size()),
+            },
+        .root =
+            {
+                .cdf = slots.rootCDF.data(),
+                .bins = slots.rootBins.data(),
+                .sum = slots.rootCDF.empty() ? 0.0F : slots.rootCDF.back(),
+                .numLights = static_cast<std::uint32_t>(slots.rootCDF.size()),
+            },
+        .tree =
+            {
+                .nodes = slots.tree.nodes.data(),
+                .parents = slots.tree.parents.data(),
+                .leaves = slots.tree.leaves.data(),
+                .numNodes = static_cast<std::uint32_t>(slots.tree.nodes.size()),
+                .numLights = static_cast<std::uint32_t>(slots.tree.leaves.size()),
+            },
+        .firstBoundedSlot = slots.firstBoundedSlot,
+    };
 }
 } // namespace flux

@@ -5,6 +5,7 @@
 #include <span>
 #include <type_traits>
 
+#include "flux/Core/Bounds.h"
 #include "flux/Core/HostBuffer.h"
 #include "flux/Core/Math.h"
 #include "flux/Sampling/AliasTable.h"
@@ -136,6 +137,8 @@ public:
 
     [[nodiscard]] float getSurfaceArea() const noexcept override { return surfaceArea_; }
 
+    [[nodiscard]] Bounds3f getBounds() const noexcept override { return bounds_; }
+
 private:
     /// \brief Builds a mesh from shared host arrays.
     ///
@@ -158,6 +161,7 @@ private:
 
     Data data_;
     float surfaceArea_{};
+    Bounds3f bounds_;
 };
 
 /// \brief Indexed triangle mesh used during rendering.

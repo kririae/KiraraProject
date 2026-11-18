@@ -9,6 +9,7 @@
 #include "flux/Core/RayFootprint.h"
 #include "flux/Sampling/SamplerImpl.h"
 #include "flux/Scene/Light.h"
+#include "flux/Scene/LightSampler.h"
 #include "flux/Scene/LightSamplingImpl.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/RenderObject.h"
@@ -301,12 +302,17 @@ public:
 
     [[nodiscard]] std::uint32_t getChunkSize() const noexcept { return chunkSize_; }
 
+    [[nodiscard]] LightSamplerType getLightSamplerType() const noexcept {
+        return lightSamplerType_;
+    }
+
 private:
     PathIntegrator(TXContext &tx, kira::Properties const &props);
 
     Impl impl_;
     bool shaderReorder_;
     std::uint32_t chunkSize_;
+    LightSamplerType lightSamplerType_;
 };
 
 static_assert(std::is_standard_layout_v<DirectLightCandidate>);

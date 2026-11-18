@@ -115,6 +115,20 @@ Primitive::Impl Primitive::getImpl() const {
     };
 }
 
+Bounds3f Primitive::getWorldBounds() const noexcept {
+    auto const bounds = geometry_->getBounds();
+    auto worldBounds = Bounds3f{};
+    for (std::size_t corner = 0; corner < 8; ++corner) {
+        auto const point = Vec3f{
+            (corner & 1U) != 0 ? bounds.upper.x() : bounds.lower.x(),
+            (corner & 2U) != 0 ? bounds.upper.y() : bounds.lower.y(),
+            (corner & 4U) != 0 ? bounds.upper.z() : bounds.lower.z(),
+        };
+        worldBounds.extend(transformPoint(transform_.data(), point));
+    }
+    return worldBounds;
+}
+
 float Primitive::getVolumeScale() const noexcept {
     auto const &t = transform_;
     auto const rowX = Vec3f{t[0], t[1], t[2]};

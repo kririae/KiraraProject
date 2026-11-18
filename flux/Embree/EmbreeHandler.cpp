@@ -53,6 +53,7 @@ struct EmbreeHandler::pImpl {
         sampler = activeSampler->getImpl();
         sampleOffset = activeSampler->getSampleOffset();
         integrator = activeIntegrator->getImpl();
+        lightSamplerType = activeIntegrator->getLightSamplerType();
 
         embreeContext.sync();
         syncedVersion = version;
@@ -71,10 +72,10 @@ struct EmbreeHandler::pImpl {
     /// Context version of the last successful sync, or nothing before the first.
     std::optional<std::uint64_t> syncedVersion;
 
-    /// Active sampler, its sample offset, and the active integrator as of the last sync.
     Sampler::Impl sampler{};
     std::uint64_t sampleOffset{};
     PathIntegrator::Impl integrator;
+    LightSamplerType lightSamplerType{};
 
     /// Whether an exception has escaped \c sync or \c render. It is set once and never cleared.
     /// The scene may then be partly updated, so the handler does no later work.
@@ -104,8 +105,10 @@ RenderStats EmbreeHandler::pImpl::render(
                             static_cast<std::uint64_t>(buffer.film.height);
     auto const accumulatedSamples = buffer.samples;
 
+    auto scene = embreeContext.getImpl();
+    scene.lightSampler.type = lightSamplerType;
     auto const params = EmbreeLaunchParams{
-        .scene = embreeContext.getImpl(),
+        .scene = scene,
         .camera = camera.getImpl(),
         .sampler = sampler,
         .integrator = integrator,

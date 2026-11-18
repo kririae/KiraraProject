@@ -11,7 +11,7 @@
 namespace flux {
 class Context;
 
-/// \brief Owns the light table and power distribution used by Embree.
+/// \brief Owns the light table and selection distributions used by Embree.
 class EmbreeLightSampler final : private Noncopyable {
 public:
     /// \brief Rebuilds the sampler from the lights of \p context.
