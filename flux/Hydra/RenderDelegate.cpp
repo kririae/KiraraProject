@@ -9,7 +9,9 @@
 #include <pxr/imaging/hd/sprim.h>
 #include <pxr/imaging/hd/tokens.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -43,7 +45,9 @@ TF_DEFINE_PRIVATE_TOKENS(
     Tokens,
     (mtlx)
     (independent)
+    (power)
     (sobol)
+    (tree)
 );
 // clang-format on
 
@@ -51,6 +55,14 @@ pxr::TfToken toToken(flux::SamplerType type) {
     switch (type) {
     case flux::SamplerType::Independent: return Tokens->independent;
     case flux::SamplerType::Sobol: return Tokens->sobol;
+    }
+    KIRA_UNREACHABLE();
+}
+
+pxr::TfToken toToken(flux::LightSamplerType type) {
+    switch (type) {
+    case flux::LightSamplerType::Power: return Tokens->power;
+    case flux::LightSamplerType::Tree: return Tokens->tree;
     }
     KIRA_UNREACHABLE();
 }
@@ -99,20 +111,19 @@ HdFLuxSampleSchedule makeSchedule(pxr::HdRenderDelegate const &delegate) {
     };
 }
 
-pxr::TfToken
-getSamplerSetting(pxr::HdRenderDelegate const &delegate, pxr::TfToken const &defaultValue) {
-    auto const value = delegate.GetRenderSetting(HdFLuxRenderSettingsTokens->sampler);
+pxr::TfToken getChoiceSetting(
+    pxr::HdRenderDelegate const &delegate, pxr::TfToken const &key,
+    std::initializer_list<pxr::TfToken> choices, pxr::TfToken const &defaultValue
+) {
+    auto const value = delegate.GetRenderSetting(key);
     auto const name =
         value.IsHolding<pxr::TfToken>()
             ? value.UncheckedGet<pxr::TfToken>()
             : pxr::TfToken{value.GetWithDefault<std::string>(defaultValue.GetString())};
-    if (name == Tokens->independent || name == Tokens->sobol)
+    if (std::ranges::find(choices, name) != choices.end())
         return name;
 
-    TF_WARN(
-        "%s is '%s', using '%s'", HdFLuxRenderSettingsTokens->sampler.GetText(), name.GetText(),
-        defaultValue.GetText()
-    );
+    TF_WARN("%s is '%s', using '%s'", key.GetText(), name.GetText(), defaultValue.GetText());
     return defaultValue;
 }
 } // namespace
@@ -127,6 +138,9 @@ HdFLuxRenderDelegate::HdFLuxRenderDelegate(
       schedule_(HdFLuxDefaultConvergedSamplesPerPixel, HdFLuxDefaultInteractiveSamplesPerLaunch),
       defaultIntegrator_(renderParam_->GetContext()->getActiveIntegrator()->getImpl()),
       defaultShaderReorder_(renderParam_->GetContext()->getActiveIntegrator()->usesShaderReorder()),
+      defaultLightSampler_(
+          renderParam_->GetContext()->getActiveIntegrator()->getLightSamplerType()
+      ),
       defaultSampler_(renderParam_->GetContext()->getActiveSampler()->getType()) {
     _PopulateDefaultSettings(GetRenderSettingDescriptors());
 
@@ -268,16 +282,22 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
         GetRenderSetting<float>(HdFLuxRenderSettingsTokens->rrProb, defaultIntegrator_.rrProb);
     auto const shaderReorder =
         GetRenderSetting<bool>(HdFLuxRenderSettingsTokens->shaderReorder, defaultShaderReorder_);
+    auto const lightSampler = getChoiceSetting(
+        *this, HdFLuxRenderSettingsTokens->lightSampler, {Tokens->power, Tokens->tree},
+        toToken(defaultLightSampler_)
+    );
 
     auto const integrator = context.getActiveIntegrator();
     if (auto const active = integrator->getImpl();
         active.maxDepth != maxDepth || active.rrDepth != rrDepth || active.rrProb != rrProb ||
-        integrator->usesShaderReorder() != shaderReorder) {
+        integrator->usesShaderReorder() != shaderReorder ||
+        toToken(integrator->getLightSamplerType()) != lightSampler) {
         auto props = kira::Properties{};
         props.set("max_depth", maxDepth);
         props.set("rr_depth", rrDepth);
         props.set("rr_prob", rrProb);
         props.set("shader_reorder", shaderReorder);
+        props.set("light_sampler", lightSampler.GetString());
         context.setActiveIntegrator(context.create<flux::PathIntegrator>(props));
         context.remove(integrator->getContextId());
     }
@@ -285,7 +305,10 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
 
 void HdFLuxRenderDelegate::syncSampler(flux::Context &context) const {
     auto const sampler = context.getActiveSampler();
-    if (auto const name = getSamplerSetting(*this, toToken(defaultSampler_));
+    if (auto const name = getChoiceSetting(
+            *this, HdFLuxRenderSettingsTokens->sampler, {Tokens->independent, Tokens->sobol},
+            toToken(defaultSampler_)
+        );
         toToken(sampler->getType()) != name) {
         auto props = kira::Properties{};
         props.set("type", name.GetString());
@@ -318,6 +341,9 @@ pxr::HdRenderSettingDescriptorList HdFLuxRenderDelegate::GetRenderSettingDescrip
         {.name = "Sampler",
          .key = HdFLuxRenderSettingsTokens->sampler,
          .defaultValue = pxr::VtValue(toToken(defaultSampler_))},
+        {.name = "Light Sampler",
+         .key = HdFLuxRenderSettingsTokens->lightSampler,
+         .defaultValue = pxr::VtValue(toToken(defaultLightSampler_))},
         {.name = "Shader Execution Reordering",
          .key = HdFLuxRenderSettingsTokens->shaderReorder,
          .defaultValue = pxr::VtValue(defaultShaderReorder_)},

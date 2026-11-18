@@ -102,5 +102,6 @@ private:
     HdFLuxSampleSchedule schedule_;
     flux::PathIntegrator::Impl defaultIntegrator_;
     bool defaultShaderReorder_;
+    flux::LightSamplerType defaultLightSampler_;
     flux::SamplerType defaultSampler_;
 };

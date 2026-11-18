@@ -11,6 +11,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((denoiseStartSample, "flux:denoiseStartSample"))                                              \
     ((interactiveSamplesPerLaunch, "flux:interactiveSamplesPerLaunch"))                            \
     ((launchesPerDenoise, "flux:launchesPerDenoise"))                                              \
+    ((lightSampler, "flux:lightSampler"))                                                          \
     ((maxDepth, "flux:maxDepth"))                                                                  \
     ((rrDepth, "flux:rrDepth"))                                                                    \
     ((rrProb, "flux:rrProb"))                                                                      \

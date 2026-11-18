@@ -74,6 +74,20 @@
     }
 
     parm {
+        name    "xn__fluxlightSampler_21a"
+        label   "Light Sampler"
+        type    string
+        size    1
+        default { "power" }
+        parmtag { "uiscope" "viewport" }
+        parmtag { "usdvaluetype" "token" }
+        menu {
+            "power" "Power"
+            "tree"  "Light Tree"
+        }
+    }
+
+    parm {
         name    "xn__fluxshaderReorder_p3a"
         label   "Shader Execution Reordering"
         type    toggle
