@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
@@ -90,15 +89,13 @@ public:
         std::uint32_t maxDepth;
         /// RR applies at and after this path depth.
         std::uint32_t rrDepth;
-        /// Maximum RR continuation probability.
-        float rrProb;
 
     public:
         Impl() = default;
 
         KIRA_HOST_DEVICE
-        Impl(std::uint32_t maxDepth, std::uint32_t rrDepth, float rrProb) noexcept
-            : maxDepth(maxDepth), rrDepth(rrDepth), rrProb(rrProb) {}
+        Impl(std::uint32_t maxDepth, std::uint32_t rrDepth) noexcept
+            : maxDepth(maxDepth), rrDepth(rrDepth) {}
 
         /// \brief Returns the power-heuristic weight for the first PDF.
         ///
@@ -240,15 +237,14 @@ public:
                 return;
             }
 
-            if (state.depth >= rrDepth) {
-                // Squared IOR compensates radiance scaling across transmission.
-                auto const q = std::min(state.throughput.hmax() * state.eta * state.eta, rrProb);
-                if (q <= 0.0F || state.sampler.get1D(SampleUse::Terminate, state.depth) >= q) {
-                    state.active = false;
-                    return;
-                }
-                state.throughput = state.throughput / q;
+            auto const continueProb = state.throughput.hmax() * state.eta * state.eta;
+            if (state.depth < rrDepth || continueProb >= 1.0F)
+                return;
+            if (state.sampler.get1D(SampleUse::Terminate, state.depth) >= continueProb) {
+                state.active = false;
+                return;
             }
+            state.throughput = state.throughput / continueProb;
         }
 
         KIRA_HOST_DEVICE void updateFootprint(

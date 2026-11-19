@@ -49,17 +49,6 @@
     }
 
     parm {
-        name    "xn__fluxrrProb_bsa"
-        label   "Russian Roulette Probability"
-        type    float
-        size    1
-        default { 0.95 }
-        range   { 0! 1! }
-        parmtag { "uiscope" "viewport" }
-        parmtag { "usdvaluetype" "float" }
-    }
-
-    parm {
         name    "xn__fluxsampler_xta"
         label   "Sampler"
         type    string

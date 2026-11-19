@@ -280,8 +280,6 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
     );
     auto const rrDepth =
         getUnsignedSetting(*this, HdFLuxRenderSettingsTokens->rrDepth, defaultIntegrator_.rrDepth);
-    auto const rrProb =
-        GetRenderSetting<float>(HdFLuxRenderSettingsTokens->rrProb, defaultIntegrator_.rrProb);
     auto const shaderReorder =
         GetRenderSetting<bool>(HdFLuxRenderSettingsTokens->shaderReorder, defaultShaderReorder_);
     auto const lightSampler = getChoiceSetting(
@@ -291,13 +289,12 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
 
     auto const integrator = context.getActiveIntegrator();
     if (auto const active = integrator->getImpl();
-        active.maxDepth != maxDepth || active.rrDepth != rrDepth || active.rrProb != rrProb ||
+        active.maxDepth != maxDepth || active.rrDepth != rrDepth ||
         integrator->usesShaderReorder() != shaderReorder ||
         toToken(integrator->getLightSamplerType()) != lightSampler) {
         auto props = kira::Properties{};
         props.set("max_depth", maxDepth);
         props.set("rr_depth", rrDepth);
-        props.set("rr_prob", rrProb);
         props.set("shader_reorder", shaderReorder);
         props.set("light_sampler", lightSampler.GetString());
         context.setActiveIntegrator(context.create<flux::PathIntegrator>(props));
@@ -343,9 +340,6 @@ pxr::HdRenderSettingDescriptorList HdFLuxRenderDelegate::GetRenderSettingDescrip
         {.name = "Russian Roulette Depth",
          .key = HdFLuxRenderSettingsTokens->rrDepth,
          .defaultValue = pxr::VtValue(static_cast<int>(defaultIntegrator_.rrDepth))},
-        {.name = "Russian Roulette Probability",
-         .key = HdFLuxRenderSettingsTokens->rrProb,
-         .defaultValue = pxr::VtValue(defaultIntegrator_.rrProb)},
         {.name = "Sampler",
          .key = HdFLuxRenderSettingsTokens->sampler,
          .defaultValue = pxr::VtValue(toToken(defaultSampler_))},

@@ -12,7 +12,6 @@ num_samples = 256
 type = "path"
 max_depth = 12
 rr_depth = 4
-rr_prob = 0.95
 
 [[bsdf]]
 name = "ground"
