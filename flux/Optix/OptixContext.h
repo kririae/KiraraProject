@@ -101,7 +101,7 @@ struct OptixContext::Impl {
     /// The number of bits that hold every shader slot, which is 0 for at most one slot.
     unsigned int shaderBSDFSlotBits{};
 
-    OptixLightSampler::Impl lightSampler{};
+    LightSampler lightSampler{};
 
 public:
     /// \brief Finds the closest surface hit for \p ray.

@@ -84,7 +84,7 @@ void EmbreeLightSampler::clear() noexcept {
     envMap_.reset();
 }
 
-EmbreeLightSampler::Impl EmbreeLightSampler::getImpl() const noexcept {
+LightSampler EmbreeLightSampler::getImpl() const noexcept {
     return {
         .table =
             {

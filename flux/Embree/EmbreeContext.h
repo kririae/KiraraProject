@@ -126,7 +126,7 @@ struct EmbreeContext::Impl {
 
     EmbreeImageTexturePool::Impl imageTexturePool{};
 
-    EmbreeLightSampler::Impl lightSampler{};
+    LightSampler lightSampler{};
 
 public:
     /// \brief Finds the closest intersection of \p ray.

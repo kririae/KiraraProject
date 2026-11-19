@@ -7,6 +7,7 @@
 #include "flux/Optix/DeletionQueue.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixImageTexture.h"
+#include "flux/Scene/LightSampler.h"
 #include "flux/Scene/LightTableData.h"
 
 namespace flux {
@@ -15,8 +16,6 @@ class Context;
 /// \brief Owns the light table and power distribution used by OptiX.
 class OptixLightSampler final : private Noncopyable, private CudaStreamMixin {
 public:
-    struct Impl;
-
     explicit OptixLightSampler(DeletionQueue &deletionQueue) noexcept
         : CudaStreamMixin(deletionQueue.getStream()), deletionQueue_(deletionQueue) {}
 
@@ -30,7 +29,7 @@ public:
     /// \brief Returns the sampler used for rendering.
     ///
     /// The result remains valid until the next \c sync.
-    [[nodiscard]] Impl getImpl() const noexcept;
+    [[nodiscard]] LightSampler getImpl() const noexcept;
 
 private:
     /// What the sampling distribution of an image environment map depends on. Equal keys give
@@ -88,44 +87,4 @@ private:
     DeviceBuffer<AliasBin> bins_{getStream()};
     DeviceBuffer<std::uint32_t> primSlots_{getStream()};
 };
-
-/// \brief OptiX light table and selection distribution used during rendering.
-struct OptixLightSampler::Impl {
-    LightTable table{};
-
-    /// Light at each slot.
-    LightHandle const *handles{};
-    /// Slot of each primitive by primitive index.
-    std::uint32_t const *primSlots{};
-    std::uint32_t envMapSlot{LightTableData::invalidSlot};
-    LightPowerDistribution power{};
-
-public:
-    [[nodiscard]] KIRA_DEVICE inline SampledLight
-    sample(LightSamplingContext const &ctx, float u) const noexcept {
-        (void)ctx;
-        float pmfValue;
-        auto const slot = power.sample(u, pmfValue);
-        if (pmfValue <= 0.0F)
-            return {};
-        return {.light = handles[slot], .pmf = pmfValue};
-    }
-
-    /// \brief Returns the probability that \c sample selects \p light, or zero for a
-    ///        point light.
-    [[nodiscard]] KIRA_DEVICE inline float
-    pmf(LightSamplingContext const &ctx, LightHandle light) const noexcept {
-        (void)ctx;
-        // No ray hits a point light, so nothing asks for its probability.
-        auto slot = LightTableData::invalidSlot;
-        if (light.type == LightType::Primitive)
-            slot = primSlots[light.index];
-        else if (light.type == LightType::EnvMap)
-            slot = envMapSlot;
-        return power.pmf(slot);
-    }
-};
-
-static_assert(std::is_standard_layout_v<OptixLightSampler::Impl>);
-static_assert(std::is_trivially_copyable_v<OptixLightSampler::Impl>);
 } // namespace flux

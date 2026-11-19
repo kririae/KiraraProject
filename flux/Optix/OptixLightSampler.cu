@@ -153,7 +153,7 @@ float OptixLightSampler::uploadEnvMap(
     return envMap.estimatePower(sceneRadius, luminanceIntegral);
 }
 
-OptixLightSampler::Impl OptixLightSampler::getImpl() const noexcept {
+LightSampler OptixLightSampler::getImpl() const noexcept {
     return {
         .table =
             {
