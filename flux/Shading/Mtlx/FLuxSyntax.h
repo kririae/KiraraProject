@@ -17,7 +17,8 @@ public:
         registerClosureType(MaterialX::Type::EDF, "IEDF", "EmptyEDF()");
         for (auto const type : {MaterialX::Type::SURFACESHADER, MaterialX::Type::MATERIAL})
             registerClosureType(
-                type, "Material<EmptyBSDF, EmptyEDF>", "makeMaterial(EmptyBSDF(), EmptyEDF())"
+                type, "Material<EmptyBSDF, EmptyEDF>",
+                "makeMaterial(EmptyBSDF(), EmptyEDF(), false)"
             );
     }
 

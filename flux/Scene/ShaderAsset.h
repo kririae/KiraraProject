@@ -18,6 +18,8 @@ struct ShaderAssetSpec {
     /// \brief False only if the source provably gives an EDF that emits nothing, whatever the
     /// words, assuming that every value is finite.
     bool mayEmit{true};
+
+    bool twoSidedEmission{true};
 };
 
 /// \brief A shader, the generated code that gives the BSDF and the EDF of a material.

@@ -78,8 +78,8 @@ public struct LambertianBSDF : IBSDF
 public LambertianBSDF makeLambertianBSDF(float3 albedo, float3 n) { return {albedo, n}; }
 )slang";
 
-/// \brief Emission of the color \p color in every direction.
-[[nodiscard]] std::string uniformEmissionDocument(std::string const &color) {
+[[nodiscard]] std::string
+uniformEmissionDocument(std::string const &color, std::string const &thinWalled) {
     return fmt::format(
         R"mtlx(<?xml version="1.0"?>
 <materialx version="1.39">
@@ -88,12 +88,13 @@ public LambertianBSDF makeLambertianBSDF(float3 albedo, float3 n) { return {albe
   </uniform_edf>
   <surface name="s" type="surfaceshader">
     <input name="edf" type="EDF" nodename="e" />
+    <input name="thin_walled" type="boolean" value="{}" />
   </surface>
   <surfacematerial name="M" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="s" />
   </surfacematerial>
 </materialx>)mtlx",
-        color
+        color, thinWalled
     );
 }
 
@@ -473,7 +474,10 @@ makeShaderEDF(flux::Context &context, std::string const &document) {
 }
 } // namespace
 
-TEST(OptixShaderTests, AShaderEDFEmitsAsItsShaderSaysToBothSidesOfATiltedSurface) {
+TEST(
+    OptixShaderTests,
+    AShaderEDFEmitsAsItsShaderSaysToTheFrontOfATiltedSurfaceAndToItsBackIfThinWalled
+) {
     if (!flux::test::hasCudaMemoryPoolSupport())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
@@ -490,13 +494,14 @@ TEST(OptixShaderTests, AShaderEDFEmitsAsItsShaderSaysToBothSidesOfATiltedSurface
     // most 1e-10.
     auto const rows = std::vector<Row>{
         {"uniform front",
-         uniformEmissionDocument("0.25, 0.5, 2"),
+         uniformEmissionDocument("0.25, 0.5, 2", "false"),
          1.0F,
          60.0F,
          {0.25F, 0.5F, 2.0F},
          1e-5F},
-        {"uniform back",
-         uniformEmissionDocument("0.25, 0.5, 2"),
+        {"uniform back", uniformEmissionDocument("0.25, 0.5, 2", "false"), -1.0F, 60.0F, {}, 0.0F},
+        {"thin-walled uniform back",
+         uniformEmissionDocument("0.25, 0.5, 2", "true"),
          -1.0F,
          60.0F,
          {0.25F, 0.5F, 2.0F},

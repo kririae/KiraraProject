@@ -106,8 +106,6 @@ private:
 };
 
 /// \brief The EDF that a shader gives.
-///
-/// Its emission is two-sided. Texture k is the texture that slot k of the source samples.
 class ShaderEDF final : public EDF {
     friend class TXContext;
 
@@ -173,6 +171,7 @@ struct ConstantEDF::Impl {
 struct ShaderEDF::Impl {
     /// The EDF's own index in the context.
     std::uint32_t index;
+    bool twoSided;
 };
 
 /// \brief Stores one EDF implementation.
@@ -201,9 +200,6 @@ public:
     ///
     /// \pre \p wo is normalized.
     /// \pre \c types contains \p edf's implementation type, or is empty.
-    ///
-    /// A shader EDF runs through \c Evaluator::evaluateShaderEDF, which takes the EDF index of the
-    /// shader EDF, the uv and the shading normal of \p isect, and \p wo.
     template <typename Evaluator>
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum evaluate(
         EDF::Impl const &edf, SurfaceInteraction const &isect, Vec3f const &wo
@@ -218,10 +214,12 @@ public:
             return edf.storage.constant.evaluate(
                 {.geometricNormal = isect.geometricNormal, .wo = wo}
             );
-        else if (selectedType == EDFType::Shader)
-            return Evaluator::evaluateShaderEDF(
-                edf.storage.shader.index, isect.uv, isect.shadingNormal, wo
-            );
+        if (selectedType == EDFType::Shader) {
+            auto const &shader = edf.storage.shader;
+            if (!shader.twoSided && !(isect.geometricNormal.dot(wo) > 0.0F))
+                return {};
+            return Evaluator::evaluateShaderEDF(shader.index, isect.uv, isect.shadingNormal, wo);
+        }
         KIRA_UNREACHABLE();
     }
 };

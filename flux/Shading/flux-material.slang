@@ -262,7 +262,6 @@ public BSDFResult execute<B : IBSDF>(B bsdf, float3 wo, float3 wi, bool eval, fl
 /// \brief Directions are shading-local and normalized.
 public interface IEDF
 {
-    /// The radiance that the surface emits toward \p wo, on either side of the surface.
     float3 evaluate(float3 wo);
 };
 
@@ -348,6 +347,13 @@ public struct Material<B : IBSDF, E : IEDF>
 {
     public B bsdf;
     public E edf;
+    /// Nothing in Slang reads it. It puts the value into the source, which keys the shader pool,
+    /// so materials that differ in it share no shader. The host reads the sidedness from
+    /// \c ShaderAssetSpec::twoSidedEmission.
+    public bool thinWalled;
 };
 
-public Material<B, E> makeMaterial<B : IBSDF, E : IEDF>(B bsdf, E edf) { return {bsdf, edf}; }
+public Material<B, E> makeMaterial<B : IBSDF, E : IEDF>(B bsdf, E edf, bool thinWalled)
+{
+    return {bsdf, edf, thinWalled};
+}

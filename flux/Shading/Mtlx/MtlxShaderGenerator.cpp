@@ -423,6 +423,62 @@ void reportUnsupportedEDFs(
             );
 }
 
+[[nodiscard]] bool
+isLiteral(MaterialX::ShaderGraph const &graph, MaterialX::ShaderInput const &input) {
+    auto const *source = input.getConnection();
+    return !source || source->getNode() == &graph;
+}
+
+[[nodiscard]] bool
+isSurfaceNode(MaterialX::ShaderGraph const &graph, MaterialX::ShaderNode const &node) {
+    return getDocumentNodeCategory(graph, node) == "surface";
+}
+
+[[nodiscard]] bool isTwoSidedEmission(MaterialX::ShaderGraph const &graph) {
+    auto surfaces = graph.getNodes() | std::views::filter([&](MaterialX::ShaderNode const *node) {
+        return isSurfaceNode(graph, *node);
+    });
+    if (std::ranges::distance(surfaces) != 1)
+        return true;
+
+    auto const &thinWalled = *(*surfaces.begin())->getInput("thin_walled");
+    if (!isLiteral(graph, thinWalled))
+        return true;
+    auto const *source = thinWalled.getConnection();
+    auto const value = source ? source->getValue() : thinWalled.getValue();
+    return !value || !value->isA<bool>() || value->asA<bool>();
+}
+
+void reportConnectedThinWalled(
+    MaterialX::ShaderGraph const &graph, std::string const &materialName,
+    std::vector<std::string> &diagnostics
+) {
+    for (auto const *node : graph.getNodes())
+        if (isSurfaceNode(graph, *node) && !isLiteral(graph, *node->getInput("thin_walled")))
+            diagnostics.push_back(
+                fmt::format(
+                    "MaterialX material '{}': '{}/thin_walled' is connected, which makes the "
+                    "emission two-sided",
+                    materialName, node->getName()
+                )
+            );
+}
+
+void reportDroppedBackSurfaceShader(
+    MaterialX::ElementPtr const &material, std::string const &materialName,
+    std::vector<std::string> &diagnostics
+) {
+    auto const node = material->asA<MaterialX::Node>();
+    auto const input = node ? node->getInput("backsurfaceshader") : nullptr;
+    if (input && input->getConnectedNode())
+        diagnostics.push_back(
+            fmt::format(
+                "MaterialX material '{}': '{}' is not rendered, and makes the emission two-sided",
+                materialName, input->getNamePath()
+            )
+        );
+}
+
 /// \brief The inputs of \c UsdPreviewSurface that the generated shader never reads, with the value
 /// at which each asks for nothing.
 constexpr auto unreadPreviewInputs =
@@ -648,6 +704,7 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
         throw MaterialX::ExceptionShaderGenError{message};
     auto const material = document->getChild(materialName);
     reportUnreadPreviewInputs(material, materialName, diagnostics);
+    reportDroppedBackSurfaceShader(material, materialName, diagnostics);
     flattenGraphDefinedNodes(*document, generator->getTarget());
 
     auto context = MaterialX::GenContext{generator};
@@ -715,6 +772,7 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
     reportMissingTransmission(document, graph, materialName, diagnostics);
     reportUnsupportedEDFs(document, graph, materialName, diagnostics);
     reportUnreadVDF(graph, materialName, diagnostics);
+    reportConnectedThinWalled(graph, materialName, diagnostics);
 
     emitEntryFunction(
         *generator, context, graph, declarations, "IBSDF", "makeBSDF", "bsdf", *stage
@@ -723,7 +781,12 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
     generator->substituteTokens(*stage);
 
     return ShaderInstance{
-        .spec = {.source = stage->getSourceCode(), .mayEmit = !zeroProof},
+        .spec =
+            {
+                .source = stage->getSourceCode(),
+                .mayEmit = !zeroProof,
+                .twoSidedEmission = isTwoSidedEmission(graph),
+            },
         .words = std::move(words),
         .textures = std::move(textures),
     };

@@ -83,7 +83,12 @@ void ShaderEDF::setShader(
 EDF::Impl ShaderEDF::getImpl() const {
     return {
         .type = EDFType::Shader,
-        .storage = {.shader = {.index = getContext()->getIndex<EDF>(getContextId())}},
+        .storage = {
+            .shader = {
+                .index = getContext()->getIndex<EDF>(getContextId()),
+                .twoSided = asset_->getSpec().twoSidedEmission,
+            },
+        },
     };
 }
 } // namespace flux

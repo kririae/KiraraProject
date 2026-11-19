@@ -862,6 +862,19 @@ TEST(MtlxGeneratorTests, AMaterialThatEmitsNothingSharesNoSourceWithOneThatEmits
     EXPECT_NE(dark.spec.source, bright.spec.source);
 }
 
+TEST(MtlxGeneratorTests, AThinWalledSurfaceSharesNoSourceWithAClosedOne) {
+    auto const closed = generate(
+        surfaceDocument("surface", R"(<input name="thin_walled" type="boolean" value="false" />)")
+    );
+    auto const thin = generate(
+        surfaceDocument("surface", R"(<input name="thin_walled" type="boolean" value="true" />)")
+    );
+
+    EXPECT_FALSE(closed.spec.twoSidedEmission);
+    EXPECT_TRUE(thin.spec.twoSidedEmission);
+    EXPECT_NE(closed.spec.source, thin.spec.source);
+}
+
 TEST(MtlxGeneratorTests, CompilesTheEdfNodesToOneConcreteType) {
     auto const instance = generate(emissionNodesDocument);
 
