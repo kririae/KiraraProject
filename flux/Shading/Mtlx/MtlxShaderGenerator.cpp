@@ -530,12 +530,10 @@ void setPositionalVariableNames(MaterialX::ShaderGraph &graph) {
             socket->setVariable(socket->getConnections().front()->getVariable());
 }
 
-/// \brief Emits the function \p name, which declares \p declarations, evaluates the nodes of
-/// \p graph, and returns the \p member of the material that the graph builds.
 void emitEntryFunction(
     MaterialX::ShaderGenerator const &shadergen, MaterialX::GenContext &context,
     MaterialX::ShaderGraph const &graph, std::span<std::string const> declarations,
-    std::string_view returnType, std::string_view name, std::string_view member,
+    std::string_view returnType, std::string_view name, std::string_view result,
     MaterialX::ShaderStage &stage
 ) {
     shadergen.emitLine(
@@ -551,7 +549,7 @@ void emitEntryFunction(
         ),
         stage, false
     );
-    shadergen.emitLine(fmt::format("return material.{};", member), stage, false);
+    shadergen.emitLine(fmt::format("return {};", result), stage, false);
     stage.endScope();
 }
 
@@ -775,9 +773,11 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
     reportConnectedThinWalled(graph, materialName, diagnostics);
 
     emitEntryFunction(
-        *generator, context, graph, declarations, "IBSDF", "makeBSDF", "bsdf", *stage
+        *generator, context, graph, declarations, "IBSDF", "makeBSDF", "material", *stage
     );
-    emitEntryFunction(*generator, context, graph, declarations, "IEDF", "makeEDF", "edf", *stage);
+    emitEntryFunction(
+        *generator, context, graph, declarations, "IEDF", "makeEDF", "material.edf", *stage
+    );
     generator->substituteTokens(*stage);
 
     return ShaderInstance{

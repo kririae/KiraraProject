@@ -343,17 +343,34 @@ public MultiplyEDF<A> makeMultiplyEDF<A : IEDF>(A edf, float tint)
 }
 
 /// \brief A material, a BSDF and an EDF.
-public struct Material<B : IBSDF, E : IEDF>
+public struct Material<B : IBSDF, E : IEDF> : IBSDF
 {
     public B bsdf;
     public E edf;
-    /// Nothing in Slang reads it. It puts the value into the source, which keys the shader pool,
-    /// so materials that differ in it share no shader. The host reads the sidedness from
-    /// \c ShaderAssetSpec::twoSidedEmission.
     public bool thinWalled;
+    public float3 ng;
+
+    float mirrorSign(float3 wo) { return thinWalled && dot(wo, ng) < 0.0 ? -1.0 : 1.0; }
+
+    public BSDFEvaluation evalAndPdf(float3 wo, float3 wi)
+    {
+        let m = mirrorSign(wo);
+        return bsdf.evalAndPdf(m * wo, m * wi);
+    }
+
+    public BSDFDirectionSample sampleDirection(float3 wo, float u1, float2 u2)
+    {
+        let m = mirrorSign(wo);
+        var direction = bsdf.sampleDirection(m * wo, u1, u2);
+        direction.wi *= m;
+        return direction;
+    }
+
+    public float3 throughput(float3 wo) { return bsdf.throughput(mirrorSign(wo) * wo); }
 };
 
-public Material<B, E> makeMaterial<B : IBSDF, E : IEDF>(B bsdf, E edf, bool thinWalled)
+public Material<B, E>
+makeMaterial<B : IBSDF, E : IEDF>(B bsdf, E edf, bool thinWalled, float3 ng)
 {
-    return {bsdf, edf, thinWalled};
+    return {bsdf, edf, thinWalled, ng};
 }

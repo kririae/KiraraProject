@@ -18,7 +18,7 @@ public:
         for (auto const type : {MaterialX::Type::SURFACESHADER, MaterialX::Type::MATERIAL})
             registerClosureType(
                 type, "Material<EmptyBSDF, EmptyEDF>",
-                "makeMaterial(EmptyBSDF(), EmptyEDF(), false)"
+                "makeMaterial(EmptyBSDF(), EmptyEDF(), false, float3(0.0, 0.0, 1.0))"
             );
     }
 

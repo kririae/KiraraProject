@@ -133,6 +133,35 @@ constexpr auto fullReflectanceConductorDocument = R"mtlx(<?xml version="1.0"?>
   </surfacematerial>
 </materialx>)mtlx";
 
+[[nodiscard]] std::string coatedWhiteDocument(std::string const &thinWalled) {
+    return fmt::format(
+        R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <dielectric_bsdf name="coat" type="BSDF">
+    <input name="ior" type="float" value="1.5" />
+    <input name="roughness" type="vector2" value="0.6, 0.6" />
+    <input name="scatter_mode" type="string" value="R" />
+  </dielectric_bsdf>
+  <oren_nayar_diffuse_bsdf name="white" type="BSDF">
+    <input name="color" type="color3" value="1, 1, 1" />
+    <input name="roughness" type="float" value="0" />
+  </oren_nayar_diffuse_bsdf>
+  <layer name="coated" type="BSDF">
+    <input name="top" type="BSDF" nodename="coat" />
+    <input name="base" type="BSDF" nodename="white" />
+  </layer>
+  <surface name="s" type="surfaceshader">
+    <input name="bsdf" type="BSDF" nodename="coated" />
+    <input name="thin_walled" type="boolean" value="{}" />
+  </surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="s" />
+  </surfacematerial>
+</materialx>)mtlx",
+        thinWalled
+    );
+}
+
 /// \brief The reflector, with its color read from the words.
 [[nodiscard]] flux::ShaderInstance generateSmoothDiffuse() {
     auto const generator = flux::MtlxShaderGenerator{FLUX_MATERIALX_DIR};
@@ -583,23 +612,42 @@ TEST(OptixShaderTests, ASmoothMaterialXDiffuseReflectsTheEnvironmentTimesItsColo
         EXPECT_NEAR(mean[axis], color[axis], tolerance * color[axis]) << axis;
 }
 
-TEST(OptixShaderTests, AMaterialXConductorOfFullReflectanceReflectsTheEnvironment) {
+TEST(OptixShaderTests, ALosslessMaterialXMaterialReflectsTheEnvironment) {
     if (!flux::test::hasCudaMemoryPoolSupport())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
+    struct Row {
+        char const *name;
+        std::string document;
+        flux::Vec3u triangle;
+        float tolerance;
+    };
+    auto const rows = std::vector<Row>{
+        {"a conductor", fullReflectanceConductorDocument, {0, 1, 2}, 0.01F},
+        {"a coated white diffuse, from the front", coatedWhiteDocument("false"), {0, 1, 2}, 0.02F},
+        {"a thin-walled coated white diffuse, from behind",
+         coatedWhiteDocument("true"),
+         {0, 2, 1},
+         0.02F},
+    };
+
     auto const generator = flux::MtlxShaderGenerator{FLUX_MATERIALX_DIR};
-    auto const generated = generator.generate(fullReflectanceConductorDocument, "M", {});
-    ASSERT_TRUE(generated.instance);
+    for (auto const &row : rows) {
+        SCOPED_TRACE(row.name);
+        auto const generated = generator.generate(row.document, "M", {});
+        ASSERT_TRUE(generated.instance);
 
-    constexpr std::uint32_t furnaceSamples = 1024;
-    auto const mean = renderMean(
-        generated.instance->spec, generated.instance->words, {}, {}, largeTriangleData(),
-        furnaceSamples
-    );
+        auto triangleData = largeTriangleData();
+        triangleData.triangles = flux::test::sharedBuffer(row.triangle);
+        constexpr std::uint32_t furnaceSamples = 1024;
+        auto const mean = renderMean(
+            generated.instance->spec, generated.instance->words, {}, {}, std::move(triangleData),
+            furnaceSamples
+        );
 
-    // MaterialX's fit of the directional albedo leaves the mean 0.5% below 1.
-    for (int axis = 0; axis < 3; ++axis)
-        EXPECT_NEAR(mean[axis], 1.0F, 0.01F) << axis;
+        for (int axis = 0; axis < 3; ++axis)
+            EXPECT_NEAR(mean[axis], 1.0F, row.tolerance) << axis;
+    }
 }
 
 TEST(OptixShaderTests, ASampledTextureColorsTheDiffuseReflection) {
