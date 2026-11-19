@@ -67,7 +67,7 @@ pxr::TfToken toToken(flux::LightSamplerType type) {
     KIRA_UNREACHABLE();
 }
 
-std::uint32_t getDepthSetting(
+std::uint32_t getUnsignedSetting(
     pxr::HdRenderDelegate const &delegate, pxr::TfToken const &key, std::uint32_t defaultValue
 ) {
     auto const value = delegate.GetRenderSetting<int>(key, static_cast<int>(defaultValue));
@@ -141,7 +141,8 @@ HdFLuxRenderDelegate::HdFLuxRenderDelegate(
       defaultLightSampler_(
           renderParam_->GetContext()->getActiveIntegrator()->getLightSamplerType()
       ),
-      defaultSampler_(renderParam_->GetContext()->getActiveSampler()->getType()) {
+      defaultSampler_(renderParam_->GetContext()->getActiveSampler()->getType()),
+      defaultSampleOffset_(renderParam_->GetContext()->getActiveSampler()->getSampleOffset()) {
     _PopulateDefaultSettings(GetRenderSettingDescriptors());
 
     renderThread_.SetRenderCallback([renderer = renderer_.get()] { renderer->Render(); });
@@ -274,10 +275,11 @@ bool HdFLuxRenderDelegate::Resume() {
 }
 
 void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
-    auto const maxDepth =
-        getDepthSetting(*this, HdFLuxRenderSettingsTokens->maxDepth, defaultIntegrator_.maxDepth);
+    auto const maxDepth = getUnsignedSetting(
+        *this, HdFLuxRenderSettingsTokens->maxDepth, defaultIntegrator_.maxDepth
+    );
     auto const rrDepth =
-        getDepthSetting(*this, HdFLuxRenderSettingsTokens->rrDepth, defaultIntegrator_.rrDepth);
+        getUnsignedSetting(*this, HdFLuxRenderSettingsTokens->rrDepth, defaultIntegrator_.rrDepth);
     auto const rrProb =
         GetRenderSetting<float>(HdFLuxRenderSettingsTokens->rrProb, defaultIntegrator_.rrProb);
     auto const shaderReorder =
@@ -304,14 +306,20 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
 }
 
 void HdFLuxRenderDelegate::syncSampler(flux::Context &context) const {
+    auto const name = getChoiceSetting(
+        *this, HdFLuxRenderSettingsTokens->sampler, {Tokens->independent, Tokens->sobol},
+        toToken(defaultSampler_)
+    );
+    auto const sampleOffset = getUnsignedSetting(
+        *this, HdFLuxRenderSettingsTokens->sampleOffset,
+        static_cast<std::uint32_t>(defaultSampleOffset_)
+    );
+
     auto const sampler = context.getActiveSampler();
-    if (auto const name = getChoiceSetting(
-            *this, HdFLuxRenderSettingsTokens->sampler, {Tokens->independent, Tokens->sobol},
-            toToken(defaultSampler_)
-        );
-        toToken(sampler->getType()) != name) {
+    if (toToken(sampler->getType()) != name || sampler->getSampleOffset() != sampleOffset) {
         auto props = kira::Properties{};
         props.set("type", name.GetString());
+        props.set("sample_offset", std::int64_t{sampleOffset});
         context.setActiveSampler(context.create<flux::Sampler>(props));
         context.remove(sampler->getContextId());
     }
@@ -341,6 +349,9 @@ pxr::HdRenderSettingDescriptorList HdFLuxRenderDelegate::GetRenderSettingDescrip
         {.name = "Sampler",
          .key = HdFLuxRenderSettingsTokens->sampler,
          .defaultValue = pxr::VtValue(toToken(defaultSampler_))},
+        {.name = "Sample Offset",
+         .key = HdFLuxRenderSettingsTokens->sampleOffset,
+         .defaultValue = pxr::VtValue(static_cast<int>(defaultSampleOffset_))},
         {.name = "Light Sampler",
          .key = HdFLuxRenderSettingsTokens->lightSampler,
          .defaultValue = pxr::VtValue(toToken(defaultLightSampler_))},

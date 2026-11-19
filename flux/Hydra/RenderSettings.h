@@ -15,6 +15,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((maxDepth, "flux:maxDepth"))                                                                  \
     ((rrDepth, "flux:rrDepth"))                                                                    \
     ((rrProb, "flux:rrProb"))                                                                      \
+    ((sampleOffset, "flux:sampleOffset"))                                                          \
     ((sampler, "flux:sampler"))                                                                    \
     ((shaderReorder, "flux:shaderReorder"))
 // clang-format on

@@ -3,6 +3,7 @@
 #include <pxr/imaging/hd/renderDelegate.h>
 #include <pxr/imaging/hd/renderThread.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -104,4 +105,5 @@ private:
     bool defaultShaderReorder_;
     flux::LightSamplerType defaultLightSampler_;
     flux::SamplerType defaultSampler_;
+    std::uint64_t defaultSampleOffset_;
 };
