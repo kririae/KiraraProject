@@ -9,7 +9,7 @@
 namespace flux {
 namespace {
 [[nodiscard]] LightSamplerType parseLightSamplerType(kira::Properties const &props) {
-    auto const value = props.use_or<std::string>("light_sampler", "power");
+    auto const value = props.use_or<std::string>("light_sampler", "tree");
     if (value == "power")
         return LightSamplerType::Power;
     if (value == "tree")

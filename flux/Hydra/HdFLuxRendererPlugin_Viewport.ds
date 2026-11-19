@@ -77,7 +77,7 @@
         label   "Light Sampler"
         type    string
         size    1
-        default { "power" }
+        default { "tree" }
         parmtag { "uiscope" "viewport" }
         parmtag { "usdvaluetype" "token" }
         menu {
