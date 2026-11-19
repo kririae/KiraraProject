@@ -92,6 +92,7 @@ template <typename Evaluator, typename Scene>
             edfDispatcher.evaluate<Evaluator>(scene.table.getEDF(prim.getEDFIndex()), isect, -wi),
         .wi = wi,
         .position = p,
+        .normal = n,
         .pdf = geomSample.pdf / areaScale * dist2 / cosLight,
         .type = LightType::Primitive,
     };

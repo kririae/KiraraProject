@@ -169,7 +169,7 @@ TEST(ShadingTests, KeepsShortVisibilityRaysPointedAtTheirTarget) {
         .geometricNormal = {0.0F, 0.0F, 1.0F},
     };
 
-    auto const ray = surface.spawnRayTo({0.0F, 0.0F, 1.0e-7F});
+    auto const ray = surface.spawnRayTo({0.0F, 0.0F, 1.0e-7F}, {});
 
     EXPECT_GT(ray.origin.z(), 0.0F);
     EXPECT_LT(ray.origin.z(), 1.0e-7F);
@@ -184,10 +184,17 @@ TEST(ShadingTests, StopsVisibilityRaysBeforeTheEmitterAfterOffsetting) {
     };
     auto const target = flux::Vec3f{0.1F, 2.0F, 0.2F};
     auto const d = target - surface.position;
-    auto const ray = surface.spawnRayTo(target);
+    auto const ray = surface.spawnRayTo(target, {});
     auto const emitterDistance = (target.y() - ray.origin.y()) / ray.direction.y();
     EXPECT_LT(ray.maxDistance, emitterDistance);
     EXPECT_NEAR((ray.origin + ray.direction * emitterDistance - target).norm(), 0.0F, 1.0e-6F);
+
+    auto const wall = flux::SurfaceInteraction{
+        .position = {1.0F, 0.9999F, 0.0F},
+        .geometricNormal = {-1.0F, 0.0F, 0.0F},
+    };
+    auto const grazing = wall.spawnRayTo({0.5F, 1.0F, 0.0F}, {0.0F, 1.0F, 0.0F});
+    EXPECT_LT((grazing.origin + grazing.direction * grazing.maxDistance).y(), 1.0F - 1.0e-5F);
 
     auto const infinite = surface.spawnRay(d.normalize());
     EXPECT_EQ(infinite.maxDistance, std::numeric_limits<float>::max());

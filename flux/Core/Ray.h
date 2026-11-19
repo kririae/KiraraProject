@@ -10,6 +10,7 @@
 #include "kira/Compiler.h"
 
 namespace flux {
+/// \brief Fraction of its length by which a visibility ray stops before its end.
 inline constexpr float shadowEpsilon = 1.0e-6F;
 
 /// \brief Ray traced by the renderer.

@@ -53,6 +53,8 @@ struct DirectLightSample {
     Vec3f wi{};
     /// World-space target for Point and Primitive samples.
     Vec3f position{};
+    /// World-space geometric normal of the light's surface at \c position.
+    Vec3f normal{};
     /// Solid-angle density, or discrete mass for a delta light.
     float pdf{};
     /// Whether the sampled light has a discrete directional distribution.

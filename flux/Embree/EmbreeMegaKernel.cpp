@@ -158,7 +158,7 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
 
             auto const shadowRay = directLight.type == LightType::EnvMap
                                        ? isect.spawnRay(directLight.wi)
-                                       : isect.spawnRayTo(directLight.position);
+                                       : isect.spawnRayTo(directLight.position, directLight.normal);
             if (params.scene.isVisible(shadowRay))
                 state.radiance = state.radiance + candidate.contribution;
         }

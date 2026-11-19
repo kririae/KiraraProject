@@ -61,17 +61,14 @@ public:
         };
     }
 
-    /// \brief Spawns a visibility ray toward \p target.
-    ///
-    /// The maximum distance stops before the target. A coincident target
-    /// produces an invalid ray with zero maximum distance.
-    [[nodiscard]] KIRA_HOST_DEVICE Ray spawnRayTo(Vec3f const &target) const noexcept {
+    [[nodiscard]] KIRA_HOST_DEVICE Ray
+    spawnRayTo(Vec3f const &target, Vec3f const &targetNormal) const noexcept {
         auto const initialD = target - position;
         if (initialD.norm2() == 0.0F)
             return {.origin = position, .direction = {}, .maxDistance = 0.0F};
 
         auto origin = offsetRayOrigin(position, geometricNormal, initialD);
-        auto d = target - origin;
+        auto d = offsetRayOrigin(target, targetNormal, origin - target) - origin;
         if (d.dot(initialD) <= 0.0F) {
             origin = position + initialD * 0.5F;
             d = target - origin;

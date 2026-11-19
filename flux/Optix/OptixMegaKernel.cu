@@ -224,8 +224,9 @@ struct ShadowQuery {
     if (!candidate.valid)
         return ShadowQuery{};
     return ShadowQuery{
-        .ray = directLight.type == flux::LightType::EnvMap ? isect.spawnRay(directLight.wi)
-                                                           : isect.spawnRayTo(directLight.position),
+        .ray = directLight.type == flux::LightType::EnvMap
+                   ? isect.spawnRay(directLight.wi)
+                   : isect.spawnRayTo(directLight.position, directLight.normal),
         .contribution = candidate.contribution,
         .mask = 255U,
     };
