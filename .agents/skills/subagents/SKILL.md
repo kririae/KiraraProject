@@ -18,8 +18,8 @@ Match the model to the role: the strongest for advisors and reviewers, a capable
 ## Steps
 
 1. Decide the work, with an advisor or a committee when it has pitfalls. Batch related work into one task.
-2. Write the brief, a file kept with its [work item](../locality/SKILL.md). It holds all that the subagent needs: the task, what is ruled out, the skills to follow, and where to write the report. Hand it out in units of about five minutes of the subagent's work: after each, the subagent reports and stops, and you send the next. Size each unit by how long the last one took.
-3. Check the report at its sources, as survey says. Take an objection to the design back to step 1. For a review, list in your reasoning a verdict on each finding: accepted or rejected, with a reason. Not every finding needs a fix. Send the fixes and your rejections back to the same reviewer, until it approves.
+2. Write a brief file in the [work item](../locality/SKILL.md): task, exclusions, skills, and report path. Split work into five-minute units. Each unit stops and opens its report with elapsed time against the five-minute target.
+3. Note the elapsed time and size the next unit from it. Check the report at its sources, as survey says. Take a design objection back to step 1. For a review, list a verdict and reason for each finding in your reasoning. Not every finding needs a fix. Return fixes and rejections to the same reviewer until it approves.
 4. From the third review round, take structural findings to an advisor, as a question about the design. Fix execution findings.
 
 An advisor may run an experiment that cannot disturb other work, and shares the result with its evidence. An experiment that can, such as a build in a shared tree or a timing run on a busy device, comes to you. Give it to an executor in its own worktree, and queue the timing runs that share a device.
