@@ -96,6 +96,7 @@ add_library(
     Integrator/PathIntegrator.cpp
     Optix/DeletionQueue.cpp
     Optix/OptixAccumulationBuffer.cu
+    Optix/OptixComputePipeline.cpp
     Optix/OptixShaderModule.cpp
     Optix/OptixShaderPool.cpp
     Optix/OptixShaderCompiler.cpp
@@ -165,7 +166,8 @@ target_link_libraries(
             rapidobj::rapidobj
             slang::slang
             TBB::tbb
-            unofficial::miniply::miniply)
+            unofficial::miniply::miniply
+            $<$<NOT:$<PLATFORM_ID:Windows>>:${CMAKE_DL_LIBS}>)
 target_compile_options(
     flux PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:$<IF:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>,/fp:fast,-ffast-math>>"
                  $<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math>)

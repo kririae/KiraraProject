@@ -304,11 +304,46 @@ krr_add_test(
     SOURCES DeletionQueueTests.cpp
     HARD_DEPENDENCIES flux)
 
+add_library(flux_compute_pipeline_test_ir OBJECT OptixComputePipelineTests.cu)
+set_target_properties(flux_compute_pipeline_test_ir PROPERTIES CUDA_OPTIX_COMPILATION ON)
+target_include_directories(flux_compute_pipeline_test_ir PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+target_link_libraries(flux_compute_pipeline_test_ir PRIVATE kira::Vecteur OptiX::OptiX)
+target_compile_options(flux_compute_pipeline_test_ir PRIVATE --use_fast_math)
+
+add_library(flux_optix_compute_pipeline_test_ir STATIC OptixComputePipelineTestIr.cpp)
+krr_embed(
+    flux_optix_compute_pipeline_test_ir flux::test::computePipelineIrFiles
+    OUTPUT flux/Tests/OptixComputePipelineIrFiles.inc
+    BASE_DIR "$<PATH:GET_PARENT_PATH,$<TARGET_OBJECTS:flux_compute_pipeline_test_ir>>"
+    FILES "$<TARGET_OBJECTS:flux_compute_pipeline_test_ir>")
+target_include_directories(flux_optix_compute_pipeline_test_ir PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
 krr_add_test(
     flux Optix DeviceSessionTests
     SOURCES OptixDeviceSessionTests.cpp
-    HARD_DEPENDENCIES flux)
+    HARD_DEPENDENCIES flux flux_optix_compute_pipeline_test_ir)
 target_link_libraries(flux.Optix.DeviceSessionTests PRIVATE CUDA::cuda_driver)
+
+krr_add_test(
+    flux Optix ComputePipelineTests
+    SOURCES OptixComputePipelineTests.cpp
+    HARD_DEPENDENCIES flux flux_optix_compute_pipeline_test_ir)
+
+add_library(flux_ray_query_test_ir OBJECT OptixRayQueryTests.cu)
+set_target_properties(flux_ray_query_test_ir PROPERTIES CUDA_OPTIX_COMPILATION ON)
+target_include_directories(flux_ray_query_test_ir PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+target_link_libraries(flux_ray_query_test_ir PRIVATE kira::Vecteur OptiX::OptiX)
+target_compile_options(flux_ray_query_test_ir PRIVATE --use_fast_math)
+
+krr_add_test(
+    flux Optix RayQueryTests
+    SOURCES OptixRayQueryTests.cpp
+    HARD_DEPENDENCIES flux)
+krr_embed(
+    flux.Optix.RayQueryTests flux::test::rayQueryIrFiles
+    OUTPUT flux/Tests/OptixRayQueryIrFiles.inc
+    BASE_DIR "$<PATH:GET_PARENT_PATH,$<TARGET_OBJECTS:flux_ray_query_test_ir>>"
+    FILES "$<TARGET_OBJECTS:flux_ray_query_test_ir>")
 
 krr_add_test(
     flux Optix ShaderModuleTests

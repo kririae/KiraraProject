@@ -40,6 +40,14 @@ public:
     /// \brief Returns the retained primary context of the device.
     [[nodiscard]] CUcontext getPrimaryContext() const noexcept { return primaryContext_; }
 
+    /// \brief Returns whether OptiX compute pipelines are available.
+    [[nodiscard]] bool supportsComputePipeline() const noexcept {
+        return computePipelineSupported_;
+    }
+
+    /// \brief Returns whether OptiX ray queries are available.
+    [[nodiscard]] bool supportsRayQuery() const noexcept { return rayQuerySupported_; }
+
 private:
     struct EmptyState {};
 
@@ -55,5 +63,7 @@ private:
     /// Null, or an OptiX device context in \c primaryContext_ that reports through the FLux log.
     OptixDeviceContext context_{};
     std::uint32_t estimatedResidentThreads_{};
+    bool computePipelineSupported_{};
+    bool rayQuerySupported_{};
 };
 } // namespace flux

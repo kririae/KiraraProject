@@ -4,15 +4,32 @@
 #include <optix_stubs.h>
 
 #include <algorithm>
+#include <mutex>
 #include <string_view>
 
 #include "flux/Core/Logging.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
+#include "flux/Optix/OptixRayQueryStubs.h"
 #include "flux/Optix/OptixUtils.h"
 #include "kira/Anyhow.h"
 
 namespace flux {
 namespace {
+/// \brief Initializes the official OptiX table and probes ray-query extensions once per process.
+[[nodiscard]] detail::RayQueryExtensionSupport initOptixOnce() {
+    static std::once_flag onceFlag;
+    static OptixResult initResult{OPTIX_SUCCESS};
+    static detail::RayQueryExtensionSupport extensionSupport{};
+    std::call_once(onceFlag, [] {
+        void *libraryHandle{nullptr};
+        initResult = optixInitWithHandle(&libraryHandle);
+        if (initResult == OPTIX_SUCCESS)
+            extensionSupport = detail::probeRayQueryExtensions(libraryHandle);
+    });
+    optixCheck(initResult);
+    return extensionSupport;
+}
+
 /// \brief Estimates how many megakernel threads \p properties keeps resident.
 [[nodiscard]] std::uint32_t estimateResidentThreads(cudaDeviceProp const &properties) noexcept {
     auto const perSM = std::min(
@@ -48,7 +65,7 @@ OptixDeviceSession::OptixDeviceSession(int deviceOrdinal) : OptixDeviceSession(E
     );
     estimatedResidentThreads_ = estimateResidentThreads(deviceProperties);
     cudaCheck(cudaStreamCreateWithFlags(&stream_, cudaStreamNonBlocking));
-    optixCheck(optixInit());
+    detail::RayQueryExtensionSupport const extensionSupport = initOptixOnce();
 
     OptixDeviceContextOptions options{};
     optixCheck(optixDeviceContextCreate(nullptr, &options, &context_));
@@ -74,6 +91,21 @@ OptixDeviceSession::OptixDeviceSession(int deviceOrdinal) : OptixDeviceSession(E
         }
     }, nullptr, 4
     ));
+
+    computePipelineSupported_ = extensionSupport.computePipeline;
+    if (extensionSupport.rayQuery) {
+        auto const result = detail::optixRayQuerySetEnable(context_, 1);
+        if (result == OPTIX_SUCCESS) {
+            rayQuerySupported_ = true;
+        } else if (
+            result == OPTIX_ERROR_NOT_SUPPORTED || result == OPTIX_ERROR_UNSUPPORTED_ABI_VERSION
+        ) {
+            LogDebug("OptixDeviceSession: ray queries unavailable ({})", optixGetErrorName(result));
+            rayQuerySupported_ = false;
+        } else {
+            optixCheck(result);
+        }
+    }
 }
 
 OptixDeviceSession::~OptixDeviceSession() {

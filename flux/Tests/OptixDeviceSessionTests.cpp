@@ -1,11 +1,17 @@
 #include <cuda.h>
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstdint>
 #include <memory>
+#include <span>
 
+#include "OptixComputePipelineTestIr.h"
 #include "SceneUtils.h"
 #include "TestUtils.h"
+#include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixAccumulationBuffer.h"
+#include "flux/Optix/OptixComputePipeline.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixHandler.h"
 #include "flux/Optix/OptixUtils.h"
@@ -29,6 +35,43 @@ void expectOperationsLeaveCurrentContext(CUcontext expected) {
 
     auto session = std::make_unique<flux::OptixDeviceSession>(0);
     EXPECT_EQ(getCurrentContext(), expected);
+
+    if (session->supportsComputePipeline()) {
+        auto computePipeline = std::make_unique<flux::OptixComputePipeline>(
+            *session, flux::test::getOptixComputePipelineTestIr()
+        );
+        EXPECT_EQ(getCurrentContext(), expected);
+
+        std::uint32_t const symbolInput{17U};
+        computePipeline->copyToSymbolAsync(
+            "gSymbolValue", std::as_bytes(std::span{&symbolInput, 1})
+        );
+        EXPECT_EQ(getCurrentContext(), expected);
+
+        flux::DeviceBuffer<std::uint32_t> symbolOutput(session->getStream());
+        {
+            flux::CudaContextGuard const guard(session->getPrimaryContext());
+            symbolOutput.resize(1);
+        }
+        auto *symbolOutputPtr = symbolOutput.data();
+        std::array<void *, 1> args{static_cast<void *>(&symbolOutputPtr)};
+        computePipeline->launch("readSymbolValue", dim3{1, 1, 1}, dim3{1, 1, 1}, args);
+        EXPECT_EQ(getCurrentContext(), expected);
+
+        std::uint32_t symbolRoundTrip{};
+        computePipeline->copyFromSymbolAsync(
+            "gSymbolValue", std::as_writable_bytes(std::span{&symbolRoundTrip, 1})
+        );
+        EXPECT_EQ(getCurrentContext(), expected);
+
+        computePipeline.reset();
+        EXPECT_EQ(getCurrentContext(), expected);
+
+        {
+            flux::CudaContextGuard const guard(session->getPrimaryContext());
+            symbolOutput.clear();
+        }
+    }
 
     auto handler = std::make_unique<flux::OptixHandler>(*session, context);
     EXPECT_EQ(getCurrentContext(), expected);

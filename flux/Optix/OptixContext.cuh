@@ -52,7 +52,14 @@ OptixContext::Impl::intersect(Ray const &ray, Hit &hit, bool shaderReorder) cons
         .elementIndex = optixHitObjectGetPrimitiveIndex(),
     };
     hit = {
-        .surface = optix::makeSurfaceInteraction(geometry, preliminary, primitiveIndex, ray),
+        .surface = optix::makeSurfaceInteraction(
+            geometry, preliminary, primitiveIndex, ray, [](Vec3f const &normal) noexcept {
+        auto const transformed = optixHitObjectTransformNormalFromObjectToWorldSpace(
+            make_float3(normal.x(), normal.y(), normal.z())
+        );
+        return Vec3f{transformed.x, transformed.y, transformed.z};
+    }
+        ),
     };
     return true;
 }
