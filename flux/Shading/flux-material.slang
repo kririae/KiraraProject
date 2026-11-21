@@ -92,13 +92,16 @@ public interface IBSDF
 /// \brief Scatters nothing.
 public struct EmptyBSDF : IBSDF
 {
+    [ForceInline]
     public BSDFEvaluation evalAndPdf(float3 wo, float3 wi) { return {float3(0.0), 0.0}; }
 
+    [ForceInline]
     public BSDFDirectionSample sampleDirection(float3 wo, float u1, float2 u2)
     {
         return {float3(0.0, 0.0, 1.0), 1.0, BSDFLobe.None};
     }
 
+    [ForceInline]
     public float3 throughput(float3 wo) { return float3(1.0); }
 };
 
@@ -110,6 +113,7 @@ public struct MixBSDF<A : IBSDF, B : IBSDF> : IBSDF
     /// The weight of \c fg, in [0, 1].
     public float mix;
 
+    [ForceInline]
     public BSDFEvaluation evalAndPdf(float3 wo, float3 wi)
     {
         let ef = fg.evalAndPdf(wo, wi);
@@ -117,6 +121,7 @@ public struct MixBSDF<A : IBSDF, B : IBSDF> : IBSDF
         return {lerp(eb.value, ef.value, mix), lerp(eb.pdf, ef.pdf, mix)};
     }
 
+    [ForceInline]
     public BSDFDirectionSample sampleDirection(float3 wo, float u1, float2 u2)
     {
         if (u1 < mix)
@@ -130,6 +135,7 @@ public struct MixBSDF<A : IBSDF, B : IBSDF> : IBSDF
         return sample;
     }
 
+    [ForceInline]
     public float3 throughput(float3 wo) { return lerp(bg.throughput(wo), fg.throughput(wo), mix); }
 };
 
@@ -149,6 +155,7 @@ public struct LayerBSDF<Top : IBSDF, Base : IBSDF> : IBSDF
         return 1.0 - (topThroughput.x + topThroughput.y + topThroughput.z) / 3.0;
     }
 
+    [ForceInline]
     public BSDFEvaluation evalAndPdf(float3 wo, float3 wi)
     {
         let et = top.evalAndPdf(wo, wi);
@@ -157,6 +164,7 @@ public struct LayerBSDF<Top : IBSDF, Base : IBSDF> : IBSDF
         return {et.value + tt * eb.value, lerp(eb.pdf, et.pdf, topProbability(tt))};
     }
 
+    [ForceInline]
     public BSDFDirectionSample sampleDirection(float3 wo, float u1, float2 u2)
     {
         let tt = top.throughput(wo);
@@ -172,6 +180,7 @@ public struct LayerBSDF<Top : IBSDF, Base : IBSDF> : IBSDF
         return sample;
     }
 
+    [ForceInline]
     public float3 throughput(float3 wo) { return top.throughput(wo) * base.throughput(wo); }
 };
 
@@ -187,12 +196,14 @@ public struct MultiplyBSDF<A : IBSDF> : IBSDF
     /// The scale of the value, in [0, 1].
     public float3 tint;
 
+    [ForceInline]
     public BSDFEvaluation evalAndPdf(float3 wo, float3 wi)
     {
         let e = bsdf.evalAndPdf(wo, wi);
         return {e.value * tint, e.pdf};
     }
 
+    [ForceInline]
     public BSDFDirectionSample sampleDirection(float3 wo, float u1, float2 u2)
     {
         var sample = bsdf.sampleDirection(wo, u1, u2);
@@ -200,6 +211,7 @@ public struct MultiplyBSDF<A : IBSDF> : IBSDF
         return sample;
     }
 
+    [ForceInline]
     public float3 throughput(float3 wo) { return bsdf.throughput(wo); }
 };
 
@@ -352,12 +364,14 @@ public struct Material<B : IBSDF, E : IEDF> : IBSDF
 
     float mirrorSign(float3 wo) { return thinWalled && dot(wo, ng) < 0.0 ? -1.0 : 1.0; }
 
+    [ForceInline]
     public BSDFEvaluation evalAndPdf(float3 wo, float3 wi)
     {
         let m = mirrorSign(wo);
         return bsdf.evalAndPdf(m * wo, m * wi);
     }
 
+    [ForceInline]
     public BSDFDirectionSample sampleDirection(float3 wo, float u1, float2 u2)
     {
         let m = mirrorSign(wo);
@@ -366,6 +380,7 @@ public struct Material<B : IBSDF, E : IEDF> : IBSDF
         return direction;
     }
 
+    [ForceInline]
     public float3 throughput(float3 wo) { return bsdf.throughput(mirrorSign(wo) * wo); }
 };
 

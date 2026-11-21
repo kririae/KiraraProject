@@ -17,6 +17,9 @@ public struct OrenNayarDiffuseBSDF : IBSDF
         let nDotL = dot(nf, wi);
         if (nDotL <= 0.0)
             return {float3(0.0), 0.0};
+        if (roughness == 0.0)
+            return {weight < M_FLOAT_EPS ? float3(0.0) : color * (weight * nDotL * M_PI_INV),
+                    cosineHemispherePdf(nDotL)};
 
         BSDF bsdf = {float3(0.0), float3(1.0)};
         mx_oren_nayar_diffuse_bsdf(

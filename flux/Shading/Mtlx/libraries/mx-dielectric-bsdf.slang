@@ -1,7 +1,5 @@
 #include "mx-prelude.slang"
 #include "mx-ggx-refraction-sampler.slang"
-#include "libraries/pbrlib/genglsl/lib/mx_transmission_opacity.glsl"
-#include "libraries/pbrlib/genglsl/mx_dielectric_bsdf.glsl"
 
 static const int scatterModeR = 0;
 static const int scatterModeT = 1;
@@ -35,32 +33,29 @@ public struct DielectricBSDF<let ScatterMode : int> : IBSDF
         return GGXRefractionSampler.make(nf, x, alpha, eta(wo), ScatterMode == scatterModeRT);
     }
 
-    /// MaterialX's closure of the reflection from \p wo to \p wi.
-    BSDF closure(float3 nf, float3 wo, float3 wi)
+    /// Reflection evaluation and PDF for non-transmitting modes.
+    BSDFEvaluation evalReflectionAndPdf(float3 nf, float3 wo, float3 wi)
     {
-        BSDF bsdf = {float3(0.0), float3(1.0)};
-        mx_dielectric_bsdf(
-            makeClosureData(CLOSURE_TYPE_REFLECTION, wi, wo, nf, float3(0.0), 1.0), weight, tint,
-            eta(wo), alpha, retroreflective, thinfilmThickness, thinfilmIor, n, x, distribution,
-            ScatterMode, bsdf);
-        return bsdf;
-    }
+        let v = view(nf, wo);
+        let nDotV = clamp(dot(nf, v), M_FLOAT_EPS, 1.0);
+        let nDotL = clamp(dot(nf, wi), M_FLOAT_EPS, 1.0);
+        let sampler = GGXReflectionSampler.make(nf, x, alpha);
+        let h = normalize(wi + v);
+        let vDotH = clamp(dot(v, h), M_FLOAT_EPS, 1.0);
+        let D = mx_ggx_NDF(sampler.toLocal(h), alpha);
+        let inv4NdotV = 0.25 / nDotV;
+        let pdf = sampler.reflectionPdf(v, nDotV, D);
 
-    /// The BTDF times the cosine from \p wo to \p wi, which lie on the two sides of \p nf.
-    float3 transmission(GGXRefractionSampler sampler, float3 nf, float3 wo, float3 wi)
-    {
-        let geometry = sampler.refraction(wo, wi);
-        if (weight < M_FLOAT_EPS || !geometry.valid)
-            return float3(0.0);
+        if (weight < M_FLOAT_EPS)
+            return {float3(0.0), pdf};
 
-        let nDotV = clamp(dot(nf, wo), M_FLOAT_EPS, 1.0);
-        let nDotL = clamp(-dot(nf, wi), M_FLOAT_EPS, 1.0);
-        let D = mx_ggx_NDF(sampler.visible.toLocal(geometry.h), alpha);
-        let G = mx_ggx_smith_G2(nDotL, nDotV, mx_average_alpha(alpha));
-        let transmitted = 1.0 - sampler.reflectionProbability(geometry.vDotH);
-        let radianceScale = 1.0 / (sampler.eta * sampler.eta);
-        return max(tint, 0.0) * weight * transmitted * D * G * geometry.vDotH / nDotV *
-               geometry.dHdWi * radianceScale;
+        let fd = mx_init_fresnel_dielectric(eta(wo), thinfilmThickness, thinfilmIor);
+        let F = mx_compute_fresnel(vDotH, fd);
+        let avgAlpha = mx_average_alpha(alpha);
+        let G = mx_ggx_smith_G2(nDotL, nDotV, avgAlpha);
+        let comp = mx_ggx_energy_compensation(nDotV, avgAlpha, F);
+        let response = (D * inv4NdotV) * F * G * comp * max(tint, 0.0) * weight;
+        return {response, pdf};
     }
 
     public BSDFEvaluation evalAndPdf(float3 wo, float3 wi)
@@ -71,17 +66,55 @@ public struct DielectricBSDF<let ScatterMode : int> : IBSDF
             if (dot(nf, wi) <= 0.0)
                 return {float3(0.0), 0.0};
 
-            let sampler = GGXReflectionSampler.make(nf, x, alpha);
-            return {closure(nf, wo, wi).response, sampler.pdf(view(nf, wo), wi)};
+            return evalReflectionAndPdf(nf, wo, wi);
         }
 
-        if (eta(wo) == 1.0)
+        let e = eta(wo);
+        if (e == 1.0)
             return {float3(0.0), 0.0};
 
-        let sampler = refractionSampler(nf, wo);
-        let value = dot(nf, wi) > 0.0 ? closure(nf, wo, wi).response
-                                      : transmission(sampler, nf, wo, wi);
-        return {value, sampler.pdf(wo, wi)};
+        let sampler = GGXRefractionSampler.make(nf, x, alpha, e, ScatterMode == scatterModeRT);
+        let nDotV = clamp(dot(nf, wo), M_FLOAT_EPS, 1.0);
+        if (dot(nf, wi) > 0.0)
+        {
+            let h = normalize(wo + wi);
+            let rawVDotH = dot(wo, h);
+            let D = mx_ggx_NDF(sampler.visible.toLocal(h), alpha);
+            let inv4NdotV = 0.25 / nDotV;
+            let pdf = sampler.reflectionProbability(rawVDotH) * D * sampler.visible.maskingG1(wo) * inv4NdotV;
+
+            if (weight < M_FLOAT_EPS || ScatterMode == scatterModeT)
+                return {float3(0.0), pdf};
+
+            let vDotH = clamp(rawVDotH, M_FLOAT_EPS, 1.0);
+            let fd = mx_init_fresnel_dielectric(e, thinfilmThickness, thinfilmIor);
+            let F = mx_compute_fresnel(vDotH, fd);
+            let avgAlpha = mx_average_alpha(alpha);
+            let nDotL = clamp(dot(nf, wi), M_FLOAT_EPS, 1.0);
+            let G = mx_ggx_smith_G2(nDotL, nDotV, avgAlpha);
+            let comp = mx_ggx_energy_compensation(nDotV, avgAlpha, F);
+            let response = (D * inv4NdotV) * F * G * comp * max(tint, 0.0) * weight;
+            return {response, pdf};
+        }
+
+        let geometry = sampler.refraction(wo, wi);
+        if (!geometry.valid)
+            return {float3(0.0), 0.0};
+
+        let D = mx_ggx_NDF(sampler.visible.toLocal(geometry.h), alpha);
+        let transmitted = 1.0 - sampler.reflectionProbability(geometry.vDotH);
+        let pdf = transmitted * (D * sampler.visible.maskingG1(wo) * geometry.vDotH / nDotV) *
+                  geometry.dHdWi;
+
+        if (weight < M_FLOAT_EPS)
+            return {float3(0.0), pdf};
+
+        let nDotL = clamp(-dot(nf, wi), M_FLOAT_EPS, 1.0);
+        let G = mx_ggx_smith_G2(nDotL, nDotV, mx_average_alpha(alpha));
+        let radianceScale = 1.0 / (sampler.eta * sampler.eta);
+        let response = max(tint, 0.0) * weight * transmitted * D * G * geometry.vDotH / nDotV *
+                       geometry.dHdWi * radianceScale;
+        return {response, pdf};
     }
 
     public BSDFDirectionSample sampleDirection(float3 wo, float u1, float2 u2)
@@ -112,7 +145,22 @@ public struct DielectricBSDF<let ScatterMode : int> : IBSDF
 
         let nf = mx_forward_facing_normal(n, wo);
         if (dot(wo, ng) >= 0.0)
-            return saturate(closure(nf, wo, nf).throughput);
+        {
+            if (weight < M_FLOAT_EPS)
+                return float3(1.0);
+
+            let v = view(nf, wo);
+            let nDotV = clamp(dot(nf, v), M_FLOAT_EPS, 1.0);
+            let vDotH = clamp(dot(v, normalize(nf + v)), M_FLOAT_EPS, 1.0);
+            let e = eta(wo);
+            let fd = mx_init_fresnel_dielectric(e, thinfilmThickness, thinfilmIor);
+            let F0 = mx_ior_to_f0(e);
+            let avgAlpha = mx_average_alpha(alpha);
+            let F = mx_compute_fresnel(vDotH, fd);
+            let comp = mx_ggx_energy_compensation(nDotV, avgAlpha, F);
+            let dirAlbedo = mx_ggx_dir_albedo(nDotV, avgAlpha, F0, 1.0) * comp;
+            return saturate(1.0 - dirAlbedo * weight);
+        }
 
         let nDotV = clamp(dot(nf, wo), M_FLOAT_EPS, 1.0);
         return float3(saturate(1.0 - weight * mx_fresnel_dielectric(nDotV, eta(wo))));

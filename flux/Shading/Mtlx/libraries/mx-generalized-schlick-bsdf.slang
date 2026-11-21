@@ -1,7 +1,5 @@
 #include "mx-prelude.slang"
 #include "mx-ggx-reflection-sampler.slang"
-#include "libraries/pbrlib/genglsl/lib/mx_transmission_opacity.glsl"
-#include "libraries/pbrlib/genglsl/mx_generalized_schlick_bsdf.glsl"
 
 /// \brief The reflection of MaterialX's \c mx_generalized_schlick_bsdf.
 public struct GeneralizedSchlickBSDF : IBSDF
@@ -23,17 +21,6 @@ public struct GeneralizedSchlickBSDF : IBSDF
     /// The direction that the lobe is sampled and evaluated from.
     float3 view(float3 nf, float3 wo) { return retroreflective ? reflect(-wo, nf) : wo; }
 
-    /// MaterialX's closure of the reflection from \p wo to \p wi.
-    BSDF closure(float3 nf, float3 wo, float3 wi)
-    {
-        BSDF bsdf = {float3(0.0), float3(1.0)};
-        mx_generalized_schlick_bsdf(
-            makeClosureData(CLOSURE_TYPE_REFLECTION, wi, wo, nf, float3(0.0), 1.0), weight, color0,
-            color82, color90, exponent, alpha, retroreflective, thinfilmThickness, thinfilmIor, n,
-            x, distribution, scatterMode, bsdf);
-        return bsdf;
-    }
-
     /// \brief Zero for a \p wi on the other side of the facing normal from \p wo.
     public BSDFEvaluation evalAndPdf(float3 wo, float3 wi)
     {
@@ -41,8 +28,30 @@ public struct GeneralizedSchlickBSDF : IBSDF
         if (dot(nf, wi) <= 0.0)
             return {float3(0.0), 0.0};
 
+        let v = view(nf, wo);
+        let nDotV = clamp(dot(nf, v), M_FLOAT_EPS, 1.0);
+        let nDotL = clamp(dot(nf, wi), M_FLOAT_EPS, 1.0);
         let sampler = GGXReflectionSampler.make(nf, x, alpha);
-        return {closure(nf, wo, wi).response, sampler.pdf(view(nf, wo), wi)};
+        let h = normalize(wi + v);
+        let vDotH = clamp(dot(v, h), M_FLOAT_EPS, 1.0);
+        let D = mx_ggx_NDF(sampler.toLocal(h), alpha);
+        let inv4NdotV = 0.25 / nDotV;
+        let pdf = sampler.reflectionPdf(v, nDotV, D);
+
+        if (weight < M_FLOAT_EPS || scatterMode == 1)
+            return {float3(0.0), pdf};
+
+        let safeColor0 = max(color0, 0.0);
+        let safeColor82 = max(color82, 0.0);
+        let safeColor90 = max(color90, 0.0);
+        let fd = mx_init_fresnel_schlick(
+            safeColor0, safeColor82, safeColor90, exponent, thinfilmThickness, thinfilmIor);
+        let F = mx_compute_fresnel(vDotH, fd);
+        let avgAlpha = mx_average_alpha(alpha);
+        let G = mx_ggx_smith_G2(nDotL, nDotV, avgAlpha);
+        let comp = mx_ggx_energy_compensation(nDotV, avgAlpha, F);
+        let response = (D * inv4NdotV) * F * G * comp * weight;
+        return {response, pdf};
     }
 
     public BSDFDirectionSample sampleDirection(float3 wo, float u1, float2 u2)
@@ -56,8 +65,24 @@ public struct GeneralizedSchlickBSDF : IBSDF
 
     public float3 throughput(float3 wo)
     {
+        if (weight < M_FLOAT_EPS || scatterMode == 1)
+            return float3(1.0);
+
         let nf = mx_forward_facing_normal(n, wo);
-        return saturate(closure(nf, wo, nf).throughput);
+        let v = view(nf, wo);
+        let nDotV = clamp(dot(nf, v), M_FLOAT_EPS, 1.0);
+        let vDotH = clamp(dot(v, normalize(nf + v)), M_FLOAT_EPS, 1.0);
+        let safeColor0 = max(color0, 0.0);
+        let safeColor82 = max(color82, 0.0);
+        let safeColor90 = max(color90, 0.0);
+        let fd = mx_init_fresnel_schlick(
+            safeColor0, safeColor82, safeColor90, exponent, thinfilmThickness, thinfilmIor);
+        let avgAlpha = mx_average_alpha(alpha);
+        let F = mx_compute_fresnel(vDotH, fd);
+        let comp = mx_ggx_energy_compensation(nDotV, avgAlpha, F);
+        let dirAlbedo = mx_ggx_dir_albedo(nDotV, avgAlpha, safeColor0, safeColor90) * comp;
+        let avgDirAlbedo = dot(dirAlbedo, float3(1.0 / 3.0));
+        return saturate(float3(1.0 - avgDirAlbedo * weight));
     }
 };
 
