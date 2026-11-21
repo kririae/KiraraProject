@@ -17,6 +17,7 @@
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixHandler.h"
+#include "flux/Optix/OptixShaderCompiler.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/EnvMapLight.h"
@@ -754,4 +755,39 @@ TEST(OptixShaderTests, TheTangentNodeIsTheDirectionInWhichUGrows) {
     constexpr std::array color{0.0F, 1.0F, 0.0F};
     for (int axis = 0; axis < 3; ++axis)
         EXPECT_NEAR(mean[axis], color[axis], tolerance) << axis;
+}
+
+TEST(OptixShaderTests, CompilesMaterialXShaderWithVectorZeroConstantThroughNvrtc) {
+    constexpr auto document = R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <normal name="n" type="vector3" />
+  <convert name="nc" type="color3">
+    <input name="in" type="vector3" nodename="n" />
+  </convert>
+  <multiply name="zeroColor" type="color3">
+    <input name="in1" type="color3" nodename="nc" />
+    <input name="in2" type="float" value="0" />
+  </multiply>
+  <oren_nayar_diffuse_bsdf name="d" type="BSDF">
+    <input name="color" type="color3" nodename="zeroColor" />
+  </oren_nayar_diffuse_bsdf>
+  <surface name="s" type="surfaceshader">
+    <input name="bsdf" type="BSDF" nodename="d" />
+  </surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="s" />
+  </surfacematerial>
+</materialx>)mtlx";
+
+    flux::MtlxShaderGenerator const generator{FLUX_MATERIALX_DIR};
+    auto const result = generator.generate(document, "M", {});
+    ASSERT_TRUE(result.instance);
+    EXPECT_FALSE(result.instance->spec.mayEmit);
+    EXPECT_NE(result.instance->spec.source.find("const float3 "), std::string::npos);
+    EXPECT_NE(result.instance->spec.source.find("float3(0, 0, 0)"), std::string::npos);
+
+    flux::OptixDeviceSession const session{0};
+    flux::OptixShaderCompiler const compiler;
+    auto const compiled = compiler.compile(result.instance->spec.source);
+    EXPECT_FALSE(compiled.ir.empty());
 }

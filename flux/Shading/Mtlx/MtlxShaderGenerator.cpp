@@ -200,8 +200,11 @@ void reportUnreadVDF(
     auto const literal = socket.getValue() ? syntax.getValue(type, *socket.getValue())
                                            : syntax.getDefaultValue(type);
     auto line = fmt::format("{} {}", syntax.getTypeName(type), socket.getVariable());
-    if (!literal.empty())
-        line = "static const " + line + " = " + literal;
+    if (!literal.empty()) {
+        bool const isScalar{type.getSize() == 1 && !type.isClosure()};
+        auto const prefix = isScalar ? "static const " : "const ";
+        line = prefix + line + " = " + literal;
+    }
     return line + ";";
 }
 
@@ -775,9 +778,16 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
     emitEntryFunction(
         *generator, context, graph, declarations, "IBSDF", "makeBSDF", "material", *stage
     );
-    emitEntryFunction(
-        *generator, context, graph, declarations, "IEDF", "makeEDF", "material.edf", *stage
-    );
+    if (zeroProof) {
+        generator->emitLine("public IEDF makeEDF(uint* words, ShadingContext ctx)", *stage, false);
+        stage->beginScope();
+        generator->emitLine("return EmptyEDF();", *stage, false);
+        stage->endScope();
+    } else {
+        emitEntryFunction(
+            *generator, context, graph, declarations, "IEDF", "makeEDF", "material.edf", *stage
+        );
+    }
     generator->substituteTokens(*stage);
 
     return ShaderInstance{

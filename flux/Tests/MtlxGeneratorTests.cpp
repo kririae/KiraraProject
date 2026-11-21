@@ -1,3 +1,9 @@
+#include <MaterialXCore/Document.h>
+#include <MaterialXCore/Value.h>
+#include <MaterialXFormat/Util.h>
+#include <MaterialXGenShader/GenContext.h>
+#include <MaterialXGenShader/ShaderGraph.h>
+#include <MaterialXGenSlang/SlangShaderGenerator.h>
 #include <fmt/format.h>
 #include <gtest/gtest.h>
 
@@ -8,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <regex>
 #include <string>
 #include <string_view>
@@ -15,6 +22,7 @@
 #include <vector>
 
 #include "flux/Optix/SlangCompiler.h"
+#include "flux/Shading/Mtlx/FLuxShaderGraphRefactor.h"
 #include "flux/Shading/Mtlx/MtlxShaderGenerator.h"
 #include "kira/Anyhow.h"
 
@@ -574,7 +582,7 @@ TEST(MtlxGeneratorTests, AValueThatTheDocumentDoesNotAuthorStaysInTheSource) {
          {R"(static const float n\d+_in2 = 0\.5;)", R"(static const float n\d+_in2 = 1;)"}},
         {"an input that a node of a nested library nodegraph omits",
          randomFloatDocument,
-         {R"(static const float n\d+_in2 = 1;)"}},
+         {R"(static const float n\d+_high = 1;)"}},
         {"an input that a node with its own implementation omits",
          mixedDocument,
          {R"(static const float n\d+_weight = 1;)"}},
@@ -583,7 +591,7 @@ TEST(MtlxGeneratorTests, AValueThatTheDocumentDoesNotAuthorStaysInTheSource) {
          {R"(static const float n\d+_in2 = 0\.5;)"}},
         {"an input that a node that a nodegraph of the document defines omits",
          multiOutputDocument,
-         {R"(static const float3 n\d+_in = float3\(0\.1, 0\.2, 0\.3\);)"}},
+         {R"(const float3 n\d+_in = float3\(0\.1, 0\.2, 0\.3\);)"}},
     };
 
     for (auto const &row : rows) {
@@ -985,4 +993,271 @@ TEST(MtlxGeneratorTests, APreviewTextureKeepsItsColorSpaceAndTakesBlackAsABorder
             },
         })
     );
+}
+
+TEST(MtlxGeneratorTests, ElidesLiteralIdentitiesZeroProductsAndDeadBranches) {
+    constexpr auto document = R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <texcoord name="tc" type="vector2" />
+  <rotate2d name="rot" type="vector2">
+    <input name="in" type="vector2" nodename="tc" />
+    <input name="amount" type="float" value="0" />
+  </rotate2d>
+  <image name="liveTex" type="color3">
+    <input name="file" type="filename" value="live.png" />
+    <input name="texcoord" type="vector2" nodename="rot" />
+  </image>
+  <image name="deadTex" type="color3">
+    <input name="file" type="filename" value="dead.png" />
+  </image>
+  <multiply name="mulOneR" type="color3">
+    <input name="in1" type="color3" nodename="liveTex" />
+    <input name="in2" type="color3" value="1, 1, 1" />
+  </multiply>
+  <multiply name="mulOneL" type="color3">
+    <input name="in1" type="color3" value="1, 1, 1" />
+    <input name="in2" type="color3" nodename="mulOneR" />
+  </multiply>
+  <add name="addZeroR" type="color3">
+    <input name="in1" type="color3" nodename="mulOneL" />
+    <input name="in2" type="color3" value="0, 0, 0" />
+  </add>
+  <add name="addZeroL" type="color3">
+    <input name="in1" type="color3" value="0, 0, 0" />
+    <input name="in2" type="color3" nodename="addZeroR" />
+  </add>
+  <subtract name="subZero" type="color3">
+    <input name="in1" type="color3" nodename="addZeroL" />
+    <input name="in2" type="color3" value="0, 0, 0" />
+  </subtract>
+  <divide name="divOne" type="color3">
+    <input name="in1" type="color3" nodename="subZero" />
+    <input name="in2" type="float" value="1" />
+  </divide>
+  <power name="powOne" type="color3">
+    <input name="in1" type="color3" nodename="divOne" />
+    <input name="in2" type="float" value="1" />
+  </power>
+  <mix name="staticMix0" type="color3">
+    <input name="fg" type="color3" nodename="deadTex" />
+    <input name="bg" type="color3" nodename="powOne" />
+    <input name="mix" type="float" value="0" />
+  </mix>
+  <mix name="staticMix1" type="color3">
+    <input name="fg" type="color3" nodename="staticMix0" />
+    <input name="bg" type="color3" nodename="deadTex" />
+    <input name="mix" type="float" value="1" />
+  </mix>
+  <ifgreater name="ifGtTrue" type="color3">
+    <input name="value1" type="float" value="2" />
+    <input name="value2" type="float" value="1" />
+    <input name="in1" type="color3" nodename="staticMix1" />
+    <input name="in2" type="color3" nodename="deadTex" />
+  </ifgreater>
+  <ifgreater name="ifGtFalse" type="color3">
+    <input name="value1" type="float" value="1" />
+    <input name="value2" type="float" value="2" />
+    <input name="in1" type="color3" nodename="deadTex" />
+    <input name="in2" type="color3" nodename="ifGtTrue" />
+  </ifgreater>
+  <ifgreatereq name="ifGeTrue" type="color3">
+    <input name="value1" type="float" value="2" />
+    <input name="value2" type="float" value="2" />
+    <input name="in1" type="color3" nodename="ifGtFalse" />
+    <input name="in2" type="color3" nodename="deadTex" />
+  </ifgreatereq>
+  <ifgreatereq name="ifGeFalse" type="color3">
+    <input name="value1" type="float" value="1" />
+    <input name="value2" type="float" value="2" />
+    <input name="in1" type="color3" nodename="deadTex" />
+    <input name="in2" type="color3" nodename="ifGeTrue" />
+  </ifgreatereq>
+  <ifequal name="ifEqTrue" type="color3">
+    <input name="value1" type="boolean" value="true" />
+    <input name="value2" type="boolean" value="true" />
+    <input name="in1" type="color3" nodename="ifGeFalse" />
+    <input name="in2" type="color3" nodename="deadTex" />
+  </ifequal>
+  <ifequal name="ifEqFalse" type="color3">
+    <input name="value1" type="integer" value="1" />
+    <input name="value2" type="integer" value="2" />
+    <input name="in1" type="color3" nodename="deadTex" />
+    <input name="in2" type="color3" nodename="ifEqTrue" />
+  </ifequal>
+  <image name="deadFloatTex" type="float">
+    <input name="file" type="filename" value="zeroed.png" />
+  </image>
+  <multiply name="zeroOut" type="float">
+    <input name="in1" type="float" nodename="deadFloatTex" />
+    <input name="in2" type="float" value="0" />
+  </multiply>
+  <oren_nayar_diffuse_bsdf name="d" type="BSDF">
+    <input name="color" type="color3" nodename="ifEqFalse" />
+    <input name="roughness" type="float" nodename="zeroOut" />
+  </oren_nayar_diffuse_bsdf>
+  <surface name="s" type="surfaceshader">
+    <input name="bsdf" type="BSDF" nodename="d" />
+  </surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="s" />
+  </surfacematerial>
+</materialx>)mtlx";
+
+    auto const instance = generate(document);
+    auto const makeBsdfPos = instance.spec.source.find("public IBSDF makeBSDF");
+    ASSERT_NE(makeBsdfPos, std::string::npos);
+    auto const body = instance.spec.source.substr(makeBsdfPos);
+
+    ASSERT_EQ(instance.textures.size(), 1U);
+    EXPECT_EQ(instance.textures[0].image.resolvedPath.getPathString(), "live.png");
+    EXPECT_EQ(body.find("mx_rotate2d"), std::string::npos);
+    EXPECT_EQ(body.find("pow("), std::string::npos);
+    EXPECT_EQ(body.find(" * "), std::string::npos);
+    EXPECT_EQ(body.find(" + "), std::string::npos);
+    EXPECT_EQ(body.find(" - "), std::string::npos);
+    EXPECT_EQ(body.find(" / "), std::string::npos);
+    EXPECT_EQ(body.find("lerp("), std::string::npos);
+    EXPECT_EQ(body.find(" ? "), std::string::npos);
+    EXPECT_TRUE(std::regex_search(body, std::regex{R"(static const float n\d+_roughness = 0;)"}));
+    EXPECT_TRUE(
+        std::regex_search(
+            body, std::regex{R"(makeOrenNayarDiffuseBSDF\(n\d+_weight, n\d+_out, n\d+_roughness,)"}
+        )
+    );
+    expectOneConcreteType(instance);
+}
+
+TEST(MtlxGeneratorTests, DefaultOpenPbrSurfaceElidesCoatFuzzMixAndUniformEdf) {
+    auto const defaultSurface = generate(surfaceDocument("open_pbr_surface", ""));
+    auto const coatedSurface = generate(surfaceDocument(
+        "open_pbr_surface", R"(<input name="coat_weight" type="float" value="0.5" />)"
+    ));
+
+    auto const countOccurrences = [](std::string const &text, std::string_view needle) {
+        std::size_t count{};
+        for (auto pos = text.find(needle); pos != std::string::npos;
+             pos = text.find(needle, pos + needle.size()))
+            ++count;
+        return count;
+    };
+
+    auto const defaultPos = defaultSurface.spec.source.find("public IBSDF makeBSDF");
+    auto const coatedPos = coatedSurface.spec.source.find("public IBSDF makeBSDF");
+    ASSERT_NE(defaultPos, std::string::npos);
+    ASSERT_NE(coatedPos, std::string::npos);
+    auto const defaultBody = defaultSurface.spec.source.substr(defaultPos);
+    auto const coatedBody = coatedSurface.spec.source.substr(coatedPos);
+
+    EXPECT_FALSE(defaultSurface.spec.mayEmit);
+    EXPECT_NE(defaultBody.find("return EmptyEDF();"), std::string::npos);
+    EXPECT_EQ(defaultBody.find("makeUniformEDF"), std::string::npos);
+    EXPECT_EQ(defaultBody.find("makeGeneralizedSchlickEDF"), std::string::npos);
+    EXPECT_EQ(defaultBody.find("makeSheenBSDF"), std::string::npos);
+    EXPECT_EQ(defaultBody.find("makeMixBSDF"), std::string::npos);
+    EXPECT_EQ(countOccurrences(defaultBody, "makeDielectricBSDF"), 1U);
+    EXPECT_EQ(countOccurrences(defaultBody, "makeLayerBSDF"), 1U);
+    EXPECT_EQ(countOccurrences(coatedBody, "makeDielectricBSDF"), 2U);
+    EXPECT_EQ(countOccurrences(coatedBody, "makeLayerBSDF"), 2U);
+    expectOneConcreteType(defaultSurface);
+}
+
+TEST(MtlxGeneratorTests, NonEmissiveMaterialEmitsEmptyEdfAndElidesZeroColorEdf) {
+    auto const black = generate(blackUniformDocument);
+    EXPECT_FALSE(black.spec.mayEmit);
+    EXPECT_NE(black.spec.source.find("return EmptyEDF();"), std::string::npos);
+    EXPECT_EQ(black.spec.source.find("makeUniformEDF"), std::string::npos);
+    expectOneConcreteType(black, edfEntrySource);
+
+    auto const zeroScaledEdf = generate(R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <uniform_edf name="e" type="EDF">
+    <input name="color" type="color3" value="1, 1, 1" />
+  </uniform_edf>
+  <multiply name="z" type="EDF">
+    <input name="in1" type="EDF" nodename="e" />
+    <input name="in2" type="float" value="0" />
+  </multiply>
+  <surface name="s" type="surfaceshader">
+    <input name="edf" type="EDF" nodename="z" />
+  </surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="s" />
+  </surfacematerial>
+</materialx>)mtlx");
+    EXPECT_FALSE(zeroScaledEdf.spec.mayEmit);
+    EXPECT_EQ(zeroScaledEdf.spec.source.find("makeUniformEDF"), std::string::npos);
+    EXPECT_EQ(zeroScaledEdf.spec.source.find("makeMultiplyEDF"), std::string::npos);
+    expectOneConcreteType(zeroScaledEdf, edfEntrySource);
+
+    auto const darkCoated = generate(surfaceDocument(
+        "open_pbr_surface",
+        R"(<input name="coat_weight" type="float" value="0.5" />
+           <input name="emission_luminance" type="float" value="0" />)"
+    ));
+    EXPECT_FALSE(darkCoated.spec.mayEmit);
+    EXPECT_NE(darkCoated.spec.source.find("return EmptyEDF();"), std::string::npos);
+    EXPECT_EQ(darkCoated.spec.source.find("makeGeneralizedSchlickEDF"), std::string::npos);
+    expectOneConcreteType(darkCoated, edfEntrySource);
+}
+
+TEST(MtlxGeneratorTests, ZeroMultipliedTopBsdfIsNotReplacedByEmptyBsdfInLayer) {
+    constexpr auto document = R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <oren_nayar_diffuse_bsdf name="top" type="BSDF">
+    <input name="color" type="color3" value="1, 1, 1" />
+  </oren_nayar_diffuse_bsdf>
+  <multiply name="scaled" type="BSDF">
+    <input name="in1" type="BSDF" nodename="top" />
+    <input name="in2" type="float" value="0" />
+  </multiply>
+  <oren_nayar_diffuse_bsdf name="base" type="BSDF">
+    <input name="color" type="color3" value="0.8, 0.2, 0.2" />
+  </oren_nayar_diffuse_bsdf>
+  <layer name="l" type="BSDF">
+    <input name="top" type="BSDF" nodename="scaled" />
+    <input name="base" type="BSDF" nodename="base" />
+  </layer>
+  <surface name="s" type="surfaceshader">
+    <input name="bsdf" type="BSDF" nodename="l" />
+  </surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="s" />
+  </surfacematerial>
+</materialx>)mtlx";
+
+    auto const instance = generate(document);
+    auto const makeBsdfPos = instance.spec.source.find("public IBSDF makeBSDF");
+    ASSERT_NE(makeBsdfPos, std::string::npos);
+    auto const body = instance.spec.source.substr(makeBsdfPos);
+
+    EXPECT_NE(body.find("makeMultiplyBSDF"), std::string::npos);
+    EXPECT_NE(body.find("makeLayerBSDF"), std::string::npos);
+    expectOneConcreteType(instance);
+}
+
+TEST(MtlxGeneratorTests, ZeroWeightBsdfElisionKeepsNaNWeight) {
+    auto const doc = MaterialX::createDocument();
+    auto const libraries = MaterialX::createDocument();
+    auto const searchPath = MaterialX::FileSearchPath{FLUX_MATERIALX_DIR};
+    MaterialX::loadLibraries({"libraries"}, searchPath, libraries);
+    doc->setDataLibrary(libraries);
+
+    auto const bsdfNode = doc->addNode("dielectric_bsdf", "d", "BSDF");
+    auto const surfaceNode = doc->addNode("surface", "s", "surfaceshader");
+    surfaceNode->setConnectedNode("bsdf", bsdfNode);
+
+    auto const generator = MaterialX::SlangShaderGenerator::create();
+    auto context = MaterialX::GenContext{generator};
+    context.registerSourceCodeSearchPath(searchPath);
+    auto const graph = MaterialX::ShaderGraph::create(nullptr, "s", surfaceNode, context);
+    ASSERT_TRUE(graph);
+    auto *dielectric = graph->getNode(bsdfNode->getNamePath());
+    ASSERT_NE(dielectric, nullptr);
+    dielectric->getInput("weight")->setValue(
+        MaterialX::Value::createValue(std::numeric_limits<float>::quiet_NaN())
+    );
+
+    flux::ZeroWeightBsdfElisionRefactor refactor;
+    EXPECT_EQ(refactor.execute(*graph, context), 0U);
+    EXPECT_FALSE(dielectric->getOutput()->getConnections().empty());
 }

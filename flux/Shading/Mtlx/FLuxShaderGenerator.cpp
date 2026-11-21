@@ -54,9 +54,7 @@ hasClosureOutput(MaterialX::NodeDef const &nodeDef, MaterialX::TypeSystem const 
 FLuxShaderGenerator::FLuxShaderGenerator(MaterialX::TypeSystemPtr typeSystem)
     : SlangShaderGenerator{typeSystem} {
     _syntax = std::make_shared<FLuxSyntax>(std::move(typeSystem));
-    registerRefactor(std::make_shared<LiteralMixElisionRefactor>());
-    registerRefactor(std::make_shared<ZeroWeightBsdfElisionRefactor>());
-    registerRefactor(std::make_shared<EmptyTopLayerElisionRefactor>());
+    registerRefactor(std::make_shared<FixedPointRefactor>());
 }
 
 MaterialX::ShaderStagePtr FLuxShaderGenerator::makeStage() const {

@@ -32,6 +32,9 @@ target_compile_definitions(
     flux.Mtlx.GeneratorTests
     PRIVATE FLUX_SLANG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../Shading"
             FLUX_MATERIALX_DIR="${flux_materialx_root}")
+target_link_libraries(
+    flux.Mtlx.GeneratorTests PRIVATE MaterialXCore MaterialXFormat MaterialXGenShader
+                                     MaterialXGenSlang)
 
 add_test(NAME flux.CLI.CboxSmoke
          COMMAND $<TARGET_FILE:flux_cli> ${CMAKE_CURRENT_SOURCE_DIR}/Fixtures/Cbox/Cbox.toml --backend embree --spp 1

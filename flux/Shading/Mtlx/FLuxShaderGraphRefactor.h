@@ -9,19 +9,19 @@
 #include <string>
 
 namespace flux {
-/// \brief The category of the document node that \p node comes from, or an empty string.
+/// \brief The category of the document node or implementation that \p node comes from, or an empty
+/// string.
 [[nodiscard]] std::string
 getDocumentNodeCategory(MaterialX::ShaderGraph const &graph, MaterialX::ShaderNode const &node);
 
-/// \brief Replaces a BSDF mix whose literal mix is 0 or 1 by the BSDF that it selects.
+/// \brief Replaces a closure mix whose literal mix is 0 or 1 by the closure that it selects.
 class LiteralMixElisionRefactor final : public MaterialX::ShaderGraphRefactor {
 public:
     [[nodiscard]] std::string const &getName() const override;
     std::size_t execute(MaterialX::ShaderGraph &graph, MaterialX::GenContext &context) override;
 };
 
-/// \brief Removes a BSDF that a literal weight below \c M_FLOAT_EPS makes empty, so its consumers
-/// read the empty BSDF.
+/// \brief Removes a BSDF that a literal weight below \c M_FLOAT_EPS makes empty.
 class ZeroWeightBsdfElisionRefactor final : public MaterialX::ShaderGraphRefactor {
 public:
     [[nodiscard]] std::string const &getName() const override;
@@ -30,6 +30,16 @@ public:
 
 /// \brief Replaces a layer whose top is the empty BSDF by its base.
 class EmptyTopLayerElisionRefactor final : public MaterialX::ShaderGraphRefactor {
+public:
+    [[nodiscard]] std::string const &getName() const override;
+    std::size_t execute(MaterialX::ShaderGraph &graph, MaterialX::GenContext &context) override;
+};
+
+/// \brief Runs FLux graph simplification passes to a bounded fixed point with dead-node pruning.
+///
+/// Simplifies algebraic identities, zero products, zero rotations, static conditionals, and empty
+/// EDF and BSDF closures on unconnected literals.
+class FixedPointRefactor final : public MaterialX::ShaderGraphRefactor {
 public:
     [[nodiscard]] std::string const &getName() const override;
     std::size_t execute(MaterialX::ShaderGraph &graph, MaterialX::GenContext &context) override;
