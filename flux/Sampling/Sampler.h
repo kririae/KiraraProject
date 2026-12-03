@@ -16,6 +16,8 @@ enum class SamplerType : std::uint8_t {
     Independent,
     /// Owen-scrambled Sobol sampling.
     Sobol,
+    /// Owen-scrambled quaternary (0, 2m, 3) sampling.
+    Q02M3,
 };
 
 /// \brief What a sample drawn at one path vertex is used for.
@@ -176,6 +178,50 @@ public:
     /// \copydoc IndependentSampler::Impl::get3D
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D(SampleUse use, std::uint32_t depth) noexcept;
 };
+
+/// \brief Owen-scrambled quaternary (0, 2m, 3) sampler.
+///
+/// Each dimension set is a shuffled, Owen-scrambled 1D, 2D, or 3D sequence derived from the
+/// quaternary (0, 2m, 3) construction of Ahmed, Pharr, and Huang, "Z++: Temporal, Non-Uniform,
+/// and 3D Z Sampling", ACM TOG (SIGGRAPH Asia 2026). Every power-of-four prefix of a dimension set
+/// forms a base-2 (0, 2m, s)-net, and different sets are decorrelated across uses, depths, and
+/// pixels.
+class Q02M3Sampler final : public Sampler {
+    friend class TXContext;
+
+public:
+    struct Impl;
+
+    /// \copydoc IndependentSampler::getImpl
+    [[nodiscard]] Impl getImpl() const noexcept;
+
+private:
+    Q02M3Sampler(TXContext &tx, kira::Properties const &props);
+};
+
+/// \brief Owen-scrambled quaternary (0, 2m, 3) sampling implementation.
+struct Q02M3Sampler::Impl {
+    /// Sample index within the pixel.
+    std::uint32_t index;
+
+    /// Per-pixel scrambling seed.
+    std::uint32_t seed;
+
+public:
+    /// \copydoc IndependentSampler::Impl::startPixelSample
+    KIRA_HOST_DEVICE inline void startPixelSample(
+        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+    ) noexcept;
+
+    /// \copydoc IndependentSampler::Impl::get1D
+    [[nodiscard]] KIRA_HOST_DEVICE inline float get1D(SampleUse use, std::uint32_t depth) noexcept;
+
+    /// \copydoc IndependentSampler::Impl::get2D
+    [[nodiscard]] KIRA_HOST_DEVICE inline Vec2f get2D(SampleUse use, std::uint32_t depth) noexcept;
+
+    /// \copydoc IndependentSampler::Impl::get3D
+    [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D(SampleUse use, std::uint32_t depth) noexcept;
+};
 ///
 /// The explicit dispatch keeps the sampler type visible to OptiX bound-value
 /// specialization.
@@ -189,6 +235,8 @@ struct Sampler::Impl {
         IndependentSampler::Impl independent;
         /// Sobol sampler state.
         SobolSampler::Impl sobol;
+        /// Q02M3 sampler state.
+        Q02M3Sampler::Impl q02m3;
     } storage;
 
 public:
@@ -212,6 +260,7 @@ private:
         switch (type) {
         case SamplerType::Independent: return std::forward<Function>(function)(storage.independent);
         case SamplerType::Sobol: return std::forward<Function>(function)(storage.sobol);
+        case SamplerType::Q02M3: return std::forward<Function>(function)(storage.q02m3);
         }
         KIRA_UNREACHABLE();
     }
@@ -224,6 +273,9 @@ static_assert(std::is_trivially_copyable_v<IndependentSampler::Impl>);
 static_assert(std::is_standard_layout_v<SobolSampler::Impl>);
 static_assert(std::is_trivially_copyable_v<SobolSampler::Impl>);
 static_assert(sizeof(SobolSampler::Impl) <= sizeof(IndependentSampler::Impl));
+static_assert(std::is_standard_layout_v<Q02M3Sampler::Impl>);
+static_assert(std::is_trivially_copyable_v<Q02M3Sampler::Impl>);
+static_assert(sizeof(Q02M3Sampler::Impl) <= sizeof(IndependentSampler::Impl));
 static_assert(std::is_standard_layout_v<Sampler::Impl>);
 static_assert(std::is_trivially_copyable_v<Sampler::Impl>);
 static_assert(std::is_trivially_default_constructible_v<Sampler::Impl>);

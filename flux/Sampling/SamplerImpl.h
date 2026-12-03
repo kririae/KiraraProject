@@ -107,8 +107,37 @@ KIRA_HOST_DEVICE inline float sobolSample(std::uint32_t index, std::uint32_t see
 
 /// \brief Returns the seed of the dimension set drawn for \p use at \p depth.
 KIRA_HOST_DEVICE inline std::uint32_t
-sobolSetSeed(std::uint32_t pixelSeed, SampleUse use, std::uint32_t depth) noexcept {
+dimensionSetSeed(std::uint32_t pixelSeed, SampleUse use, std::uint32_t depth) noexcept {
     return pixelSeed ^ hashUint(depth * sampleUseCount + static_cast<std::uint32_t>(use));
+}
+
+// Quaternary (0, 2m, 3) sequence generators from Ahmed, Pharr, and Huang, "Z++: Temporal,
+// Non-Uniform, and 3D Z Sampling", ACM TOG (SIGGRAPH Asia 2026). The input is a bit-reversed
+// 32-bit sample index, and each function returns a 32-bit MSB-first coordinate.
+KIRA_HOST_DEVICE inline std::uint32_t x02m3(std::uint32_t value) noexcept {
+    value ^= ((value << 2U) & 0xf3cf3cf3U) ^ ((value << 3U) & 0x41041041U);
+    value ^= (value << 4U) & 0x3f03f03fU;
+    value ^= (value << 8U) & 0x0fff000fU;
+    value ^= (value << 16U) & 0x00ffffffU;
+    return value;
+}
+
+KIRA_HOST_DEVICE inline std::uint32_t y02m3(std::uint32_t value) noexcept {
+    return x02m3(
+        ((value >> 1U) & 0x45145145U) ^ (value & 0xb5eb5eb5U) ^ ((value << 1U) & 0x8a28a28aU)
+    );
+}
+
+KIRA_HOST_DEVICE inline std::uint32_t z02m3(std::uint32_t value) noexcept {
+    return x02m3(
+        ((value >> 1U) & 0x45145145U) ^ (value & 0x7ad7ad7aU) ^ ((value << 1U) & 0x8a28a28aU)
+    );
+}
+
+/// \brief Base-2 Owen scrambles an MSB-first 32-bit coordinate and converts it to \f$[0,1)\f$.
+KIRA_HOST_DEVICE inline float
+owenScrambleCoordinate(std::uint32_t coordinate, std::uint32_t seed) noexcept {
+    return toUnitFloat(reverseBits(owenScrambleReversed(reverseBits(coordinate), seed)));
 }
 } // namespace
 
@@ -151,26 +180,61 @@ KIRA_HOST_DEVICE inline void SobolSampler::Impl::startPixelSample(
 // constants are the ones Cycles uses.
 KIRA_HOST_DEVICE inline float
 SobolSampler::Impl::get1D(SampleUse use, std::uint32_t depth) noexcept {
-    auto const set = sobolSetSeed(seed, use, depth);
+    auto const set = dimensionSetSeed(seed, use, depth);
     auto const i = shuffleSobolIndex(index, set ^ 0xbff95bfeU);
     return sobolSample<0>(i, set ^ 0x635c77bdU);
 }
 
 KIRA_HOST_DEVICE inline Vec2f
 SobolSampler::Impl::get2D(SampleUse use, std::uint32_t depth) noexcept {
-    auto const set = sobolSetSeed(seed, use, depth);
+    auto const set = dimensionSetSeed(seed, use, depth);
     auto const i = shuffleSobolIndex(index, set ^ 0xf8ade99aU);
     return {sobolSample<0>(i, set ^ 0xe0aaaf76U), sobolSample<1>(i, set ^ 0x94964d4eU)};
 }
 
 KIRA_HOST_DEVICE inline Vec3f
 SobolSampler::Impl::get3D(SampleUse use, std::uint32_t depth) noexcept {
-    auto const set = sobolSetSeed(seed, use, depth);
+    auto const set = dimensionSetSeed(seed, use, depth);
     auto const i = shuffleSobolIndex(index, set ^ 0xcaa726acU);
     return {
         sobolSample<0>(i, set ^ 0x9e78e391U),
         sobolSample<1>(i, set ^ 0x67c33241U),
         sobolSample<2>(i, set ^ 0x78c395c5U),
+    };
+}
+
+KIRA_HOST_DEVICE inline void Q02M3Sampler::Impl::startPixelSample(
+    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+) noexcept {
+    index = static_cast<std::uint32_t>(sampleIndex);
+    seed = hashUint(pixel.y() * resolution.x() + pixel.x());
+}
+
+KIRA_HOST_DEVICE inline float
+Q02M3Sampler::Impl::get1D(SampleUse use, std::uint32_t depth) noexcept {
+    auto const set = dimensionSetSeed(seed, use, depth);
+    auto const v = owenScrambleReversed(reverseBits(index), set ^ 0xbff95bfeU);
+    return owenScrambleCoordinate(x02m3(v), set ^ 0x635c77bdU);
+}
+
+KIRA_HOST_DEVICE inline Vec2f
+Q02M3Sampler::Impl::get2D(SampleUse use, std::uint32_t depth) noexcept {
+    auto const set = dimensionSetSeed(seed, use, depth);
+    auto const v = owenScrambleReversed(reverseBits(index), set ^ 0xf8ade99aU);
+    return {
+        owenScrambleCoordinate(x02m3(v), set ^ 0xe0aaaf76U),
+        owenScrambleCoordinate(y02m3(v), set ^ 0x94964d4eU),
+    };
+}
+
+KIRA_HOST_DEVICE inline Vec3f
+Q02M3Sampler::Impl::get3D(SampleUse use, std::uint32_t depth) noexcept {
+    auto const set = dimensionSetSeed(seed, use, depth);
+    auto const v = owenScrambleReversed(reverseBits(index), set ^ 0xcaa726acU);
+    return {
+        owenScrambleCoordinate(x02m3(v), set ^ 0x9e78e391U),
+        owenScrambleCoordinate(y02m3(v), set ^ 0x67c33241U),
+        owenScrambleCoordinate(z02m3(v), set ^ 0x78c395c5U),
     };
 }
 

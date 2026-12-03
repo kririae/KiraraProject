@@ -46,6 +46,7 @@ TF_DEFINE_PRIVATE_TOKENS(
     (mtlx)
     (independent)
     (power)
+    (q02m3)
     (sobol)
     (tree)
 );
@@ -55,6 +56,7 @@ pxr::TfToken toToken(flux::SamplerType type) {
     switch (type) {
     case flux::SamplerType::Independent: return Tokens->independent;
     case flux::SamplerType::Sobol: return Tokens->sobol;
+    case flux::SamplerType::Q02M3: return Tokens->q02m3;
     }
     KIRA_UNREACHABLE();
 }
@@ -308,8 +310,8 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
 
 void HdFLuxRenderDelegate::syncSampler(flux::Context &context) const {
     auto const name = getChoiceSetting(
-        *this, HdFLuxRenderSettingsTokens->sampler, {Tokens->independent, Tokens->sobol},
-        toToken(defaultSampler_)
+        *this, HdFLuxRenderSettingsTokens->sampler,
+        {Tokens->independent, Tokens->sobol, Tokens->q02m3}, toToken(defaultSampler_)
     );
     auto const sampleOffset = getUnsignedSetting(
         *this, HdFLuxRenderSettingsTokens->sampleOffset,

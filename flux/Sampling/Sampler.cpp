@@ -24,6 +24,8 @@ Ref<Sampler> Sampler::create(TXContext &tx, kira::Properties const &props) {
         return tx.create<IndependentSampler>(props);
     if (type == "sobol")
         return tx.create<SobolSampler>(props);
+    if (type == "q02m3")
+        return tx.create<Q02M3Sampler>(props);
     throw kira::Anyhow("Sampler: unsupported type '{}'", type);
 }
 
@@ -55,6 +57,13 @@ Sampler::Impl Sampler::getImpl() const {
                 .sobol = static_cast<SobolSampler const &>(*this).getImpl(),
             },
         };
+    case SamplerType::Q02M3:
+        return {
+            .type = type,
+            .storage = {
+                .q02m3 = static_cast<Q02M3Sampler const &>(*this).getImpl(),
+            },
+        };
     }
     KIRA_UNREACHABLE();
 }
@@ -64,4 +73,8 @@ SobolSampler::SobolSampler(TXContext &tx, kira::Properties const &props)
     : Sampler(tx, SamplerType::Sobol, props) {}
 
 SobolSampler::Impl SobolSampler::getImpl() const noexcept { return {}; }
+Q02M3Sampler::Q02M3Sampler(TXContext &tx, kira::Properties const &props)
+    : Sampler(tx, SamplerType::Q02M3, props) {}
+
+Q02M3Sampler::Impl Q02M3Sampler::getImpl() const noexcept { return {}; }
 } // namespace flux
