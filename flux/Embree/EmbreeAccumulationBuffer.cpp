@@ -8,7 +8,8 @@
 #include "flux/Embree/EmbreeAccumulationBufferPImpl.h"
 
 namespace flux {
-EmbreeAccumulationBuffer::pImpl::pImpl(FilmSpec const &spec) {
+EmbreeAccumulationBuffer::pImpl::pImpl(FilmSpec const &spec, std::uint64_t target)
+    : targetSamples(target) {
     detail::checkFilmSpec(spec);
 
     film.width = spec.resolution.x();
@@ -34,14 +35,20 @@ FilmSpec EmbreeAccumulationBuffer::pImpl::getSpec() const noexcept {
     return {.resolution = {film.width, film.height}, .channels = held};
 }
 
-EmbreeAccumulationBuffer::EmbreeAccumulationBuffer(FilmSpec const &spec)
-    : pImpl_(std::make_unique<pImpl>(spec)) {}
+EmbreeAccumulationBuffer::EmbreeAccumulationBuffer(
+    FilmSpec const &spec, std::uint64_t targetSamples
+)
+    : pImpl_(std::make_unique<pImpl>(spec, targetSamples)) {}
 
 EmbreeAccumulationBuffer::~EmbreeAccumulationBuffer() = default;
 
 void EmbreeAccumulationBuffer::clear() noexcept { pImpl_->samples = 0; }
 
 std::uint64_t EmbreeAccumulationBuffer::getSampleCount() const noexcept { return pImpl_->samples; }
+
+std::uint64_t EmbreeAccumulationBuffer::getTargetSampleCount() const noexcept {
+    return pImpl_->targetSamples;
+}
 
 FilmSpec EmbreeAccumulationBuffer::getSpec() const noexcept { return pImpl_->getSpec(); }
 

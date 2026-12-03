@@ -50,7 +50,9 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
 
     for (std::uint32_t batchIndex = 0; batchIndex < params.batchSize; ++batchIndex) {
         auto sampler = params.sampler;
-        sampler.startPixelSample(pixel, params.getSampleIndex(batchIndex), resolution);
+        sampler.startPixelSample(
+            pixel, params.getSampleIndex(batchIndex), resolution, params.targetSamples
+        );
         auto const pixelSample = sampler.get2D(SampleUse::Pixel, 0);
         auto const rasterPosition = Vec2f{
             static_cast<float>(pixel.x()) + pixelSample.x(),

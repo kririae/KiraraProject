@@ -252,6 +252,7 @@ RenderStats OptixHandler::pImpl::render(
                 },
             .accumulatedSamples = accumulatedSamples,
             .sampleOffset = sampleOffset,
+            .targetSamples = buffer.targetSamples,
             .nextChunk = chunkCounter.data(),
             .film = film,
             .batchSize = samples,

@@ -14,7 +14,7 @@ class OptixHandler;
 /// \brief Holds the samples that an \c OptixHandler renders.
 ///
 /// The samples live in device memory.
-/// The resolution and the channels are fixed when the buffer is built.
+/// The resolution, the channels, and the target sample count are fixed when the buffer is built.
 ///
 /// Public operations do not need a current CUDA context.
 /// They leave the current CUDA context of the calling thread unchanged.
@@ -25,13 +25,16 @@ class OptixAccumulationBuffer final : private Noncopyable {
 public:
     /// \brief Creates a buffer from \p spec.
     ///
-    /// The buffer has no samples.
+    /// The buffer has no samples. \p targetSamples records the planned samples per pixel for the
+    /// accumulation, or 0 if unknown.
     ///
     /// \pre \p session outlives the buffer.
     /// \pre Both dimensions of the resolution of \p spec are nonzero.
     /// \pre The channels of \p spec have no unknown bit.
     /// \throw kira::Anyhow If CUDA fails.
-    OptixAccumulationBuffer(OptixDeviceSession const &session, FilmSpec const &spec);
+    OptixAccumulationBuffer(
+        OptixDeviceSession const &session, FilmSpec const &spec, std::uint64_t targetSamples = 0
+    );
 
     ~OptixAccumulationBuffer();
 
@@ -42,6 +45,9 @@ public:
 
     /// \brief Returns the number of samples per pixel in the buffer.
     [[nodiscard]] std::uint64_t getSampleCount() const noexcept;
+
+    /// \brief Returns the planned target samples per pixel, or 0 if unknown.
+    [[nodiscard]] std::uint64_t getTargetSampleCount() const noexcept;
 
     /// \brief Returns the spec that the buffer was built from.
     [[nodiscard]] FilmSpec getSpec() const noexcept;

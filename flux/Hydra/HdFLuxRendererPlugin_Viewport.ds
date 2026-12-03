@@ -70,6 +70,7 @@
             "independent" "Independent"
             "sobol"       "Sobol"
             "q02m3"       "Q02M3"
+            "z02m3"       "Z02M3"
         }
     }
 

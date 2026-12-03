@@ -114,6 +114,7 @@ RenderStats EmbreeHandler::pImpl::render(
         .integrator = integrator,
         .accumulatedSamples = accumulatedSamples,
         .sampleOffset = sampleOffset,
+        .targetSamples = buffer.targetSamples,
         .film = buffer.film,
         .batchSize = samples,
     };

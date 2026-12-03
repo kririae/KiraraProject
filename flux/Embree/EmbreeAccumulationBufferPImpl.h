@@ -8,7 +8,7 @@
 
 namespace flux {
 struct EmbreeAccumulationBuffer::pImpl final {
-    explicit pImpl(FilmSpec const &spec);
+    pImpl(FilmSpec const &spec, std::uint64_t targetSamples);
 
     /// \brief Returns the spec that \c film views.
     [[nodiscard]] FilmSpec getSpec() const noexcept;
@@ -29,5 +29,8 @@ struct EmbreeAccumulationBuffer::pImpl final {
     /// The number of samples per pixel.
     /// \c storage holds their mean.
     std::uint64_t samples{};
+
+    /// Planned samples per pixel for this accumulation, or 0 if unknown.
+    std::uint64_t targetSamples{};
 };
 } // namespace flux

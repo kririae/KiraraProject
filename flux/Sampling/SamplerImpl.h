@@ -139,10 +139,77 @@ KIRA_HOST_DEVICE inline float
 owenScrambleCoordinate(std::uint32_t coordinate, std::uint32_t seed) noexcept {
     return toUnitFloat(reverseBits(owenScrambleReversed(reverseBits(coordinate), seed)));
 }
+
+KIRA_HOST_DEVICE inline float q02m3Sample1D(
+    std::uint32_t index, std::uint32_t seed, SampleUse use, std::uint32_t depth
+) noexcept {
+    auto const set = dimensionSetSeed(seed, use, depth);
+    auto const v = owenScrambleReversed(reverseBits(index), set ^ 0xbff95bfeU);
+    return owenScrambleCoordinate(x02m3(v), set ^ 0x635c77bdU);
+}
+
+KIRA_HOST_DEVICE inline Vec2f q02m3Sample2D(
+    std::uint32_t index, std::uint32_t seed, SampleUse use, std::uint32_t depth
+) noexcept {
+    auto const set = dimensionSetSeed(seed, use, depth);
+    auto const v = owenScrambleReversed(reverseBits(index), set ^ 0xf8ade99aU);
+    return {
+        owenScrambleCoordinate(x02m3(v), set ^ 0xe0aaaf76U),
+        owenScrambleCoordinate(y02m3(v), set ^ 0x94964d4eU),
+    };
+}
+
+KIRA_HOST_DEVICE inline Vec3f q02m3Sample3D(
+    std::uint32_t index, std::uint32_t seed, SampleUse use, std::uint32_t depth
+) noexcept {
+    auto const set = dimensionSetSeed(seed, use, depth);
+    auto const v = owenScrambleReversed(reverseBits(index), set ^ 0xcaa726acU);
+    return {
+        owenScrambleCoordinate(x02m3(v), set ^ 0x9e78e391U),
+        owenScrambleCoordinate(y02m3(v), set ^ 0x67c33241U),
+        owenScrambleCoordinate(z02m3(v), set ^ 0x78c395c5U),
+    };
+}
+
+/// \brief Returns \f$\min(\lceil\log_2(\text{value})\rceil, \text{maxBits})\f$ for positive \p
+/// value.
+KIRA_HOST_DEVICE inline std::uint32_t
+ceilLog2Clamped(std::uint64_t value, std::uint32_t maxBits) noexcept {
+    std::uint32_t bits = 0U;
+    auto span = std::uint64_t{1U};
+    while (bits < maxBits && span < value) {
+        span <<= 1U;
+        ++bits;
+    }
+    return bits;
+}
+
+KIRA_HOST_DEVICE inline std::uint32_t spreadBits16(std::uint32_t value) noexcept {
+    value &= 0x0000ffffU;
+    value = (value | (value << 8U)) & 0x00ff00ffU;
+    value = (value | (value << 4U)) & 0x0f0f0f0fU;
+    value = (value | (value << 2U)) & 0x33333333U;
+    value = (value | (value << 1U)) & 0x55555555U;
+    return value;
+}
+
+/// \brief Interleaves the low 16 bits of \p x and \p y into a 32-bit Morton code.
+KIRA_HOST_DEVICE inline std::uint32_t encodeMorton2D(std::uint32_t x, std::uint32_t y) noexcept {
+    return spreadBits16(x) | (spreadBits16(y) << 1U);
+}
+
+/// \brief Mixes a tile coordinate and overflow batch index asymmetrically into a 32-bit seed.
+KIRA_HOST_DEVICE inline std::uint32_t
+hashTileBatch(std::uint32_t tileX, std::uint32_t tileY, std::uint64_t batch) noexcept {
+    auto state = hashUint(tileX);
+    state = hashUint(state ^ tileY);
+    state = hashUint(state ^ static_cast<std::uint32_t>(batch));
+    return hashUint(state ^ static_cast<std::uint32_t>(batch >> 32U));
+}
 } // namespace
 
 KIRA_HOST_DEVICE inline void IndependentSampler::Impl::startPixelSample(
-    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution, std::uint64_t
 ) noexcept {
     auto const pixelIndex = static_cast<std::uint64_t>(pixel.y()) * resolution.x() + pixel.x();
     std::uint64_t seed = sampleIndex * 0x9e3779b97f4a7c15ULL + pixelIndex;
@@ -169,7 +236,7 @@ IndependentSampler::Impl::get3D(SampleUse use, std::uint32_t depth) noexcept {
 }
 
 KIRA_HOST_DEVICE inline void SobolSampler::Impl::startPixelSample(
-    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution, std::uint64_t
 ) noexcept {
     index = static_cast<std::uint32_t>(sampleIndex);
     seed = hashUint(pixel.y() * resolution.x() + pixel.x());
@@ -204,7 +271,7 @@ SobolSampler::Impl::get3D(SampleUse use, std::uint32_t depth) noexcept {
 }
 
 KIRA_HOST_DEVICE inline void Q02M3Sampler::Impl::startPixelSample(
-    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution, std::uint64_t
 ) noexcept {
     index = static_cast<std::uint32_t>(sampleIndex);
     seed = hashUint(pixel.y() * resolution.x() + pixel.x());
@@ -212,36 +279,79 @@ KIRA_HOST_DEVICE inline void Q02M3Sampler::Impl::startPixelSample(
 
 KIRA_HOST_DEVICE inline float
 Q02M3Sampler::Impl::get1D(SampleUse use, std::uint32_t depth) noexcept {
-    auto const set = dimensionSetSeed(seed, use, depth);
-    auto const v = owenScrambleReversed(reverseBits(index), set ^ 0xbff95bfeU);
-    return owenScrambleCoordinate(x02m3(v), set ^ 0x635c77bdU);
+    return q02m3Sample1D(index, seed, use, depth);
 }
 
 KIRA_HOST_DEVICE inline Vec2f
 Q02M3Sampler::Impl::get2D(SampleUse use, std::uint32_t depth) noexcept {
-    auto const set = dimensionSetSeed(seed, use, depth);
-    auto const v = owenScrambleReversed(reverseBits(index), set ^ 0xf8ade99aU);
-    return {
-        owenScrambleCoordinate(x02m3(v), set ^ 0xe0aaaf76U),
-        owenScrambleCoordinate(y02m3(v), set ^ 0x94964d4eU),
-    };
+    return q02m3Sample2D(index, seed, use, depth);
 }
 
 KIRA_HOST_DEVICE inline Vec3f
 Q02M3Sampler::Impl::get3D(SampleUse use, std::uint32_t depth) noexcept {
-    auto const set = dimensionSetSeed(seed, use, depth);
-    auto const v = owenScrambleReversed(reverseBits(index), set ^ 0xcaa726acU);
-    return {
-        owenScrambleCoordinate(x02m3(v), set ^ 0x9e78e391U),
-        owenScrambleCoordinate(y02m3(v), set ^ 0x67c33241U),
-        owenScrambleCoordinate(z02m3(v), set ^ 0x78c395c5U),
-    };
+    return q02m3Sample3D(index, seed, use, depth);
+}
+
+// Z02M3 shares one 32-bit (0, 2m, 3) sequence across neighboring pixels in a tile.
+//
+// Each 32-bit index packs the pixel's Morton code above its per-pixel sample slot:
+//
+//   31                             blockBits                 0
+//   +------------------------------+-------------------------+
+//   |   Morton(localX, localY)     |      localSample        |
+//   |        2 * tileBits          |        blockBits        |
+//   +------------------------------+-------------------------+
+//
+// Because the sequence index is 32-bit, coordinates beyond one 2^tileBits x 2^tileBits
+// tile (tileX, tileY) and samples beyond 2^blockBits (batch) are hashed into the seed.
+// When targetSamples is 0, there is no fixed stride, so this falls back to white noise.
+KIRA_HOST_DEVICE inline void Z02M3Sampler::Impl::startPixelSample(
+    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution,
+    std::uint64_t targetSamples
+) noexcept {
+    if (targetSamples == 0U) {
+        index = static_cast<std::uint32_t>(sampleIndex);
+        seed = hashUint(pixel.y() * resolution.x() + pixel.x());
+        return;
+    }
+
+    auto const blockBits = ceilLog2Clamped(targetSamples, maxBlockBits);
+    auto const tileBits = (32U - blockBits) >> 1U;
+    auto const tileMask = (std::uint32_t{1U} << tileBits) - 1U;
+    auto const blockMask = (std::uint32_t{1U} << blockBits) - 1U;
+
+    auto const tileX = pixel.x() >> tileBits;
+    auto const tileY = pixel.y() >> tileBits;
+    auto const morton = encodeMorton2D(pixel.x() & tileMask, pixel.y() & tileMask);
+    auto const localSample = static_cast<std::uint32_t>(sampleIndex) & blockMask;
+    auto const batch = sampleIndex >> blockBits;
+
+    index = (morton << blockBits) | localSample;
+    seed = hashTileBatch(tileX, tileY, batch);
+}
+
+KIRA_HOST_DEVICE inline float
+Z02M3Sampler::Impl::get1D(SampleUse use, std::uint32_t depth) noexcept {
+    return q02m3Sample1D(index, seed, use, depth);
+}
+
+KIRA_HOST_DEVICE inline Vec2f
+Z02M3Sampler::Impl::get2D(SampleUse use, std::uint32_t depth) noexcept {
+    return q02m3Sample2D(index, seed, use, depth);
+}
+
+KIRA_HOST_DEVICE inline Vec3f
+Z02M3Sampler::Impl::get3D(SampleUse use, std::uint32_t depth) noexcept {
+    return q02m3Sample3D(index, seed, use, depth);
 }
 
 KIRA_HOST_DEVICE inline void Sampler::Impl::startPixelSample(
-    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+    Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution,
+    std::uint64_t targetSamples
 ) noexcept {
-    dispatch([&](auto &sampler) { sampler.startPixelSample(pixel, sampleIndex, resolution); });
+    dispatch([&](auto &sampler) {
+        sampler.startPixelSample(pixel, sampleIndex, resolution, targetSamples);
+    });
 }
 
 KIRA_HOST_DEVICE inline float Sampler::Impl::get1D(SampleUse use, std::uint32_t depth) noexcept {

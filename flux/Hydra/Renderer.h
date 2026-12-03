@@ -76,7 +76,7 @@ private:
     struct Accumulation {
         Accumulation(
             flux::OptixDeviceSession const &session, flux::FilmSpec const &spec,
-            HdFLuxRenderSpec::View const &view
+            HdFLuxRenderSpec::View const &view, std::uint64_t targetSamples
         );
 
         flux::OptixAccumulationBuffer accumulationBuffer;

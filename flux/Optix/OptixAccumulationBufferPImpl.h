@@ -18,7 +18,7 @@ template <typename Channel> struct AccumulatedChannel {
 };
 
 struct OptixAccumulationBuffer::pImpl final {
-    pImpl(OptixDeviceSession const &session, FilmSpec const &spec);
+    pImpl(OptixDeviceSession const &session, FilmSpec const &spec, std::uint64_t targetSamples);
     ~pImpl();
 
     /// \brief Returns the spec that \c film views.
@@ -44,5 +44,8 @@ struct OptixAccumulationBuffer::pImpl final {
     /// The number of samples per pixel.
     /// \c storage holds their mean.
     std::uint64_t samples{};
+
+    /// Planned samples per pixel for this accumulation, or 0 if unknown.
+    std::uint64_t targetSamples{};
 };
 } // namespace flux

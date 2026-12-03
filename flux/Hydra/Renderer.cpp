@@ -97,9 +97,9 @@ void writeChannel(
 
 HdFLuxRenderer::Accumulation::Accumulation(
     flux::OptixDeviceSession const &session, flux::FilmSpec const &spec,
-    HdFLuxRenderSpec::View const &view
+    HdFLuxRenderSpec::View const &view, std::uint64_t targetSamples
 )
-    : accumulationBuffer{session, spec}, film{spec}, camera{flux::Camera::create()},
+    : accumulationBuffer{session, spec, targetSamples}, film{spec}, camera{flux::Camera::create()},
       start{std::chrono::steady_clock::now()} {
     HdFLuxSetCamera(
         *camera, view.worldToView, view.projection,
@@ -124,12 +124,18 @@ void HdFLuxRenderer::StartRender(
     if (imageChanged || schedule != schedule_ || !std::ranges::equal(outputs, outputs_)) {
         renderThread_.StopRender();
 
-        if (imageChanged) {
+        auto const refreshEmptyTarget =
+            !imageChanged && accumulation_ &&
+            accumulation_->accumulationBuffer.getSampleCount() == 0 &&
+            schedule.GetTarget() != accumulation_->accumulationBuffer.getTargetSampleCount();
+        if (imageChanged || refreshEmptyTarget) {
             syncedVersion_ = syncedVersion;
             spec_ = spec;
             auto const film = toFilmSpec(spec);
             accumulation_ =
-                film ? std::make_unique<Accumulation>(param_.GetDeviceSession(), *film, *spec.view)
+                film ? std::make_unique<Accumulation>(
+                           param_.GetDeviceSession(), *film, *spec.view, schedule.GetTarget()
+                       )
                      : nullptr;
         }
 

@@ -18,6 +18,8 @@ enum class SamplerType : std::uint8_t {
     Sobol,
     /// Owen-scrambled quaternary (0, 2m, 3) sampling.
     Q02M3,
+    /// Screen-space Z-order Owen-scrambled quaternary (0, 2m, 3) sampling.
+    Z02M3,
 };
 
 /// \brief What a sample drawn at one path vertex is used for.
@@ -111,9 +113,11 @@ public:
     /// \param pixel Pixel coordinate within \p resolution.
     /// \param sampleIndex Zero-based sample index for the pixel.
     /// \param resolution Image resolution.
+    /// \param targetSamples Planned samples per pixel for the accumulation, or 0 if unknown.
     /// \pre Both resolution components are nonzero and \p pixel is in range.
     KIRA_HOST_DEVICE inline void startPixelSample(
-        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution,
+        std::uint64_t targetSamples = 0
     ) noexcept;
 
     /// \brief Returns a uniformly distributed value in \f$[0,1)\f$.
@@ -166,7 +170,8 @@ struct SobolSampler::Impl {
 public:
     /// \copydoc IndependentSampler::Impl::startPixelSample
     KIRA_HOST_DEVICE inline void startPixelSample(
-        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution,
+        std::uint64_t targetSamples = 0
     ) noexcept;
 
     /// \copydoc IndependentSampler::Impl::get1D
@@ -210,7 +215,56 @@ struct Q02M3Sampler::Impl {
 public:
     /// \copydoc IndependentSampler::Impl::startPixelSample
     KIRA_HOST_DEVICE inline void startPixelSample(
-        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution,
+        std::uint64_t targetSamples = 0
+    ) noexcept;
+
+    /// \copydoc IndependentSampler::Impl::get1D
+    [[nodiscard]] KIRA_HOST_DEVICE inline float get1D(SampleUse use, std::uint32_t depth) noexcept;
+
+    /// \copydoc IndependentSampler::Impl::get2D
+    [[nodiscard]] KIRA_HOST_DEVICE inline Vec2f get2D(SampleUse use, std::uint32_t depth) noexcept;
+
+    /// \copydoc IndependentSampler::Impl::get3D
+    [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D(SampleUse use, std::uint32_t depth) noexcept;
+};
+
+/// \brief Screen-space Z-order Owen-scrambled quaternary (0, 2m, 3) sampler.
+///
+/// Pixels within an aligned screen tile share a scrambling seed and draw consecutive Morton-ordered
+/// slices of one quaternary (0, 2m, 3) sequence when a positive target sample count is supplied,
+/// distributing Monte Carlo error as screen-space blue noise (Ahmed and Wonka, ACM TOG 2020, and
+/// Ahmed, Pharr, and Huang, ACM TOG 2026). Falls back to per-pixel white-noise Q02M3 when the
+/// target sample count is zero.
+class Z02M3Sampler final : public Sampler {
+    friend class TXContext;
+
+public:
+    struct Impl;
+
+    /// \copydoc IndependentSampler::getImpl
+    [[nodiscard]] Impl getImpl() const noexcept;
+
+private:
+    Z02M3Sampler(TXContext &tx, kira::Properties const &props);
+};
+
+/// \brief Screen-space Z-order quaternary (0, 2m, 3) sampling implementation.
+struct Z02M3Sampler::Impl {
+    /// Maximum base-2 stride exponent reserved per pixel in a single Morton tile batch.
+    static constexpr std::uint32_t maxBlockBits = 20U;
+
+    /// Packed Morton and sample index within the tile batch.
+    std::uint32_t index;
+
+    /// Scrambling seed shared across one tile and overflow batch.
+    std::uint32_t seed;
+
+public:
+    /// \copydoc IndependentSampler::Impl::startPixelSample
+    KIRA_HOST_DEVICE inline void startPixelSample(
+        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution,
+        std::uint64_t targetSamples = 0
     ) noexcept;
 
     /// \copydoc IndependentSampler::Impl::get1D
@@ -237,12 +291,15 @@ struct Sampler::Impl {
         SobolSampler::Impl sobol;
         /// Q02M3 sampler state.
         Q02M3Sampler::Impl q02m3;
+        /// Z02M3 sampler state.
+        Z02M3Sampler::Impl z02m3;
     } storage;
 
 public:
     /// \copydoc IndependentSampler::Impl::startPixelSample
     KIRA_HOST_DEVICE inline void startPixelSample(
-        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution
+        Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution,
+        std::uint64_t targetSamples = 0
     ) noexcept;
 
     /// \copydoc IndependentSampler::Impl::get1D
@@ -261,6 +318,7 @@ private:
         case SamplerType::Independent: return std::forward<Function>(function)(storage.independent);
         case SamplerType::Sobol: return std::forward<Function>(function)(storage.sobol);
         case SamplerType::Q02M3: return std::forward<Function>(function)(storage.q02m3);
+        case SamplerType::Z02M3: return std::forward<Function>(function)(storage.z02m3);
         }
         KIRA_UNREACHABLE();
     }
@@ -276,6 +334,9 @@ static_assert(sizeof(SobolSampler::Impl) <= sizeof(IndependentSampler::Impl));
 static_assert(std::is_standard_layout_v<Q02M3Sampler::Impl>);
 static_assert(std::is_trivially_copyable_v<Q02M3Sampler::Impl>);
 static_assert(sizeof(Q02M3Sampler::Impl) <= sizeof(IndependentSampler::Impl));
+static_assert(std::is_standard_layout_v<Z02M3Sampler::Impl>);
+static_assert(std::is_trivially_copyable_v<Z02M3Sampler::Impl>);
+static_assert(sizeof(Z02M3Sampler::Impl) <= sizeof(IndependentSampler::Impl));
 static_assert(std::is_standard_layout_v<Sampler::Impl>);
 static_assert(std::is_trivially_copyable_v<Sampler::Impl>);
 static_assert(std::is_trivially_default_constructible_v<Sampler::Impl>);

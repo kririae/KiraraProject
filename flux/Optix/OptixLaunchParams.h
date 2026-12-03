@@ -41,6 +41,9 @@ struct OptixLaunchParams {
     /// Number of sequence elements skipped before sample zero.
     std::uint64_t sampleOffset;
 
+    /// Planned samples per pixel for the accumulation, or 0 if unknown.
+    std::uint64_t targetSamples;
+
     /// Next chunk not yet claimed by any lane, counted from the chunks the launch covers.
     std::uint32_t *nextChunk;
 

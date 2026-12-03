@@ -110,7 +110,9 @@ struct ShadowQuery {
     auto const resolution =
         flux::Vec2u{optixLaunchParams.film.width, optixLaunchParams.film.height};
     auto sampler = optixLaunchParams.sampler;
-    sampler.startPixelSample(sample.pixel, sample.sampleIndex, resolution);
+    sampler.startPixelSample(
+        sample.pixel, sample.sampleIndex, resolution, optixLaunchParams.targetSamples
+    );
     auto const pixelSample = sampler.get2D(flux::SampleUse::Pixel, 0);
     auto const rasterPosition = flux::Vec2f{
         static_cast<float>(sample.pixel.x()) + pixelSample.x(),

@@ -7,9 +7,11 @@
 #include "flux/Optix/OptixAccumulationBufferPImpl.h"
 
 namespace flux {
-OptixAccumulationBuffer::pImpl::pImpl(OptixDeviceSession const &deviceSession, FilmSpec const &spec)
+OptixAccumulationBuffer::pImpl::pImpl(
+    OptixDeviceSession const &deviceSession, FilmSpec const &spec, std::uint64_t target
+)
     : session(deviceSession), cudaContextGuard(std::in_place, deviceSession.getPrimaryContext()),
-      storage(std::in_place, deviceSession.getStream()) {
+      storage(std::in_place, deviceSession.getStream()), targetSamples(target) {
     detail::checkFilmSpec(spec);
 
     film.width = spec.resolution.x();
@@ -47,15 +49,19 @@ FilmSpec OptixAccumulationBuffer::pImpl::getSpec() const noexcept {
 }
 
 OptixAccumulationBuffer::OptixAccumulationBuffer(
-    OptixDeviceSession const &session, FilmSpec const &spec
+    OptixDeviceSession const &session, FilmSpec const &spec, std::uint64_t targetSamples
 )
-    : pImpl_(std::make_unique<pImpl>(session, spec)) {}
+    : pImpl_(std::make_unique<pImpl>(session, spec, targetSamples)) {}
 
 OptixAccumulationBuffer::~OptixAccumulationBuffer() = default;
 
 void OptixAccumulationBuffer::clear() noexcept { pImpl_->samples = 0; }
 
 std::uint64_t OptixAccumulationBuffer::getSampleCount() const noexcept { return pImpl_->samples; }
+
+std::uint64_t OptixAccumulationBuffer::getTargetSampleCount() const noexcept {
+    return pImpl_->targetSamples;
+}
 
 FilmSpec OptixAccumulationBuffer::getSpec() const noexcept { return pImpl_->getSpec(); }
 

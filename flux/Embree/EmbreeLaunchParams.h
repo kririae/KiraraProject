@@ -28,6 +28,9 @@ struct EmbreeLaunchParams {
     /// Number of sequence elements skipped before sample zero.
     std::uint64_t sampleOffset;
 
+    /// Planned samples per pixel for the accumulation, or 0 if unknown.
+    std::uint64_t targetSamples;
+
     Film::Impl film;
 
     /// Positive number of samples assigned to each pixel in this batch.
