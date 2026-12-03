@@ -82,6 +82,8 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
 [[nodiscard]] KIRA_HOST_DEVICE inline float gtr1(Vec3f const &m, float alpha) noexcept {
     if (m.z() <= 0.0F)
         return 0.0F;
+    if (alpha >= 0.9999F)
+        return std::numbers::inv_pi_v<float>;
 
     auto const alpha2 = alpha * alpha;
     auto const denom =
@@ -91,8 +93,12 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
 }
 
 [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f sampleGTR1(Vec2f const &u, float alpha) noexcept {
-    auto const alpha2 = alpha * alpha;
-    auto const cosTheta2 = (1.0F - std::pow(alpha2, 1.0F - u.y())) / (1.0F - alpha2);
+    auto const cosTheta2 = [&] {
+        if (alpha >= 0.9999F)
+            return 1.0F - u.y();
+        auto const alpha2 = alpha * alpha;
+        return (1.0F - std::pow(alpha2, 1.0F - u.y())) / (1.0F - alpha2);
+    }();
     auto const sinTheta = std::sqrt(std::max(0.0F, 1.0F - cosTheta2));
     auto const cosTheta = std::sqrt(std::max(0.0F, cosTheta2));
     auto const phi = 2.0F * std::numbers::pi_v<float> * u.x();
@@ -135,7 +141,7 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
 
 [[nodiscard]] KIRA_HOST_DEVICE inline BSDFEvaluation evalAndPdf(
     Parameters const &params, Vec3f const &wo, Vec3f const &wi, float etaNext, float brdfWeight,
-    float bsdfWeight, LobeWeights const &lobes, GGXDistribution const &ggx
+    float bsdfWeight, LobeWeights const &lobes, GGXDistribution const &ggx, float clearcoatAlpha
 ) noexcept {
     auto const cosWo = wo.z();
     auto const cosWi = wi.z();
@@ -175,8 +181,7 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
 
     // GTR1 clearcoat uses a fixed GGX masking roughness.
     if (params.clearcoat > 0.0F) {
-        auto const alpha = 0.001F + 0.099F * params.clearcoatRoughness;
-        auto const Dc = gtr1(geometry.m, alpha);
+        auto const Dc = gtr1(geometry.m, clearcoatAlpha);
         auto const Fc = schlick(0.04F, std::abs(geometry.woDotM));
         auto const Gc = clearcoatG1(wo, geometry.m) * clearcoatG1(wi, geometry.m);
         result.value =
@@ -227,7 +232,8 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
 
 [[nodiscard]] KIRA_HOST_DEVICE inline BSDFSample sample(
     Parameters const &params, Vec3f const &wo, float etaNext, float brdfWeight, float bsdfWeight,
-    LobeWeights const &lobes, GGXDistribution const &ggx, float u1, Vec2f const &u2
+    LobeWeights const &lobes, GGXDistribution const &ggx, float clearcoatAlpha, float u1,
+    Vec2f const &u2
 ) noexcept {
     auto wi = Vec3f{};
     auto lobe = BSDFLobe::None;
@@ -237,8 +243,7 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
         wi = cosineSampleHemisphere(u2);
         lobe = BSDFLobe::DiffuseReflection;
     } else if (u1 < lobes.diffuse + lobes.clearcoat) {
-        auto const alpha = 0.001F + 0.099F * params.clearcoatRoughness;
-        wi = reflect(wo, sampleGTR1(u2, alpha));
+        wi = reflect(wo, sampleGTR1(u2, clearcoatAlpha));
         lobe = BSDFLobe::GlossyReflection;
     } else {
         // Reflection and transmission share one sampled GGX normal.
@@ -270,7 +275,8 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
         }
     }
 
-    auto const evaluation = evalAndPdf(params, wo, wi, etaNext, brdfWeight, bsdfWeight, lobes, ggx);
+    auto const evaluation =
+        evalAndPdf(params, wo, wi, etaNext, brdfWeight, bsdfWeight, lobes, ggx, clearcoatAlpha);
     if (evaluation.pdf <= 0.0F)
         return {};
 
@@ -317,14 +323,18 @@ KIRA_HOST_DEVICE inline BSDFResult PrincipledBSDF::Impl::execute(
     auto const lobes = principled::lobeWeights(frontSide, brdfWeight, bsdfWeight, params.clearcoat);
     auto const ggx =
         GGXDistribution{std::max(params.roughness * params.roughness, ctx.minMicrofacetAlpha)};
+    auto const clearcoatAlpha =
+        std::max(0.001F + 0.099F * params.clearcoatRoughness, ctx.minMicrofacetAlpha);
 
     auto result = BSDFResult{};
     if (eval)
-        result.evaluation =
-            principled::evalAndPdf(params, wo, wi, etaNext, brdfWeight, bsdfWeight, lobes, ggx);
+        result.evaluation = principled::evalAndPdf(
+            params, wo, wi, etaNext, brdfWeight, bsdfWeight, lobes, ggx, clearcoatAlpha
+        );
 
-    result.sample =
-        principled::sample(params, wo, etaNext, brdfWeight, bsdfWeight, lobes, ggx, u1, u2);
+    result.sample = principled::sample(
+        params, wo, etaNext, brdfWeight, bsdfWeight, lobes, ggx, clearcoatAlpha, u1, u2
+    );
     return result;
 }
 } // namespace flux

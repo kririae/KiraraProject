@@ -103,7 +103,7 @@ public:
         Impl(std::uint32_t maxDepth, std::uint32_t rrDepth, float filterGlossy = 0.0F) noexcept
             : maxDepth(maxDepth), rrDepth(rrDepth), filterGlossy(filterGlossy) {}
 
-        /// \brief Returns the scalar GGX microfacet alpha lower bound for the current vertex.
+        /// \brief Returns the scalar microfacet alpha lower bound for the current vertex.
         [[nodiscard]] KIRA_HOST_DEVICE float
         computeMinMicrofacetAlpha(PathState const &state) const noexcept {
             return state.minBSDFPdf < filterGlossy

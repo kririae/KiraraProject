@@ -104,7 +104,7 @@ struct ShadingContext {
 
     TextureEvalContext texture{};
 
-    /// Scalar lower bound applied to GGX microfacet alpha.
+    /// Scalar lower bound applied to microfacet alpha.
     float minMicrofacetAlpha{};
 };
 
