@@ -50,7 +50,7 @@ Primary sources read directly in full:
 | Minimum sample count | Implicit via whole-image block error before subdivision (`epsilon_s = 256 * epsilon_t`, Section 2.2) | `max(4, ceilf(16.0f / powf(adaptive_threshold, 0.3f)))` computed before the `5.0f` rescale when `adaptive_min_samples == 0` | Explicit `AdaptiveSamplingSpec::minSamples`, validated by `detail::checkAdaptiveSamplingSpec` in `flux/Scene/AdaptiveSampling.h` |
 | Evaluation cadence | Per iteration over active axis-aligned leaf blocks | `adaptive_step = 16` (`AdaptiveSampling::need_filter` checks 0-based `sample > min_samples` and `(sample & 15) == 15`, so `min_samples = 16` first evaluates at `32 spp`) | `shouldEvaluateAdaptiveSampling` and `nextAdaptiveBatchSize` (`flux/Scene/AdaptiveSampling.h`) share `detail::firstAdaptiveEvaluationSample` and `AdaptiveSamplingSpec::defaultEvaluationStep`, evaluating first at `firstEval` (`16 spp` for `minSamples = 16`) and then at multiples of `defaultEvaluationStep` |
 | Spatial filtering | Flat linear list of axis-aligned leaf blocks (`e_b = sqrt(A_b / A_i) * sum(e_p) / N`, Section 2: *"no explicit hierarchy has to be maintained"*) with monotonic splitting and termination | 3x3 two-pass box filter (`film_adaptive_sampling_filter_x` and `_y`) with neighbor wake-up of previously retired pixels | Monotonic neighbor dilation of unconverged votes without neighbor wake-up (`DilateAdaptiveMask` in `flux/Optix/OptixHandler.cu`, `EmbreeHandler::pImpl::evaluateAdaptiveConvergence` in `flux/Embree/EmbreeHandler.cpp`) |
-| GPU pixel compaction | Not specified (block list over image regions) | Wavefront active-path compaction across integrator queues | Warp-aggregated compaction into `activePixels` inside `DilateAdaptiveMask` (`flux/Optix/OptixHandler.cu`), decoded outside `step` by `decodeActiveSlot`, `getFirstActivePath`, and `claimActivePath` (`flux/Optix/OptixMegaKernel.cu`) |
+| GPU pixel compaction | Not specified (block list over image regions) | Wavefront active-path compaction across integrator queues | Scanline-order `cub::DeviceSelect::Flagged` compaction into `activePixels` after `DilateAdaptiveMask` (`flux/Optix/OptixHandler.cu`), decoded outside `step` by `decodeActiveSlot`, `getFirstActivePath`, and `claimActivePath` (`flux/Optix/OptixMegaKernel.cu`) |
 | Buffer accumulation | Main accumulation buffer plus half-pass buffer | `film_write_combined_pass` and `film_write_adaptive_buffer` in `kernel/film/light_passes.h`, plus per-pixel `pass_sample_count` | Disjoint `classAColor` and `classBColor` buffers combined into `ColorChannel` on every `render()` batch (`CombineAdaptiveColor` in `flux/Optix/OptixHandler.cu`, `flux::embree::runMegaKernel` in `flux/Embree/EmbreeMegaKernel.cpp`) |
 
 ## Literature survey
@@ -211,6 +211,22 @@ Observations on Zero-Day:
 - At equal path count, `Adaptive 0.02` reduces `Trimmed RelMSE (0.01%)` by `3.51x` relative to `Equal uniform 140` (`0.00119` vs `0.00418`), while `Equal uniform 140` finishes `1.21x` faster in wall time (`770.8 ms` vs `936.0 ms`). `Adaptive 0.01` matches `Uniform 512` `Trimmed RelMSE` (`0.00104` vs `0.00106`) at `1.31x` speedup.
 - Effective path throughput drops from `94.8 Mpaths/s` (`Uniform 512`) to `77.4 Mpaths/s` (`Adaptive 0.02`) and `69.4 Mpaths/s` (`Adaptive 0.05`).
 - Adaptive runs exhibit negative `Mean bias` (`-7.66e-5` at `0.02`, shrinking to `-1.46e-5` at `0.01`).
+
+#### Active-pixel compaction ordering breakdown (`960x540`, `512 spp`, unbiased integrator defaults)
+
+Controlled 3-round interleaved comparison on Zero-Day (`960x540`, `512 spp`, `Sobol`, `Light Tree`, `flux:maxDepth = 32`, `flux:filterGlossy = 0.0`, `OPTIX_CACHE_MAXSIZE=0`, with adaptive variants using `flux:noiseThreshold = 0.02` and `flux:minSamples = 16`) separating compaction ordering, auxiliary kernel cost, and survivorship bias (remaining active pixels after easy pixels retire are inherently slower, longer-bouncing paths).
+
+| Variant | Time (ms) | Throughput (Mpaths/s) | Throughput vs unordered |
+|---|---:|---:|---:|
+| Uniform `512` | `3205.2` | `82.8` | Baseline |
+| Unordered warp-aggregated `atomicAdd` | `1480.7` | `67.4` | `0.0%` |
+| `cub::DeviceSelect::Flagged` (scanline order) | `1451.2` | `68.8` | `+2.0%` |
+| 2D Morton `cub::DeviceRadixSort::SortPairs` (Z-order curve) | `1432.5` | `69.6` | `+3.3%` |
+
+Breakdown of the remaining throughput gap relative to uniform `512`:
+
+- All non-raytracing stages across the 32 batches (`ScaleFilmChannels` `2.46 ms`, `CombineAdaptiveColor` `0.48 ms`, `EvaluateAdaptiveVotes` `0.42 ms`, `DilateAdaptiveMask` compaction `0.48 ms`, and `activeCounter` host readback `0.47 ms`) take `4.31 ms` total (`0.30%` of adaptive render time).
+- Survivorship bias accounts for roughly `75%` to `80%` of the throughput drop from `82.8 Mpaths/s` (`Uniform 512`) to adaptive rendering, bounding the headroom available to 2D spatial reordering.
 
 ### `OptixFilmDenoiser` resolution benchmark
 

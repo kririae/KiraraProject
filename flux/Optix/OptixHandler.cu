@@ -1,4 +1,3 @@
-#include <cooperative_groups.h>
 #include <cuda.h>
 #include <cuda_runtime_api.h>
 #include <optix_stubs.h>
@@ -6,7 +5,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cub/device/device_select.cuh>
+#include <cuda/iterator>
 #include <limits>
 #include <memory>
 #include <new>
@@ -95,8 +97,6 @@ struct EvaluateAdaptiveVotes {
 struct DilateAdaptiveMask {
     std::uint8_t const *votes;
     std::uint8_t *activeMask;
-    std::uint32_t *activePixels;
-    std::uint32_t *activeCounter;
     std::uint32_t width;
     std::uint32_t height;
 
@@ -127,15 +127,8 @@ struct DilateAdaptiveMask {
 
         auto const x = static_cast<std::uint32_t>(index % width);
         auto const y = static_cast<std::uint32_t>(index / width);
-        if (!hasNeighborVote(x, y)) {
+        if (!hasNeighborVote(x, y))
             activeMask[index] = 0U;
-            return;
-        }
-        cooperative_groups::coalesced_group const group{cooperative_groups::coalesced_threads()};
-        std::uint32_t const base{cooperative_groups::invoke_one_broadcast(group, [&] {
-            return atomicAdd(activeCounter, group.size());
-        })};
-        activePixels[base + group.thread_rank()] = static_cast<std::uint32_t>(index);
     }
 };
 } // namespace
@@ -209,6 +202,7 @@ struct OptixHandler::pImpl final {
     ///
     /// Zeroed before each launch.
     DeviceBuffer<std::uint32_t> chunkCounter{getStream()};
+    DeviceBuffer<std::byte> compactionScratch{getStream()};
     CudaStreamTimer timer{getStream()};
 
     /// Threads to launch as a multiple of the estimated resident thread count.
@@ -303,18 +297,35 @@ std::uint64_t OptixHandler::pImpl::evaluateAdaptiveConvergence(
         getStream()
     );
 
-    buffer.activeCounter.zero();
     launchLinearKernel(
         pixelCount,
         DilateAdaptiveMask{
             .votes = buffer.votes.data(),
             .activeMask = buffer.activeMask.data(),
-            .activePixels = buffer.activePixels.data(),
-            .activeCounter = buffer.activeCounter.data(),
             .width = buffer.film.width,
             .height = buffer.film.height,
         },
         getStream()
+    );
+
+    auto const pixelIndices = cuda::counting_iterator<std::uint32_t>{0U};
+    auto const numItems = static_cast<std::int64_t>(pixelCount);
+    std::size_t tempBytes{0};
+    cudaCheck(
+        cub::DeviceSelect::Flagged(
+            nullptr, tempBytes, pixelIndices, buffer.activeMask.data(), buffer.activePixels.data(),
+            buffer.activeCounter.data(), numItems, getStream()
+        )
+    );
+    std::size_t const requiredBytes{std::max<std::size_t>(tempBytes, 1)};
+    if (compactionScratch.size() < requiredBytes)
+        compactionScratch.resize(requiredBytes);
+    std::size_t scratchBytes{compactionScratch.size()};
+    cudaCheck(
+        cub::DeviceSelect::Flagged(
+            compactionScratch.data(), scratchBytes, pixelIndices, buffer.activeMask.data(),
+            buffer.activePixels.data(), buffer.activeCounter.data(), numItems, getStream()
+        )
     );
 
     std::uint32_t activeCount{0};
