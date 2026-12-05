@@ -1,3 +1,4 @@
+#include <cooperative_groups.h>
 #include <cuda.h>
 #include <cuda_runtime_api.h>
 #include <optix_stubs.h>
@@ -25,6 +26,7 @@
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Sampling/Sampler.h"
+#include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/FilmImpl.h"
@@ -46,9 +48,95 @@ struct ClearFilmChannels {
 
 struct ScaleFilmChannels {
     Film::Impl film;
+    Spectrum *classAColor;
+    std::uint32_t const *activePixels;
     float factor;
 
-    KIRA_DEVICE void operator()(std::size_t index) const noexcept { film.scale(index, factor); }
+    KIRA_DEVICE void operator()(std::size_t index) const noexcept {
+        std::size_t const pixelIndex{
+            activePixels != nullptr ? static_cast<std::size_t>(activePixels[index]) : index
+        };
+        film.scale(pixelIndex, factor);
+        if (classAColor != nullptr)
+            classAColor[pixelIndex] = classAColor[pixelIndex] * factor;
+    }
+};
+
+struct CombineAdaptiveColor {
+    Spectrum *colors;
+    Spectrum const *classAColor;
+    Spectrum const *classBColor;
+    std::uint32_t const *activePixels;
+
+    KIRA_DEVICE void operator()(std::size_t index) const noexcept {
+        std::size_t const pixelIndex{
+            activePixels != nullptr ? static_cast<std::size_t>(activePixels[index]) : index
+        };
+        colors[pixelIndex] = classAColor[pixelIndex] + classBColor[pixelIndex];
+    }
+};
+
+struct EvaluateAdaptiveVotes {
+    Spectrum const *classAColor;
+    Spectrum const *classBColor;
+    std::uint8_t const *activeMask;
+    std::uint8_t *votes;
+    float noiseThreshold;
+
+    KIRA_DEVICE void operator()(std::size_t index) const noexcept {
+        bool const needsMore{
+            activeMask[index] != 0U &&
+            !isPixelConverged(classAColor[index], classBColor[index], noiseThreshold)
+        };
+        votes[index] = needsMore ? 1U : 0U;
+    }
+};
+
+struct DilateAdaptiveMask {
+    std::uint8_t const *votes;
+    std::uint8_t *activeMask;
+    std::uint32_t *activePixels;
+    std::uint32_t *activeCounter;
+    std::uint32_t width;
+    std::uint32_t height;
+
+    [[nodiscard]] KIRA_DEVICE bool
+    rowHasVote(std::uint32_t y, std::uint32_t minX, std::uint32_t maxX) const noexcept {
+        std::uint8_t const *const row{votes + static_cast<std::size_t>(y) * width};
+        for (std::uint32_t x{minX}; x <= maxX; ++x)
+            if (row[x] != 0U)
+                return true;
+        return false;
+    }
+
+    [[nodiscard]] KIRA_DEVICE bool
+    hasNeighborVote(std::uint32_t x, std::uint32_t y) const noexcept {
+        std::uint32_t const minX{x > 0 ? x - 1 : 0U};
+        std::uint32_t const maxX{x + 1 < width ? x + 1 : width - 1};
+        std::uint32_t const minY{y > 0 ? y - 1 : 0U};
+        std::uint32_t const maxY{y + 1 < height ? y + 1 : height - 1};
+        for (std::uint32_t ny{minY}; ny <= maxY; ++ny)
+            if (rowHasVote(ny, minX, maxX))
+                return true;
+        return false;
+    }
+
+    KIRA_DEVICE void operator()(std::size_t index) const noexcept {
+        if (activeMask[index] == 0U)
+            return;
+
+        auto const x = static_cast<std::uint32_t>(index % width);
+        auto const y = static_cast<std::uint32_t>(index / width);
+        if (!hasNeighborVote(x, y)) {
+            activeMask[index] = 0U;
+            return;
+        }
+        cooperative_groups::coalesced_group const group{cooperative_groups::coalesced_threads()};
+        std::uint32_t const base{cooperative_groups::invoke_one_broadcast(group, [&] {
+            return atomicAdd(activeCounter, group.size());
+        })};
+        activePixels[base + group.thread_rank()] = static_cast<std::uint32_t>(index);
+    }
 };
 } // namespace
 
@@ -63,10 +151,18 @@ struct OptixHandler::pImpl final {
     /// \pre The session's primary context is current.
     void sync();
 
-    /// \brief Renders \p samples samples per pixel from \p camera into \p buffer.
+    /// \brief Renders \p samples additional samples per active pixel from \p camera into \p buffer.
+    ///
     /// \pre \p samples is nonzero.
     RenderStats
     render(Camera const &camera, OptixAccumulationBuffer::pImpl &buffer, std::uint32_t samples);
+
+    /// \brief Evaluates convergence, updates the active mask and compacted list of \p buffer, and
+    /// returns the remaining active pixel count.
+    ///
+    /// \pre The session's primary context is current.
+    [[nodiscard]] std::uint64_t
+    evaluateAdaptiveConvergence(OptixAccumulationBuffer::pImpl &buffer, std::uint64_t pixelCount);
 
     /// \brief Uploads \p params and launches a one-dimensional grid.
     /// \pre The session's primary context is current.
@@ -75,12 +171,12 @@ struct OptixHandler::pImpl final {
     /// \brief Returns the stream shared by this backend's device resources.
     [[nodiscard]] cudaStream_t getStream() const noexcept { return session.getStream(); }
 
-    /// \brief Returns how many threads to launch for \p chunkCount chunks.
-    [[nodiscard]] std::uint32_t getLaunchSize(std::uint32_t chunkCount) const noexcept {
+    /// \brief Returns how many threads to launch for \p workItemCount work items.
+    [[nodiscard]] std::uint32_t getLaunchSize(std::uint32_t workItemCount) const noexcept {
         auto const scaled =
             static_cast<double>(session.getEstimatedResidentThreads()) * launchWaves;
         auto const threads = static_cast<std::uint32_t>(std::lround(std::max(scaled, 1.0)));
-        return std::min(chunkCount, std::max(threads, 1U));
+        return std::min(workItemCount, std::max(threads, 1U));
     }
 
     /// Host \c Context retained for the lifetime of the backend.
@@ -109,7 +205,9 @@ struct OptixHandler::pImpl final {
     PathIntegrator::Impl integrator;
     DeviceBuffer<OptixLaunchParams> launchParams{getStream()};
 
-    /// Next chunk not yet claimed by any lane. Zeroed before each launch.
+    /// Next unclaimed chunk index or compacted active-path slot.
+    ///
+    /// Zeroed before each launch.
     DeviceBuffer<std::uint32_t> chunkCounter{getStream()};
     CudaStreamTimer timer{getStream()};
 
@@ -190,91 +288,167 @@ void OptixHandler::sync() {
 
 std::uint64_t OptixHandler::getSyncedVersion() const noexcept { return *pImpl_->syncedVersion; }
 
+std::uint64_t OptixHandler::pImpl::evaluateAdaptiveConvergence(
+    OptixAccumulationBuffer::pImpl &buffer, std::uint64_t pixelCount
+) {
+    launchLinearKernel(
+        pixelCount,
+        EvaluateAdaptiveVotes{
+            .classAColor = buffer.classAColor.data(),
+            .classBColor = buffer.classBColor.data(),
+            .activeMask = buffer.activeMask.data(),
+            .votes = buffer.votes.data(),
+            .noiseThreshold = buffer.adaptiveSampling.noiseThreshold,
+        },
+        getStream()
+    );
+
+    buffer.activeCounter.zero();
+    launchLinearKernel(
+        pixelCount,
+        DilateAdaptiveMask{
+            .votes = buffer.votes.data(),
+            .activeMask = buffer.activeMask.data(),
+            .activePixels = buffer.activePixels.data(),
+            .activeCounter = buffer.activeCounter.data(),
+            .width = buffer.film.width,
+            .height = buffer.film.height,
+        },
+        getStream()
+    );
+
+    std::uint32_t activeCount{0};
+    buffer.activeCounter.copyToHost({&activeCount, 1}, getStream());
+    return activeCount;
+}
+
 RenderStats OptixHandler::pImpl::render(
     Camera const &camera, OptixAccumulationBuffer::pImpl &buffer, std::uint32_t samples
 ) {
     if (&buffer.session != &session)
         throw std::invalid_argument("OptixHandler: buffer was built on another session");
+    if (buffer.activePixelCount == 0)
+        return {};
 
     auto const &film = buffer.film;
     auto const cameraImpl = camera.getImpl();
+    std::uint64_t const pixelCount{buffer.getPixelCount()};
+    std::uint64_t const accumulatedSamples{buffer.samples};
+    bool const usesAdaptive{buffer.usesAdaptiveSampling()};
+    std::uint64_t const activeCount{buffer.activePixelCount};
 
-    auto const pixelCount =
-        static_cast<std::uint64_t>(film.width) * static_cast<std::uint64_t>(film.height);
     constexpr auto maxPaths = std::numeric_limits<decltype(OptixLaunchParams::pathCount)>::max();
     if (pixelCount > maxPaths / samples)
         throw std::length_error("OptixHandler: render has more paths than the path index counts");
     auto const pathCount = static_cast<std::uint32_t>(pixelCount * samples);
+    auto const activePathCount = static_cast<std::uint32_t>(activeCount * samples);
+    bool const compacted{usesAdaptive && activeCount < pixelCount};
     auto const &moduleSpec = optixContext.getMegaKernelModuleSpec();
-    auto const chunkSize = std::min(moduleSpec.chunkSize, pathCount);
-    auto const chunkCount = (pathCount - 1) / chunkSize + 1;
-    auto const launchSize = getLaunchSize(chunkCount);
+    std::uint32_t const chunkSize{std::min(moduleSpec.chunkSize, pathCount)};
+    std::uint32_t const chunkCount{compacted ? activePathCount : (pathCount - 1) / chunkSize + 1};
+    std::uint32_t const launchSize{getLaunchSize(chunkCount)};
 
     CudaContextGuard const guard(session.getPrimaryContext());
     deletionQueue.deleteFinished();
 
-    auto const accumulatedSamples = buffer.samples;
-    try {
-        // Discard the samples before starting work. The next render zeroes partial pixels after a
-        // backend failure.
-        buffer.samples = 0;
-        timer.start();
-        auto const totalSamples = accumulatedSamples + samples;
-        if (buffer.getSpec().channels != FilmChannels::None) {
-            if (accumulatedSamples == 0) {
-                launchLinearKernel(pixelCount, ClearFilmChannels{.film = film}, getStream());
-            } else {
-                auto const factor =
-                    static_cast<float>(accumulatedSamples) / static_cast<float>(totalSamples);
-                launchLinearKernel(
-                    pixelCount, ScaleFilmChannels{.film = film, .factor = factor}, getStream()
-                );
-            }
+    // Discard the samples before starting work. The next render zeroes partial pixels after a
+    // backend failure.
+    buffer.reset();
+    timer.start();
+
+    std::uint64_t const totalSamples{accumulatedSamples + samples};
+    std::uint32_t const *const activePixels{compacted ? buffer.activePixels.data() : nullptr};
+    Film::Impl launchFilm{film};
+    if (usesAdaptive)
+        launchFilm.channels.get<ColorChannel>().data = buffer.classBColor.data();
+
+    if (accumulatedSamples == 0) {
+        if (buffer.getSpec().channels != FilmChannels::None)
+            launchLinearKernel(pixelCount, ClearFilmChannels{.film = film}, getStream());
+        if (usesAdaptive) {
+            buffer.classAColor.zero();
+            buffer.classBColor.zero();
+            cudaCheck(
+                cudaMemsetAsync(buffer.activeMask.data(), 1, buffer.activeMask.size(), getStream())
+            );
         }
-
-        // The stream orders normalization, parameter upload, and OptiX work.
-        chunkCounter.zero();
-        auto scene = optixContext.getImpl();
-        scene.lightSampler.type = moduleSpec.lightSamplerType;
-        auto const params = OptixLaunchParams{
-            .callable = optixContext.getCallableLaunchParams(),
-            .scene = scene,
-            .camera = cameraImpl,
-            .sampler = sampler,
-            .integrator = integrator,
-            .bsdfDispatcher =
-                {
-                    .types = moduleSpec.bsdfTypes,
-                },
-            .edfDispatcher =
-                {
-                    .types = moduleSpec.edfTypes,
-                },
-            .accumulatedSamples = accumulatedSamples,
-            .sampleOffset = sampleOffset,
-            .targetSamples = buffer.targetSamples,
-            .nextChunk = chunkCounter.data(),
-            .film = film,
-            .batchSize = samples,
-            .pathCount = pathCount,
-            .chunkSize = moduleSpec.chunkSize,
-            .chunkCount = chunkCount,
-            .shaderReorder = moduleSpec.shaderReorder,
-            .hasEnvMap = moduleSpec.hasEnvMap,
-        };
-        launch(params, launchSize);
-        auto const elapsed = timer.stop();
-
-        // Count the samples after all Film writes complete.
-        buffer.samples = totalSamples;
-        return {
-            .paths = pathCount,
-            .elapsed = elapsed,
-        };
-    } catch (...) {
-        buffer.samples = 0;
-        throw;
+    } else if (buffer.getSpec().channels != FilmChannels::None) {
+        auto const factor =
+            static_cast<float>(accumulatedSamples) / static_cast<float>(totalSamples);
+        launchLinearKernel(
+            activeCount,
+            ScaleFilmChannels{
+                .film = launchFilm,
+                .classAColor = usesAdaptive ? buffer.classAColor.data() : nullptr,
+                .activePixels = activePixels,
+                .factor = factor,
+            },
+            getStream()
+        );
     }
+
+    // The stream orders normalization, parameter upload, and OptiX work.
+    chunkCounter.zero();
+    auto scene = optixContext.getImpl();
+    scene.lightSampler.type = moduleSpec.lightSamplerType;
+    auto const params = OptixLaunchParams{
+        .callable = optixContext.getCallableLaunchParams(),
+        .scene = scene,
+        .camera = cameraImpl,
+        .sampler = sampler,
+        .integrator = integrator,
+        .bsdfDispatcher =
+            {
+                .types = moduleSpec.bsdfTypes,
+            },
+        .edfDispatcher =
+            {
+                .types = moduleSpec.edfTypes,
+            },
+        .accumulatedSamples = accumulatedSamples,
+        .sampleOffset = sampleOffset,
+        .targetSamples = buffer.targetSamples,
+        .nextChunk = chunkCounter.data(),
+        .classAColor = usesAdaptive ? buffer.classAColor.data() : nullptr,
+        .activePixels = activePixels,
+        .film = launchFilm,
+        .activePixelCount = static_cast<std::uint32_t>(activeCount),
+        .activePathCount = activePathCount,
+        .batchSize = samples,
+        .pathCount = pathCount,
+        .chunkSize = moduleSpec.chunkSize,
+        .chunkCount = chunkCount,
+        .shaderReorder = moduleSpec.shaderReorder,
+        .hasEnvMap = moduleSpec.hasEnvMap,
+    };
+    launch(params, launchSize);
+
+    if (usesAdaptive) {
+        launchLinearKernel(
+            activeCount,
+            CombineAdaptiveColor{
+                .colors = film.channels.get<ColorChannel>().data,
+                .classAColor = buffer.classAColor.data(),
+                .classBColor = buffer.classBColor.data(),
+                .activePixels = activePixels,
+            },
+            getStream()
+        );
+    }
+
+    std::uint64_t nextActiveCount{activeCount};
+    if (usesAdaptive && shouldEvaluateAdaptiveSampling(buffer.adaptiveSampling, totalSamples))
+        nextActiveCount = evaluateAdaptiveConvergence(buffer, pixelCount);
+
+    auto const elapsed = timer.stop();
+
+    // Count the samples after all Film writes complete.
+    buffer.samples = totalSamples;
+    buffer.activePixelCount = nextActiveCount;
+    return {
+        .paths = activePathCount,
+        .elapsed = elapsed,
+    };
 }
 
 RenderStats

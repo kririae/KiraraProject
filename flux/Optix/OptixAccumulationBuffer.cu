@@ -1,23 +1,31 @@
 #include <cstddef>
+#include <cstdint>
 #include <new>
 #include <stdexcept>
 #include <type_traits>
 
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixAccumulationBufferPImpl.h"
+#include "flux/Scene/AdaptiveSampling.h"
 
 namespace flux {
 OptixAccumulationBuffer::pImpl::pImpl(
-    OptixDeviceSession const &deviceSession, FilmSpec const &spec, std::uint64_t target
+    OptixDeviceSession const &deviceSession, FilmSpec const &spec, std::uint64_t target,
+    AdaptiveSamplingSpec adaptiveSpec
 )
     : session(deviceSession), cudaContextGuard(std::in_place, deviceSession.getPrimaryContext()),
-      storage(std::in_place, deviceSession.getStream()), targetSamples(target) {
+      storage(std::in_place, deviceSession.getStream()), classAColor{deviceSession.getStream()},
+      classBColor{deviceSession.getStream()}, activeMask{deviceSession.getStream()},
+      votes{deviceSession.getStream()}, activePixels{deviceSession.getStream()},
+      activeCounter{deviceSession.getStream()}, targetSamples{target},
+      adaptiveSampling{adaptiveSpec} {
     detail::checkFilmSpec(spec);
+    detail::checkAdaptiveSamplingSpec(adaptiveSampling);
 
     film.width = spec.resolution.x();
     film.height = spec.resolution.y();
-    auto const pixelCount =
-        static_cast<std::size_t>(film.width) * static_cast<std::size_t>(film.height);
+    activePixelCount = getPixelCount();
+    auto const pixelCount = static_cast<std::size_t>(activePixelCount);
     storage.forEach([&](auto &channel) {
         using Channel = typename std::remove_reference_t<decltype(channel)>::ChannelType;
         if (!any(spec.channels & Channel::flag))
@@ -25,6 +33,15 @@ OptixAccumulationBuffer::pImpl::pImpl(
         channel.buffer.resize(pixelCount);
         film.channels.template get<Channel>().data = channel.buffer.data();
     });
+
+    if (usesAdaptiveSampling()) {
+        classAColor.resize(pixelCount);
+        classBColor.resize(pixelCount);
+        activeMask.resize(pixelCount);
+        votes.resize(pixelCount);
+        activePixels.resize(pixelCount);
+        activeCounter.resize(1);
+    }
 
     // The allocations are stream-ordered, so wait for them before the buffer is used.
     cudaCheck(cudaStreamSynchronize(deviceSession.getStream()));
@@ -49,18 +66,27 @@ FilmSpec OptixAccumulationBuffer::pImpl::getSpec() const noexcept {
 }
 
 OptixAccumulationBuffer::OptixAccumulationBuffer(
-    OptixDeviceSession const &session, FilmSpec const &spec, std::uint64_t targetSamples
+    OptixDeviceSession const &session, FilmSpec const &spec, std::uint64_t targetSamples,
+    AdaptiveSamplingSpec adaptiveSampling
 )
-    : pImpl_(std::make_unique<pImpl>(session, spec, targetSamples)) {}
+    : pImpl_(std::make_unique<pImpl>(session, spec, targetSamples, adaptiveSampling)) {}
 
 OptixAccumulationBuffer::~OptixAccumulationBuffer() = default;
 
-void OptixAccumulationBuffer::clear() noexcept { pImpl_->samples = 0; }
+void OptixAccumulationBuffer::clear() noexcept { pImpl_->reset(); }
 
 std::uint64_t OptixAccumulationBuffer::getSampleCount() const noexcept { return pImpl_->samples; }
 
 std::uint64_t OptixAccumulationBuffer::getTargetSampleCount() const noexcept {
     return pImpl_->targetSamples;
+}
+
+AdaptiveSamplingSpec OptixAccumulationBuffer::getAdaptiveSamplingSpec() const noexcept {
+    return pImpl_->adaptiveSampling;
+}
+
+std::uint64_t OptixAccumulationBuffer::getActivePixelCount() const noexcept {
+    return pImpl_->activePixelCount;
 }
 
 FilmSpec OptixAccumulationBuffer::getSpec() const noexcept { return pImpl_->getSpec(); }

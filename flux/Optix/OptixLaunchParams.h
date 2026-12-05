@@ -17,8 +17,14 @@ struct OptixLaunchSample {
     /// Pixel receiving this sample.
     Vec2u pixel;
 
+    /// Linear pixel index in row-major order.
+    std::uint32_t pixelIndex;
+
     /// Absolute index in the pixel's sample sequence.
     std::uint64_t sampleIndex;
+
+    /// Zero-based index of this sample within the current accumulation.
+    std::uint64_t accumulatedSampleIndex;
 };
 
 /// \brief Parameters shared by an OptiX render launch.
@@ -44,12 +50,26 @@ struct OptixLaunchParams {
     /// Planned samples per pixel for the accumulation, or 0 if unknown.
     std::uint64_t targetSamples;
 
-    /// Next chunk not yet claimed by any lane, counted from the chunks the launch covers.
+    /// Next unclaimed chunk index, or next unclaimed compacted active-path slot when
+    /// \c activePixels is non-null.
     std::uint32_t *nextChunk;
+
+    /// Per-pixel Class A color buffer, or null when adaptive sampling does not run.
+    ///
+    /// When non-null, Class A paths accumulate here and Class B paths accumulate into \c film.
+    Spectrum *classAColor;
+
+    /// Compacted linear indices of active pixels, or null when all pixels are active.
+    std::uint32_t const *activePixels;
 
     Film::Impl film;
 
-    /// Number of samples assigned to each pixel in this batch.
+    std::uint32_t activePixelCount;
+
+    /// Equals \c activePixelCount times \c batchSize.
+    std::uint32_t activePathCount;
+
+    /// Number of samples assigned to each active pixel in this batch.
     std::uint32_t batchSize;
 
     std::uint32_t pathCount;
@@ -57,7 +77,7 @@ struct OptixLaunchParams {
     /// Consecutive paths in a chunk.
     std::uint32_t chunkSize;
 
-    /// Number of chunks in the batch.
+    /// Number of chunks in the batch, or \c activePathCount when \c activePixels is non-null.
     std::uint32_t chunkCount;
 
     /// Whether radiance traversal uses shader execution reordering.
@@ -78,7 +98,9 @@ public:
         auto const pixelIndex = pathIndex % pixelCount;
         return {
             .pixel = {pixelIndex % film.width, pixelIndex / film.width},
+            .pixelIndex = pixelIndex,
             .sampleIndex = accumulatedSamples + sampleOffset + batchIndex,
+            .accumulatedSampleIndex = accumulatedSamples + batchIndex,
         };
     }
 

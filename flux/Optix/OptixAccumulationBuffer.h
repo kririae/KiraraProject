@@ -5,6 +5,7 @@
 
 #include "flux/Core/Math.h"
 #include "flux/Core/Object.h"
+#include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Film.h"
 
 namespace flux {
@@ -14,7 +15,6 @@ class OptixHandler;
 /// \brief Holds the samples that an \c OptixHandler renders.
 ///
 /// The samples live in device memory.
-/// The resolution, the channels, and the target sample count are fixed when the buffer is built.
 ///
 /// Public operations do not need a current CUDA context.
 /// They leave the current CUDA context of the calling thread unchanged.
@@ -25,29 +25,42 @@ class OptixAccumulationBuffer final : private Noncopyable {
 public:
     /// \brief Creates a buffer from \p spec.
     ///
-    /// The buffer has no samples. \p targetSamples records the planned samples per pixel for the
-    /// accumulation, or 0 if unknown.
+    /// The buffer starts with no samples and all pixels active.
+    ///
+    /// - \p targetSamples records the planned samples per pixel for the accumulation, or 0 if
+    ///   unknown.
+    /// - \p adaptiveSampling configures adaptive sampling, which runs only when \p spec includes
+    ///   \c FilmChannels::Color.
     ///
     /// \pre \p session outlives the buffer.
     /// \pre Both dimensions of the resolution of \p spec are nonzero.
     /// \pre The channels of \p spec have no unknown bit.
+    /// \pre \p adaptiveSampling is valid.
     /// \throw kira::Anyhow If CUDA fails.
     OptixAccumulationBuffer(
-        OptixDeviceSession const &session, FilmSpec const &spec, std::uint64_t targetSamples = 0
+        OptixDeviceSession const &session, FilmSpec const &spec, std::uint64_t targetSamples = 0,
+        AdaptiveSamplingSpec adaptiveSampling = {}
     );
 
     ~OptixAccumulationBuffer();
 
-    /// \brief Removes all samples.
+    /// \brief Removes all samples and marks all pixels active.
     ///
     /// The next render starts a new accumulation.
     void clear() noexcept;
 
-    /// \brief Returns the number of samples per pixel in the buffer.
+    /// \brief Returns the number of samples completed by the accumulation.
+    ///
+    /// Each pixel received at most this many samples, and every active pixel received this many.
     [[nodiscard]] std::uint64_t getSampleCount() const noexcept;
 
     /// \brief Returns the planned target samples per pixel, or 0 if unknown.
     [[nodiscard]] std::uint64_t getTargetSampleCount() const noexcept;
+
+    [[nodiscard]] AdaptiveSamplingSpec getAdaptiveSamplingSpec() const noexcept;
+
+    /// \brief Returns the number of pixels still receiving samples.
+    [[nodiscard]] std::uint64_t getActivePixelCount() const noexcept;
 
     /// \brief Returns the spec that the buffer was built from.
     [[nodiscard]] FilmSpec getSpec() const noexcept;

@@ -55,12 +55,12 @@ public:
     /// It may overlap a render.
     [[nodiscard]] std::uint64_t getSyncedVersion() const noexcept;
 
-    /// \brief Renders \p samples samples per pixel from \p camera into \p buffer.
+    /// \brief Renders \p samples additional samples per active pixel from \p camera into \p buffer.
     ///
     /// Waits until the samples are in \p buffer.
     ///
-    /// If \p samples is 0, or once the handler has failed, nothing runs and \p buffer keeps its
-    /// samples.
+    /// If \p samples is 0, no active pixels remain, or the handler has failed, nothing runs and
+    /// \p buffer keeps its samples.
     ///
     /// Renders the scene as of the last \c sync.
     /// The context may be edited and collected while it runs.
@@ -68,12 +68,14 @@ public:
     /// The new samples continue the sample sequence of \p buffer.
     /// If \p buffer has no samples, its old pixel values do not affect the result.
     /// A buffer with no channels still counts its samples.
+    /// When adaptive sampling runs on \p buffer, convergence is evaluated once after the batch
+    /// whenever \c shouldEvaluateAdaptiveSampling holds.
     ///
     /// If \c render throws, \p buffer keeps its samples or has none.
     ///
     /// \pre \p buffer was built on the session of the handler.
-    /// \throw std::length_error If the pixel count of \p buffer times \p samples is more than
-    /// 2^32 - 1.
+    /// \throw std::length_error If the pixel count of \p buffer times \p samples is more
+    /// than 2^32 - 1.
     /// \throw kira::Anyhow If CUDA or OptiX fails.
     /// \return The camera paths that ran, and the time that the backend took.
     RenderStats

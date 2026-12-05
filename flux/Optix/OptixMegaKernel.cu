@@ -6,6 +6,7 @@
 #include "flux/Optix/OptixLaunchParams.h"
 #include "flux/Optix/OptixShaderCallable.h"
 #include "flux/Sampling/SamplerImpl.h"
+#include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/CameraImpl.h"
 #include "flux/Scene/FilmImpl.h"
 #include "flux/Scene/TriangleMeshImpl.h"
@@ -102,6 +103,37 @@ struct ShadowQuery {
     auto const launchSize = optixGetLaunchDimensions().x;
     auto const claimed = atomicAdd(optixLaunchParams.nextChunk, 1U);
     return optixLaunchParams.getChunkBegin(claimed, launchSize, chunkSize);
+}
+
+/// \brief Maps a compacted active-path slot to its full launch path index.
+///
+/// \pre \c activePixels is non-null and \c activePixelCount is nonzero.
+/// \pre \p slot is smaller than \c activePathCount.
+[[nodiscard]] KIRA_DEVICE __forceinline__ std::uint32_t
+decodeActiveSlot(std::uint32_t slot) noexcept {
+    std::uint32_t const pixelCount{optixLaunchParams.film.width * optixLaunchParams.film.height};
+    std::uint32_t const batchIndex{slot / optixLaunchParams.activePixelCount};
+    std::uint32_t const pixelIndex{
+        optixLaunchParams.activePixels[slot % optixLaunchParams.activePixelCount]
+    };
+    return batchIndex * pixelCount + pixelIndex;
+}
+
+[[nodiscard]] KIRA_DEVICE __noinline__ std::uint32_t getFirstActivePath() noexcept {
+    return decodeActiveSlot(optixGetLaunchIndex().x);
+}
+
+/// \brief Claims the next compacted active path and returns its full launch path index, or
+/// \c pathCount if no active path is left.
+///
+/// \pre \c activePixels is non-null and \c activePixelCount is nonzero.
+/// \pre The launch dimension is at most \c activePathCount.
+[[nodiscard]] KIRA_DEVICE __noinline__ std::uint32_t claimActivePath() noexcept {
+    std::uint32_t const launchSize{optixGetLaunchDimensions().x};
+    std::uint32_t const claimed{atomicAdd(optixLaunchParams.nextChunk, 1U)};
+    std::uint32_t const remaining{optixLaunchParams.activePathCount - launchSize};
+    return claimed < remaining ? decodeActiveSlot(launchSize + claimed)
+                               : optixLaunchParams.pathCount;
 }
 
 /// \brief Builds the camera-ray state of path \p index.
@@ -269,18 +301,31 @@ extern "C" __global__ void __miss__megakernel() {} // NOLINT
 
 extern "C" __global__ void __raygen__megakernel() { // NOLINT
     auto const chunkSize = std::min(optixLaunchParams.chunkSize, optixLaunchParams.pathCount);
-    auto index = optixGetLaunchIndex().x * chunkSize;
+    std::uint32_t index{
+        optixLaunchParams.activePixels != nullptr ? getFirstActivePath()
+                                                  : optixGetLaunchIndex().x * chunkSize
+    };
     while (index < optixLaunchParams.pathCount) {
         auto state = startPath(index);
         do
             step(state, index);
         while (state.active);
-        optixLaunchParams.film.accumulate<flux::ColorChannel>(
-            optixLaunchParams.getLaunchSample(index).pixel,
-            state.radiance * optixLaunchParams.getSampleWeight()
-        );
+        auto const sample = optixLaunchParams.getLaunchSample(index);
+        flux::Spectrum *colorTarget{optixLaunchParams.film.channels.get<flux::ColorChannel>().data};
+        if (optixLaunchParams.classAColor != nullptr &&
+            flux::isAdaptiveClassASample(sample.accumulatedSampleIndex))
+            colorTarget = optixLaunchParams.classAColor;
+        if (colorTarget != nullptr) {
+            flux::Spectrum const weighted{state.radiance * optixLaunchParams.getSampleWeight()};
+            flux::Spectrum &destination{colorTarget[sample.pixelIndex]};
+            atomicAdd(&destination[0], weighted.x());
+            atomicAdd(&destination[1], weighted.y());
+            atomicAdd(&destination[2], weighted.z());
+        }
 
-        if (++index % chunkSize == 0)
+        if (optixLaunchParams.activePixels != nullptr)
+            index = claimActivePath();
+        else if (++index % chunkSize == 0)
             index = claimChunk(chunkSize);
     }
 }
