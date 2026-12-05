@@ -5,11 +5,19 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace {
 constexpr std::uint64_t maxPathCount{std::numeric_limits<std::uint32_t>::max()};
+
+[[nodiscard]] flux::AdaptiveSamplingSpec
+requireValidAdaptiveSampling(flux::AdaptiveSamplingSpec spec) {
+    if (!spec.isValid())
+        throw std::invalid_argument("HdFLuxSampleSchedule: adaptive sampling spec is invalid");
+    return spec;
+}
 
 [[nodiscard]] std::optional<HdFLuxSampleSchedule::DenoiseCadence>
 boundDenoiseCadence(std::optional<HdFLuxSampleSchedule::DenoiseCadence> cadence) {
@@ -29,9 +37,11 @@ boundDenoiseCadence(std::optional<HdFLuxSampleSchedule::DenoiseCadence> cadence)
 } // namespace
 
 HdFLuxSampleSchedule::HdFLuxSampleSchedule(
-    int target, int interactivePerLaunch, Mode mode, std::optional<DenoiseCadence> denoiseCadence
+    int target, int interactivePerLaunch, Mode mode, std::optional<DenoiseCadence> denoiseCadence,
+    flux::AdaptiveSamplingSpec adaptiveSampling
 )
-    : target_{static_cast<std::uint64_t>(std::max(target, 0))},
+    : adaptiveSampling_{requireValidAdaptiveSampling(adaptiveSampling)},
+      target_{static_cast<std::uint64_t>(std::max(target, 0))},
       interactivePerLaunch_{static_cast<std::uint32_t>(std::max(interactivePerLaunch, 1))},
       mode_{mode}, denoiseCadence_{boundDenoiseCadence(denoiseCadence)} {
     if (target < 0)
@@ -44,7 +54,9 @@ HdFLuxSampleSchedule::HdFLuxSampleSchedule(
 std::uint32_t HdFLuxSampleSchedule::GetNextSampleCount(
     std::uint64_t accumulated, std::uint64_t pixelCount
 ) const {
-    auto const remaining = target_ > accumulated ? target_ - accumulated : 0;
+    std::uint64_t const remaining{target_ > accumulated ? target_ - accumulated : 0};
+    if (remaining == 0)
+        return 0;
 
     // A film beyond the limit still gets one sample per pixel.
     auto const fitting = std::max<std::uint64_t>(1, maxPathCount / pixelCount);
@@ -53,15 +65,17 @@ std::uint32_t HdFLuxSampleSchedule::GetNextSampleCount(
                             ? remaining
                             : std::min<std::uint64_t>(interactivePerLaunch_, remaining);
 
-    return static_cast<std::uint32_t>(std::min(wanted, fitting));
+    auto const limit = static_cast<std::uint32_t>(std::min(wanted, fitting));
+    return flux::nextAdaptiveBatchSize(adaptiveSampling_, accumulated, remaining, limit);
 }
 
 HdFLuxSampleSchedule::Publication HdFLuxSampleSchedule::GetPublication(
-    std::uint64_t samples, std::optional<std::uint32_t> launchesSinceDenoise
+    std::uint64_t samples, std::optional<std::uint32_t> launchesSinceDenoise,
+    std::uint64_t activePixelCount
 ) const noexcept {
     if (!denoiseCadence_)
         return Publication::Noisy;
-    if (samples >= target_)
+    if (IsComplete(samples, activePixelCount))
         return Publication::Denoised;
     if (samples < static_cast<std::uint64_t>(denoiseCadence_->startSample))
         return Publication::Noisy;

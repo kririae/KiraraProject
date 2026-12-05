@@ -26,8 +26,9 @@ class HdFLuxRenderParam;
 /// \brief Renders the image of a spec into buffers, one spec at a time.
 ///
 /// The image is what the samples converge to, and depends only on the scene of the last sync and
-/// on the spec. An output is converged once it holds the accumulation of the image at the target.
-/// While the spec has the denoised color, the converged color output holds the denoised color.
+/// on the spec. An output is converged once the accumulation reaches the target or no active
+/// pixels remain. While the spec has the denoised color, the converged color output holds the
+/// denoised color.
 ///
 /// The render thread accumulates samples while an output is not converged, until the param fails.
 class HdFLuxRenderer final {
@@ -76,7 +77,8 @@ private:
     struct Accumulation {
         Accumulation(
             flux::OptixDeviceSession const &session, flux::FilmSpec const &spec,
-            HdFLuxRenderSpec::View const &view, std::uint64_t targetSamples
+            HdFLuxRenderSpec::View const &view, std::uint64_t targetSamples,
+            flux::AdaptiveSamplingSpec adaptiveSampling
         );
 
         flux::OptixAccumulationBuffer accumulationBuffer;
@@ -88,7 +90,7 @@ private:
         flux::RenderStats stats;
     };
 
-    [[nodiscard]] bool isAtTarget() const;
+    [[nodiscard]] bool isComplete() const;
     void updateDenoiser();
     void launch();
     [[nodiscard]] HdFLuxSampleSchedule::Publication getPublication() const;

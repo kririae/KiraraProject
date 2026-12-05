@@ -29,6 +29,26 @@
     }
 
     parm {
+        name    "xn__fluxnoiseThreshold_c5a"
+        label   "Noise Threshold"
+        type    float
+        size    1
+        default { 0 }
+        parmtag { "uiscope" "viewport" }
+        parmtag { "usdvaluetype" "float" }
+    }
+
+    parm {
+        name    "xn__fluxminSamples_tya"
+        label   "Min Samples"
+        type    int
+        size    1
+        default { 16 }
+        parmtag { "uiscope" "viewport" }
+        parmtag { "usdvaluetype" "int" }
+    }
+
+    parm {
         name    "xn__fluxmaxDepth_kva"
         label   "Max Depth"
         type    int

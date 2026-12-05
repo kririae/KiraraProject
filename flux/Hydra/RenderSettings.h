@@ -14,6 +14,8 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((launchesPerDenoise, "flux:launchesPerDenoise"))                                              \
     ((lightSampler, "flux:lightSampler"))                                                          \
     ((maxDepth, "flux:maxDepth"))                                                                  \
+    ((minSamples, "flux:minSamples"))                                                              \
+    ((noiseThreshold, "flux:noiseThreshold"))                                                      \
     ((rrDepth, "flux:rrDepth"))                                                                    \
     ((sampleOffset, "flux:sampleOffset"))                                                          \
     ((sampler, "flux:sampler"))                                                                    \

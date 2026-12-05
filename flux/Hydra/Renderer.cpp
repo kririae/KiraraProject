@@ -97,10 +97,11 @@ void writeChannel(
 
 HdFLuxRenderer::Accumulation::Accumulation(
     flux::OptixDeviceSession const &session, flux::FilmSpec const &spec,
-    HdFLuxRenderSpec::View const &view, std::uint64_t targetSamples
+    HdFLuxRenderSpec::View const &view, std::uint64_t targetSamples,
+    flux::AdaptiveSamplingSpec adaptiveSampling
 )
-    : accumulationBuffer{session, spec, targetSamples}, film{spec}, camera{flux::Camera::create()},
-      start{std::chrono::steady_clock::now()} {
+    : accumulationBuffer{session, spec, targetSamples, adaptiveSampling}, film{spec},
+      camera{flux::Camera::create()}, start{std::chrono::steady_clock::now()} {
     HdFLuxSetCamera(
         *camera, view.worldToView, view.projection,
         static_cast<double>(spec.resolution.x()) / spec.resolution.y()
@@ -128,15 +129,20 @@ void HdFLuxRenderer::StartRender(
             !imageChanged && accumulation_ &&
             accumulation_->accumulationBuffer.getSampleCount() == 0 &&
             schedule.GetTarget() != accumulation_->accumulationBuffer.getTargetSampleCount();
-        if (imageChanged || refreshEmptyTarget) {
+        bool const adaptiveSamplingChanged{
+            !imageChanged && accumulation_ &&
+            schedule.GetAdaptiveSamplingSpec() !=
+                accumulation_->accumulationBuffer.getAdaptiveSamplingSpec()
+        };
+        if (imageChanged || refreshEmptyTarget || adaptiveSamplingChanged) {
             syncedVersion_ = syncedVersion;
             spec_ = spec;
             auto const film = toFilmSpec(spec);
-            accumulation_ =
-                film ? std::make_unique<Accumulation>(
-                           param_.GetDeviceSession(), *film, *spec.view, schedule.GetTarget()
-                       )
-                     : nullptr;
+            accumulation_ = film ? std::make_unique<Accumulation>(
+                                       param_.GetDeviceSession(), *film, *spec.view,
+                                       schedule.GetTarget(), schedule.GetAdaptiveSamplingSpec()
+                                   )
+                                 : nullptr;
         }
 
         schedule_ = schedule;
@@ -162,23 +168,25 @@ void HdFLuxRenderer::Render() noexcept try {
         if (renderThread_.IsStopRequested() || param_.HasFailed())
             return;
 
-        if (!isAtTarget())
+        if (!isComplete())
             launch();
         if (auto const publication = getPublication();
             publication != HdFLuxSampleSchedule::Publication::None)
             publish(publication);
         publishProgress();
 
-        if (isAtTarget()) {
+        if (isComplete()) {
             setConverged(true);
             return;
         }
     }
 } catch (...) { param_.ReportFailure(); }
 
-bool HdFLuxRenderer::isAtTarget() const {
-    return !accumulation_ ||
-           accumulation_->accumulationBuffer.getSampleCount() >= schedule_.GetTarget();
+bool HdFLuxRenderer::isComplete() const {
+    if (!accumulation_)
+        return true;
+    auto const &buffer = accumulation_->accumulationBuffer;
+    return schedule_.IsComplete(buffer.getSampleCount(), buffer.getActivePixelCount());
 }
 
 void HdFLuxRenderer::updateDenoiser() {
@@ -203,15 +211,16 @@ void HdFLuxRenderer::launch() {
     if (accumulation.launchesSinceDenoise)
         ++*accumulation.launchesSinceDenoise;
 
-    if (isAtTarget())
+    if (isComplete())
         accumulation.stats.log();
 }
 
 HdFLuxSampleSchedule::Publication HdFLuxRenderer::getPublication() const {
     if (!denoiser_)
         return HdFLuxSampleSchedule::Publication::Noisy;
+    auto const &buffer = accumulation_->accumulationBuffer;
     return schedule_.GetPublication(
-        accumulation_->accumulationBuffer.getSampleCount(), accumulation_->launchesSinceDenoise
+        buffer.getSampleCount(), accumulation_->launchesSinceDenoise, buffer.getActivePixelCount()
     );
 }
 
@@ -252,10 +261,13 @@ void HdFLuxRenderer::publishProgress() {
         return;
     }
 
-    auto const target = schedule_.GetTarget();
-    auto const samples = accumulation_->accumulationBuffer.getSampleCount();
-    percentDone_ =
-        target == 0 ? 100.0 : 100.0 * static_cast<double>(samples) / static_cast<double>(target);
+    if (isComplete()) {
+        percentDone_ = 100.0;
+    } else {
+        auto const target = schedule_.GetTarget();
+        auto const samples = accumulation_->accumulationBuffer.getSampleCount();
+        percentDone_ = 100.0 * static_cast<double>(samples) / static_cast<double>(target);
+    }
     totalClockTime_ =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - accumulation_->start)
             .count();

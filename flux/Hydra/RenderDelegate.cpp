@@ -27,6 +27,7 @@
 #include "flux/Hydra/RenderPass.h"
 #include "flux/Hydra/RenderSettings.h"
 #include "flux/Hydra/Renderer.h"
+#include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Context.h"
 #include "kira/Compiler.h"
 #include "kira/Properties.h"
@@ -82,6 +83,40 @@ std::uint32_t getUnsignedSetting(
     return static_cast<std::uint32_t>(value);
 }
 
+float getNonNegativeFloatSetting(
+    pxr::HdRenderDelegate const &delegate, pxr::TfToken const &key, float defaultValue
+) {
+    auto const value =
+        pxr::VtValue::Cast<float>(delegate.GetRenderSetting(key)).GetWithDefault(defaultValue);
+    if (value < 0.0F) {
+        TF_WARN("%s is %g, using 0", key.GetText(), static_cast<double>(value));
+        return 0.0F;
+    }
+    return value;
+}
+
+flux::AdaptiveSamplingSpec makeAdaptiveSamplingSpec(pxr::HdRenderDelegate const &delegate) {
+    flux::AdaptiveSamplingSpec spec{};
+    spec.noiseThreshold = getNonNegativeFloatSetting(
+        delegate, HdFLuxRenderSettingsTokens->noiseThreshold, spec.noiseThreshold
+    );
+
+    auto const minSamples = delegate.GetRenderSetting<int>(
+        HdFLuxRenderSettingsTokens->minSamples, static_cast<int>(spec.minSamples)
+    );
+    if (minSamples < static_cast<int>(flux::AdaptiveSamplingSpec::minSupportedSamples)) {
+        TF_WARN(
+            "%s is %d, using %u", HdFLuxRenderSettingsTokens->minSamples.GetText(), minSamples,
+            flux::AdaptiveSamplingSpec::minSupportedSamples
+        );
+        spec.minSamples = flux::AdaptiveSamplingSpec::minSupportedSamples;
+    } else {
+        spec.minSamples = static_cast<std::uint32_t>(minSamples);
+    }
+
+    return spec;
+}
+
 HdFLuxSampleSchedule makeSchedule(pxr::HdRenderDelegate const &delegate) {
     static pxr::TfToken const huskRenderMode{"renderMode"};
     auto const batch =
@@ -112,6 +147,7 @@ HdFLuxSampleSchedule makeSchedule(pxr::HdRenderDelegate const &delegate) {
         ),
         batch ? HdFLuxSampleSchedule::Mode::Batch : HdFLuxSampleSchedule::Mode::Interactive,
         denoiseCadence,
+        makeAdaptiveSamplingSpec(delegate),
     };
 }
 
@@ -284,9 +320,9 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
     );
     auto const rrDepth =
         getUnsignedSetting(*this, HdFLuxRenderSettingsTokens->rrDepth, defaultIntegrator_.rrDepth);
-    auto const filterGlossy =
-        pxr::VtValue::Cast<float>(GetRenderSetting(HdFLuxRenderSettingsTokens->filterGlossy))
-            .GetWithDefault(defaultIntegrator_.filterGlossy);
+    auto const filterGlossy = getNonNegativeFloatSetting(
+        *this, HdFLuxRenderSettingsTokens->filterGlossy, defaultIntegrator_.filterGlossy
+    );
     auto const shaderReorder =
         GetRenderSetting<bool>(HdFLuxRenderSettingsTokens->shaderReorder, defaultShaderReorder_);
     auto const lightSampler = getChoiceSetting(
@@ -342,6 +378,12 @@ pxr::HdRenderSettingDescriptorList HdFLuxRenderDelegate::GetRenderSettingDescrip
         {.name = "Interactive Samples Per Launch",
          .key = HdFLuxRenderSettingsTokens->interactiveSamplesPerLaunch,
          .defaultValue = pxr::VtValue(HdFLuxDefaultInteractiveSamplesPerLaunch)},
+        {.name = "Noise Threshold",
+         .key = HdFLuxRenderSettingsTokens->noiseThreshold,
+         .defaultValue = pxr::VtValue(flux::AdaptiveSamplingSpec{}.noiseThreshold)},
+        {.name = "Min Samples",
+         .key = HdFLuxRenderSettingsTokens->minSamples,
+         .defaultValue = pxr::VtValue(static_cast<int>(flux::AdaptiveSamplingSpec{}.minSamples))},
         {.name = "Max Depth",
          .key = HdFLuxRenderSettingsTokens->maxDepth,
          .defaultValue = pxr::VtValue(static_cast<int>(defaultIntegrator_.maxDepth))},
