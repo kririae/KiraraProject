@@ -30,10 +30,11 @@
 
     parm {
         name    "xn__fluxnoiseThreshold_c5a"
-        label   "Noise Threshold"
+        label   "Noise Threshold (Biased)"
         type    float
         size    1
         default { 0 }
+        help    "Relative error threshold for adaptive pixel stopping. Biased when greater than zero. Zero disables adaptive sampling."
         parmtag { "uiscope" "viewport" }
         parmtag { "usdvaluetype" "float" }
     }
@@ -53,7 +54,8 @@
         label   "Max Depth"
         type    int
         size    1
-        default { 8 }
+        default { 32 }
+        help    "Maximum number of path vertices. Truncates paths beyond this depth."
         parmtag { "uiscope" "viewport" }
         parmtag { "usdvaluetype" "int" }
     }
@@ -70,10 +72,11 @@
 
     parm {
         name    "xn__fluxfilterGlossy_21a"
-        label   "Filter Glossy"
+        label   "Filter Glossy (Biased)"
         type    float
         size    1
-        default { 1 }
+        default { 0 }
+        help    "Glossy path regularization strength. Biased when greater than zero. Zero disables regularization."
         parmtag { "uiscope" "viewport" }
         parmtag { "usdvaluetype" "float" }
     }
@@ -130,10 +133,11 @@
 
     parm {
         name    "xn__fluxdenoise_xta"
-        label   "Denoise"
+        label   "Denoise (Biased)"
         type    toggle
         size    1
         default { 0 }
+        help    "Enable OptiX AI denoising on the beauty output. Biased when enabled."
         parmtag { "uiscope" "viewport" }
         parmtag { "usdvaluetype" "bool" }
     }
