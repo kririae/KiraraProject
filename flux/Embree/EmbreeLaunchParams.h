@@ -33,7 +33,15 @@ struct EmbreeLaunchParams {
 
     Film::Impl film;
 
-    /// Positive number of samples assigned to each pixel in this batch.
+    /// Per-pixel Class A color buffer, or null when adaptive sampling does not run.
+    ///
+    /// Non-null if and only if \c classBColor is non-null.
+    Spectrum *classAColor{};
+
+    /// Per-pixel Class B color buffer, or null when adaptive sampling does not run.
+    Spectrum *classBColor{};
+
+    /// Positive number of samples assigned to each active pixel in this batch.
     std::uint32_t batchSize;
 
 public:

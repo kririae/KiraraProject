@@ -6,6 +6,7 @@
 #include "flux/Embree/EmbreeLaunchParams.h"
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Sampling/SamplerImpl.h"
+#include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/CameraImpl.h"
 #include "flux/Scene/FilmImpl.h"
 #include "flux/Shading/BSDFImpl.h"
@@ -43,6 +44,7 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
         static_cast<std::uint32_t>(linearIndex / params.film.width),
     };
     Vec3f colorSum{};
+    Vec3f classASum{};
     Vec3f normalSum{};
     Vec3f albedoSum{};
     Vec2f depthSum{};
@@ -168,13 +170,30 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                 state.radiance = state.radiance + candidate.contribution;
         }
 
-        colorSum = colorSum + state.radiance;
+        if (params.classAColor != nullptr &&
+            isAdaptiveClassASample(params.accumulatedSamples + batchIndex))
+            classASum = classASum + state.radiance;
+        else
+            colorSum = colorSum + state.radiance;
     }
 
+    auto const accumulatedWeight = params.getAccumulatedWeight();
     if (params.accumulatedSamples != 0)
-        params.film.scale(linearIndex, params.getAccumulatedWeight());
+        params.film.scale(linearIndex, accumulatedWeight);
     auto const sampleWeight = params.getSampleWeight();
-    params.film.accumulate<ColorChannel>(pixel, colorSum * sampleWeight);
+    if (params.classAColor != nullptr) {
+        if (params.accumulatedSamples != 0) {
+            params.classAColor[linearIndex] = params.classAColor[linearIndex] * accumulatedWeight;
+            params.classBColor[linearIndex] = params.classBColor[linearIndex] * accumulatedWeight;
+        }
+        params.classAColor[linearIndex] =
+            params.classAColor[linearIndex] + classASum * sampleWeight;
+        params.classBColor[linearIndex] = params.classBColor[linearIndex] + colorSum * sampleWeight;
+        params.film.channels.get<ColorChannel>().data[linearIndex] =
+            params.classAColor[linearIndex] + params.classBColor[linearIndex];
+    } else {
+        params.film.accumulate<ColorChannel>(pixel, colorSum * sampleWeight);
+    }
     params.film.accumulate<NormalChannel>(pixel, normalSum * sampleWeight);
     params.film.accumulate<AlbedoChannel>(pixel, albedoSum * sampleWeight);
     params.film.accumulate<DepthChannel>(pixel, depthSum * sampleWeight);

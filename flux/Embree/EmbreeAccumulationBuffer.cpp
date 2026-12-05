@@ -8,14 +8,17 @@
 #include "flux/Embree/EmbreeAccumulationBufferPImpl.h"
 
 namespace flux {
-EmbreeAccumulationBuffer::pImpl::pImpl(FilmSpec const &spec, std::uint64_t target)
-    : targetSamples(target) {
+EmbreeAccumulationBuffer::pImpl::pImpl(
+    FilmSpec const &spec, std::uint64_t target, AdaptiveSamplingSpec adaptiveSpec
+)
+    : targetSamples{target}, adaptiveSampling{adaptiveSpec} {
     detail::checkFilmSpec(spec);
+    detail::checkAdaptiveSamplingSpec(adaptiveSampling);
 
     film.width = spec.resolution.x();
     film.height = spec.resolution.y();
-    auto const pixelCount =
-        static_cast<std::size_t>(film.width) * static_cast<std::size_t>(film.height);
+    activePixelCount = getPixelCount();
+    auto const pixelCount = static_cast<std::size_t>(activePixelCount);
     storage.forEach([&](auto &channel) {
         using Channel = typename std::remove_reference_t<decltype(channel)>::ChannelType;
         if (!any(spec.channels & Channel::flag))
@@ -23,6 +26,13 @@ EmbreeAccumulationBuffer::pImpl::pImpl(FilmSpec const &spec, std::uint64_t targe
         channel.values.assign(pixelCount, Channel::getClearValue());
         film.channels.template get<Channel>().data = channel.values.data();
     });
+
+    if (usesAdaptiveSampling()) {
+        classAColor.assign(pixelCount, Spectrum{});
+        classBColor.assign(pixelCount, Spectrum{});
+        activeMask.assign(pixelCount, std::uint8_t{1U});
+        votes.assign(pixelCount, std::uint8_t{0U});
+    }
 }
 
 FilmSpec EmbreeAccumulationBuffer::pImpl::getSpec() const noexcept {
@@ -36,18 +46,26 @@ FilmSpec EmbreeAccumulationBuffer::pImpl::getSpec() const noexcept {
 }
 
 EmbreeAccumulationBuffer::EmbreeAccumulationBuffer(
-    FilmSpec const &spec, std::uint64_t targetSamples
+    FilmSpec const &spec, std::uint64_t targetSamples, AdaptiveSamplingSpec adaptiveSampling
 )
-    : pImpl_(std::make_unique<pImpl>(spec, targetSamples)) {}
+    : pImpl_(std::make_unique<pImpl>(spec, targetSamples, adaptiveSampling)) {}
 
 EmbreeAccumulationBuffer::~EmbreeAccumulationBuffer() = default;
 
-void EmbreeAccumulationBuffer::clear() noexcept { pImpl_->samples = 0; }
+void EmbreeAccumulationBuffer::clear() noexcept { pImpl_->reset(); }
 
 std::uint64_t EmbreeAccumulationBuffer::getSampleCount() const noexcept { return pImpl_->samples; }
 
 std::uint64_t EmbreeAccumulationBuffer::getTargetSampleCount() const noexcept {
     return pImpl_->targetSamples;
+}
+
+AdaptiveSamplingSpec EmbreeAccumulationBuffer::getAdaptiveSamplingSpec() const noexcept {
+    return pImpl_->adaptiveSampling;
+}
+
+std::uint64_t EmbreeAccumulationBuffer::getActivePixelCount() const noexcept {
+    return pImpl_->activePixelCount;
 }
 
 FilmSpec EmbreeAccumulationBuffer::getSpec() const noexcept { return pImpl_->getSpec(); }

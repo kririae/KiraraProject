@@ -39,16 +39,18 @@ public:
     /// \throw kira::Anyhow If the context has no active integrator or sampler, or Embree fails.
     void sync();
 
-    /// \brief Renders \p samples samples per pixel from \p camera into \p buffer.
+    /// \brief Renders \p samples additional samples per active pixel from \p camera into \p buffer.
     ///
-    /// If \p samples is 0, or once the handler has failed, nothing runs and \p buffer keeps its
-    /// samples.
+    /// If \p samples is 0, no active pixels remain, or the handler has failed, nothing runs and
+    /// \p buffer keeps its samples.
     ///
     /// Renders the scene as of the last \c sync.
     ///
     /// The new samples continue the sample sequence of \p buffer.
     /// If \p buffer has no samples, its old pixel values do not affect the result.
     /// A buffer with no channels still counts its samples.
+    /// When adaptive sampling runs on \p buffer, convergence is evaluated once after the batch
+    /// whenever \c shouldEvaluateAdaptiveSampling holds.
     ///
     /// If \c render throws, \p buffer keeps its samples or has none.
     ///
