@@ -19,6 +19,7 @@
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixHandler.h"
+#include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Film.h"
 #include "kira/Anyhow.h"
@@ -53,17 +54,18 @@ namespace {
 #endif
 }
 
-/// Renders batches of at most \p maxBatchSize samples until \p buffer holds \p target samples.
 template <typename Handler, typename Buffer>
 [[nodiscard]] flux::RenderStats renderUntil(
     Handler &handler, Buffer &buffer, flux::Camera const &camera, std::uint32_t target,
     std::uint32_t maxBatchSize
 ) {
-    flux::RenderStats result;
-    while (buffer.getSampleCount() < target) {
-        auto const batchSize = static_cast<std::uint32_t>(
-            std::min<std::uint64_t>(target - buffer.getSampleCount(), maxBatchSize)
-        );
+    auto const adaptiveSampling = buffer.getAdaptiveSamplingSpec();
+    flux::RenderStats result{};
+    while (buffer.getSampleCount() < target && buffer.getActivePixelCount() > 0) {
+        std::uint32_t const batchSize{flux::nextAdaptiveBatchSize(
+            adaptiveSampling, buffer.getSampleCount(), target - buffer.getSampleCount(),
+            maxBatchSize
+        )};
         result += handler.render(camera, buffer, batchSize);
     }
     return result;
@@ -89,6 +91,11 @@ int run(int argc, char **argv) {
         "rendering '{}' with {} at {}x{}, {} sample(s) per pixel", options.scenePath.string(),
         backend, film.getWidth(), film.getHeight(), scene.samplesPerPixel
     );
+    if (options.adaptiveSampling.isEnabled())
+        flux::LogInfo(
+            "adaptive sampling noise threshold {}, min samples {}",
+            options.adaptiveSampling.noiseThreshold, options.adaptiveSampling.minSamples
+        );
 
     auto const stats = [&] {
         if (options.backend == flux::RenderBackend::Optix) {
@@ -100,7 +107,9 @@ int run(int argc, char **argv) {
             flux::OptixHandler handler{session, scene.context};
             if (options.launchWaves)
                 handler.setLaunchWaves(*options.launchWaves);
-            flux::OptixAccumulationBuffer buffer{session, scene.film, scene.samplesPerPixel};
+            flux::OptixAccumulationBuffer buffer{
+                session, scene.film, scene.samplesPerPixel, options.adaptiveSampling
+            };
             auto const pixelCount = std::uint64_t{film.getWidth()} * film.getHeight();
             auto const launchBatchSize = static_cast<std::uint32_t>(std::clamp<std::uint64_t>(
                 std::numeric_limits<std::uint32_t>::max() / pixelCount, 1, 32
@@ -113,7 +122,9 @@ int run(int argc, char **argv) {
         }
 
         flux::EmbreeHandler handler{scene.context};
-        flux::EmbreeAccumulationBuffer buffer{scene.film, scene.samplesPerPixel};
+        flux::EmbreeAccumulationBuffer buffer{
+            scene.film, scene.samplesPerPixel, options.adaptiveSampling
+        };
         auto const result = renderUntil(
             handler, buffer, *scene.camera, scene.samplesPerPixel,
             std::numeric_limits<std::uint32_t>::max()

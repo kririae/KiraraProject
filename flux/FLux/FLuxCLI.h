@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <optional>
 
+#include "flux/Scene/AdaptiveSampling.h"
+
 namespace flux {
 /// \brief Renderer selected for one command-line invocation.
 enum class RenderBackend { // NOLINT
@@ -21,6 +23,7 @@ struct FLuxCLIOptions {
     std::optional<std::uint32_t> samplesPerPixel;
     std::optional<double> launchWaves;
     std::optional<std::uint32_t> chunkSize;
+    AdaptiveSamplingSpec adaptiveSampling{};
     RenderBackend backend{RenderBackend::Optix};
     spdlog::level::level_enum logLevel{spdlog::level::warn};
 };

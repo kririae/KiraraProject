@@ -34,6 +34,7 @@ TEST(FLuxCLITests, UsesStableDefaults) {
     EXPECT_FALSE(options.outputPath);
     EXPECT_FALSE(options.logFilePath);
     EXPECT_FALSE(options.samplesPerPixel);
+    EXPECT_EQ(options.adaptiveSampling, flux::AdaptiveSamplingSpec{});
     EXPECT_EQ(options.backend, flux::RenderBackend::Optix);
     EXPECT_EQ(options.logLevel, spdlog::level::warn);
 }
@@ -48,6 +49,10 @@ TEST(FLuxCLITests, ParsesRenderOverrides) {
         "embree",
         "--spp",
         "16",
+        "--noise-threshold",
+        "0.125",
+        "--min-samples",
+        "4",
         "--log-level",
         "debug",
         "--log-file",
@@ -57,6 +62,8 @@ TEST(FLuxCLITests, ParsesRenderOverrides) {
     EXPECT_EQ(options.outputPath, "images/result.exr");
     EXPECT_EQ(options.logFilePath, "logs/flux.log");
     EXPECT_EQ(options.samplesPerPixel, 16);
+    EXPECT_EQ(options.adaptiveSampling.noiseThreshold, 0.125F);
+    EXPECT_EQ(options.adaptiveSampling.minSamples, 4U);
     EXPECT_EQ(options.backend, flux::RenderBackend::Embree);
     EXPECT_EQ(options.logLevel, spdlog::level::debug);
 }

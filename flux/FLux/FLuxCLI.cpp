@@ -30,6 +30,12 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
     program.add_argument("--chunk-size")
         .scan<'u', std::uint32_t>()
         .help("consecutive paths an OptiX thread renders in order");
+    program.add_argument("--noise-threshold")
+        .scan<'g', float>()
+        .help("adaptive sampling noise threshold. Zero disables adaptive sampling.");
+    program.add_argument("--min-samples")
+        .scan<'u', std::uint32_t>()
+        .help("minimum samples per pixel before adaptive sampling evaluates convergence");
     program.add_argument("--log-file").help("also append logs to this file");
     program.parse_args(argc, argv);
 
@@ -48,6 +54,22 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
     }
 
     options.chunkSize = program.present<std::uint32_t>("--chunk-size");
+
+    if (auto threshold = program.present<float>("--noise-threshold")) {
+        auto const candidate = AdaptiveSamplingSpec{.noiseThreshold = *threshold};
+        if (!candidate.isValid())
+            throw kira::Anyhow("--noise-threshold must be nonnegative");
+        options.adaptiveSampling.noiseThreshold = *threshold;
+    }
+
+    if (auto minSamples = program.present<std::uint32_t>("--min-samples")) {
+        auto const candidate = AdaptiveSamplingSpec{.minSamples = *minSamples};
+        if (!candidate.isValid())
+            throw kira::Anyhow(
+                "--min-samples must be at least {}", AdaptiveSamplingSpec::minSupportedSamples
+            );
+        options.adaptiveSampling.minSamples = *minSamples;
+    }
 
     if (auto backend = program.present<std::string>("--backend")) {
         if (*backend == "optix")
