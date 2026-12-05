@@ -22,3 +22,4 @@ How FLux applies the [design skill](../../.agents/skills/design/SKILL.md) to its
 ## Backends
 
 - Empirical notes on OptiX compute pipelines and inline ray queries are in [optix-compute-pipeline](research/optix-compute-pipeline.md).
+- Empirical notes on adaptive sampling are in [adaptive-sampling](research/adaptive-sampling.md), and its design decision is in [ADR 0002](adr/0002-adaptive-sampling.md).
