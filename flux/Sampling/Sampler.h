@@ -231,11 +231,12 @@ public:
 
 /// \brief Screen-space Z-order Owen-scrambled quaternary (0, 2m, 3) sampler.
 ///
-/// Pixels within an aligned screen tile share a scrambling seed and draw consecutive Morton-ordered
-/// slices of one quaternary (0, 2m, 3) sequence when a positive target sample count is supplied,
-/// distributing Monte Carlo error as screen-space blue noise (Ahmed and Wonka, ACM TOG 2020, and
-/// Ahmed, Pharr, and Huang, ACM TOG 2026). Falls back to per-pixel white-noise Q02M3 when the
-/// target sample count is zero.
+/// Packs the pixel's Morton code above its per-pixel sample index in 32 bits when a positive
+/// target sample count fits with the image resolution, distributing Monte Carlo error as
+/// screen-space blue noise (Ahmed and Wonka, ACM TOG 2020, and Ahmed, Pharr, and Huang, ACM TOG
+/// 2026). Falls back to per-pixel white-noise Q02M3 when the target sample count is zero, the
+/// sample index reaches the rounded power-of-two slot stride, or the packed index does not fit with
+/// the image resolution in 32 bits.
 class Z02M3Sampler final : public Sampler {
     friend class TXContext;
 
@@ -251,13 +252,10 @@ private:
 
 /// \brief Screen-space Z-order quaternary (0, 2m, 3) sampling implementation.
 struct Z02M3Sampler::Impl {
-    /// Maximum base-2 stride exponent reserved per pixel in a single Morton tile batch.
-    static constexpr std::uint32_t maxBlockBits = 20U;
-
-    /// Packed Morton and sample index within the tile batch.
+    /// Packed Morton and sample index, or per-pixel sample index on white-noise fallback.
     std::uint32_t index;
 
-    /// Scrambling seed shared across one tile and overflow batch.
+    /// Zero for the shared sequence, or per-pixel scrambling seed on fallback.
     std::uint32_t seed;
 
 public:
