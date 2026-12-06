@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <cstdint>
 
 #include "flux/Sampling/Sampler.h"
@@ -171,17 +172,15 @@ KIRA_HOST_DEVICE inline Vec3f q02m3Sample3D(
     };
 }
 
-/// \brief Returns \f$\min(\lceil\log_2(\text{value})\rceil, \text{maxBits})\f$ for positive \p
-/// value.
-KIRA_HOST_DEVICE inline std::uint32_t
-ceilLog2Clamped(std::uint64_t value, std::uint32_t maxBits) noexcept {
-    std::uint32_t bits = 0U;
-    auto span = std::uint64_t{1U};
-    while (bits < maxBits && span < value) {
-        span <<= 1U;
-        ++bits;
-    }
-    return bits;
+/// \brief Returns \f$\lceil\log_2(\text{value})\rceil\f$ for positive \p value.
+KIRA_HOST_DEVICE inline std::uint32_t ceilLog2(std::uint64_t value) noexcept {
+    if (value <= 1ULL)
+        return 0U;
+#if defined(__CUDA_ARCH__)
+    return 64U - static_cast<std::uint32_t>(__clzll(static_cast<unsigned long long>(value - 1ULL)));
+#else
+    return static_cast<std::uint32_t>(std::bit_width(value - 1ULL));
+#endif
 }
 
 KIRA_HOST_DEVICE inline std::uint32_t spreadBits16(std::uint32_t value) noexcept {
@@ -196,15 +195,6 @@ KIRA_HOST_DEVICE inline std::uint32_t spreadBits16(std::uint32_t value) noexcept
 /// \brief Interleaves the low 16 bits of \p x and \p y into a 32-bit Morton code.
 KIRA_HOST_DEVICE inline std::uint32_t encodeMorton2D(std::uint32_t x, std::uint32_t y) noexcept {
     return spreadBits16(x) | (spreadBits16(y) << 1U);
-}
-
-/// \brief Mixes a tile coordinate and overflow batch index asymmetrically into a 32-bit seed.
-KIRA_HOST_DEVICE inline std::uint32_t
-hashTileBatch(std::uint32_t tileX, std::uint32_t tileY, std::uint64_t batch) noexcept {
-    auto state = hashUint(tileX);
-    state = hashUint(state ^ tileY);
-    state = hashUint(state ^ static_cast<std::uint32_t>(batch));
-    return hashUint(state ^ static_cast<std::uint32_t>(batch >> 32U));
 }
 } // namespace
 
@@ -292,42 +282,26 @@ Q02M3Sampler::Impl::get3D(SampleUse use, std::uint32_t depth) noexcept {
     return q02m3Sample3D(index, seed, use, depth);
 }
 
-// Z02M3 shares one 32-bit (0, 2m, 3) sequence across neighboring pixels in a tile.
-//
-// Each 32-bit index packs the pixel's Morton code above its per-pixel sample slot:
-//
-//   31                             blockBits                 0
-//   +------------------------------+-------------------------+
-//   |   Morton(localX, localY)     |      localSample        |
-//   |        2 * tileBits          |        blockBits        |
-//   +------------------------------+-------------------------+
-//
-// Because the sequence index is 32-bit, coordinates beyond one 2^tileBits x 2^tileBits
-// tile (tileX, tileY) and samples beyond 2^blockBits (batch) are hashed into the seed.
-// When targetSamples is 0, there is no fixed stride, so this falls back to white noise.
+// Z02M3 shares one 32-bit (0, 2m, 3) sequence across the image by packing the pixel's Morton
+// code above its per-pixel sample slot, falling back to per-pixel white-noise Q02M3 when the
+// target sample count is zero, the sample index reaches the rounded power-of-two slot stride, or
+// the packed index does not fit with the resolution in 32 bits.
 KIRA_HOST_DEVICE inline void Z02M3Sampler::Impl::startPixelSample(
     Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution,
     std::uint64_t targetSamples
 ) noexcept {
-    if (targetSamples == 0U) {
+    auto const blockBits = targetSamples > 0U ? ceilLog2(targetSamples) : 32U;
+    auto const coordBits =
+        ceilLog2(resolution.x() > resolution.y() ? resolution.x() : resolution.y());
+    if (blockBits >= 32U || blockBits + 2U * coordBits > 32U ||
+        sampleIndex >= (std::uint64_t{1U} << blockBits)) {
         index = static_cast<std::uint32_t>(sampleIndex);
         seed = hashUint(pixel.y() * resolution.x() + pixel.x());
         return;
     }
-
-    auto const blockBits = ceilLog2Clamped(targetSamples, maxBlockBits);
-    auto const tileBits = (32U - blockBits) >> 1U;
-    auto const tileMask = (std::uint32_t{1U} << tileBits) - 1U;
-    auto const blockMask = (std::uint32_t{1U} << blockBits) - 1U;
-
-    auto const tileX = pixel.x() >> tileBits;
-    auto const tileY = pixel.y() >> tileBits;
-    auto const morton = encodeMorton2D(pixel.x() & tileMask, pixel.y() & tileMask);
-    auto const localSample = static_cast<std::uint32_t>(sampleIndex) & blockMask;
-    auto const batch = sampleIndex >> blockBits;
-
-    index = (morton << blockBits) | localSample;
-    seed = hashTileBatch(tileX, tileY, batch);
+    index = (encodeMorton2D(pixel.x(), pixel.y()) << blockBits) |
+            static_cast<std::uint32_t>(sampleIndex);
+    seed = 0U;
 }
 
 KIRA_HOST_DEVICE inline float
