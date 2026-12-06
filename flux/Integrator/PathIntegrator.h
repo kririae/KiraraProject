@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
@@ -34,10 +36,10 @@ struct DirectLightCandidate {
 /// A BSDF sample replaces \c rayDirection and records the data needed when the
 /// ray it starts reaches an emitter.
 struct PathState {
-    /// Direction the last vertex scattered into, which the next radiance traversal follows.
-    Vec3f rayDirection;
     /// Sampling sequence advanced across path vertices.
     Sampler::Impl sampler;
+    /// Direction the last vertex scattered into, which the next radiance traversal follows.
+    Vec3f rayDirection;
     /// Radiance accumulated by this sample.
     Spectrum radiance{};
     /// Path throughput carried by the next ray.
@@ -50,6 +52,8 @@ public:
     LightSamplingContext prevLightCtx{};
     /// BSDF PDF that produced \c rayDirection.
     float prevBSDFPdf{};
+    /// Smallest non-delta BSDF sampling solid-angle PDF seen on previous bounces.
+    float minBSDFPdf{std::numeric_limits<float>::infinity()};
     PackedRayFootprint footprint{};
     /// Number of surface interactions that produced a continuation ray.
     std::uint32_t depth{};
@@ -89,13 +93,23 @@ public:
         std::uint32_t maxDepth;
         /// RR applies at and after this path depth.
         std::uint32_t rrDepth;
+        /// Glossy path regularization strength. Zero disables regularization.
+        float filterGlossy;
 
     public:
         Impl() = default;
 
         KIRA_HOST_DEVICE
-        Impl(std::uint32_t maxDepth, std::uint32_t rrDepth) noexcept
-            : maxDepth(maxDepth), rrDepth(rrDepth) {}
+        Impl(std::uint32_t maxDepth, std::uint32_t rrDepth, float filterGlossy = 0.0F) noexcept
+            : maxDepth(maxDepth), rrDepth(rrDepth), filterGlossy(filterGlossy) {}
+
+        /// \brief Returns the scalar GGX microfacet alpha lower bound for the current vertex.
+        [[nodiscard]] KIRA_HOST_DEVICE float
+        computeMinMicrofacetAlpha(PathState const &state) const noexcept {
+            return state.minBSDFPdf < filterGlossy
+                       ? std::sqrt(1.0F - state.minBSDFPdf / filterGlossy) * 0.5F
+                       : 0.0F;
+        }
 
         /// \brief Returns the power-heuristic weight for the first PDF.
         ///
@@ -227,6 +241,8 @@ public:
             };
             state.prevBSDFPdf = sample.pdf;
             state.prevDelta = sample.isDelta();
+            if (!sample.isDelta())
+                state.minBSDFPdf = std::min(state.minBSDFPdf, sample.pdf);
             state.rayDirection = wi;
             state.throughput = state.throughput * sample.weight;
             state.eta *= sample.eta;

@@ -63,6 +63,7 @@ struct OptixEvaluator {
                     ctx.geometricNormal.x(), ctx.geometricNormal.y(), ctx.geometricNormal.z()
                 ),
                 .textureOffset = binding.textureOffset,
+                .minMicrofacetAlpha = ctx.minMicrofacetAlpha,
             },
             make_float3(wo.x(), wo.y(), wo.z()), make_float3(wi.x(), wi.y(), wi.z()), eval, u1,
             make_float2(u2.x(), u2.y())
@@ -119,8 +120,8 @@ struct ShadowQuery {
         rasterPosition, sampler.get2D(flux::SampleUse::Lens, 0), resolution
     );
     return flux::PathState{
-        .rayDirection = ray.direction,
         .sampler = sampler,
+        .rayDirection = ray.direction,
         // The camera vertex has no surface, so the derived ray keeps this origin unoffset.
         .prevLightCtx = {.position = ray.origin},
         .footprint = flux::PackedRayFootprint::pack(
@@ -197,7 +198,10 @@ struct ShadowQuery {
     auto const uLobe = u.x();
     auto const uDirection = flux::Vec2f{u.y(), u.z()};
     auto const &bsdf = optixLaunchParams.scene.table.getBSDF(primitive.getBSDFIndex());
-    auto const ctx = flux::makeShadingContext(isect, state.rayDirection, footprint);
+    auto const ctx = flux::makeShadingContext(
+        isect, state.rayDirection, footprint,
+        optixLaunchParams.integrator.computeMinMicrofacetAlpha(state)
+    );
     auto const result = optixLaunchParams.bsdfDispatcher.execute<OptixEvaluator>(
         bsdf, ctx, localWo, localLightWi, directLight.pdf > 0.0F, uLobe, uDirection
     );

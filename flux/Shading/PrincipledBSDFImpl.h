@@ -315,7 +315,8 @@ KIRA_HOST_DEVICE inline BSDFResult PrincipledBSDF::Impl::execute(
         return {};
 
     auto const lobes = principled::lobeWeights(frontSide, brdfWeight, bsdfWeight, params.clearcoat);
-    auto const ggx = GGXDistribution{params.roughness * params.roughness};
+    auto const ggx =
+        GGXDistribution{std::max(params.roughness * params.roughness, ctx.minMicrofacetAlpha)};
 
     auto result = BSDFResult{};
     if (eval)

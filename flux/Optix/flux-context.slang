@@ -10,6 +10,11 @@ public float3 fluxGetWorldGeometricNormal(ShadingContext ctx) { __intrinsic_asm 
 
 public float2 fluxGetTexCoord(ShadingContext ctx) { __intrinsic_asm "$0.uv"; }
 
+public float fluxGetMinMicrofacetAlpha(ShadingContext ctx)
+{
+    __intrinsic_asm "$0.minMicrofacetAlpha";
+}
+
 public float3 fluxToShadingFrame(ShadingContext ctx, float3 v)
 {
     return toShadingFrame(fluxGetWorldNormal(ctx), v);

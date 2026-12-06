@@ -20,6 +20,7 @@ num_samples = 256
 type = "path"
 max_depth = 16
 rr_depth = 8
+filter_glossy = 0.0
 
 [[bsdf]]
 name = "diffuse"

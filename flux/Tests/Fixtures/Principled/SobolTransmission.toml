@@ -12,6 +12,7 @@ num_samples = 256
 type = "path"
 max_depth = 12
 rr_depth = 4
+filter_glossy = 0.0
 
 [[bsdf]]
 name = "ground"

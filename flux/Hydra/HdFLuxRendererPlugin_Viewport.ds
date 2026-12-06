@@ -49,6 +49,16 @@
     }
 
     parm {
+        name    "xn__fluxfilterGlossy_21a"
+        label   "Filter Glossy"
+        type    float
+        size    1
+        default { 1 }
+        parmtag { "uiscope" "viewport" }
+        parmtag { "usdvaluetype" "float" }
+    }
+
+    parm {
         name    "xn__fluxsampler_xta"
         label   "Sampler"
         type    string

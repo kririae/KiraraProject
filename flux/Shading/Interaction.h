@@ -103,6 +103,9 @@ struct ShadingContext {
     Vec3f geometricNormal{};
 
     TextureEvalContext texture{};
+
+    /// Scalar lower bound applied to GGX microfacet alpha.
+    float minMicrofacetAlpha{};
 };
 
 /// \brief Returns the tangent of the shading context at a surface point.
@@ -122,7 +125,8 @@ computeShadingTangent(Vec3f const &normal, Vec3f const &uvGradU) noexcept {
 ///
 /// \p footprint is projected to the plane of \p isect.
 [[nodiscard]] KIRA_HOST_DEVICE inline ShadingContext makeShadingContext(
-    SurfaceInteraction const &isect, Vec3f const &direction, RayFootprint const &footprint
+    SurfaceInteraction const &isect, Vec3f const &direction, RayFootprint const &footprint,
+    float minMicrofacetAlpha
 ) noexcept {
     auto dpdx = Vec3f{};
     auto dpdy = Vec3f{};
@@ -132,11 +136,13 @@ computeShadingTangent(Vec3f const &normal, Vec3f const &uvGradU) noexcept {
         .normal = isect.shadingNormal,
         .tangent = computeShadingTangent(isect.shadingNormal, isect.uvGradU),
         .geometricNormal = isect.geometricNormal,
-        .texture = {
-            .uv = isect.uv,
-            .duvdx = {dpdx.dot(isect.uvGradU), dpdx.dot(isect.uvGradV)},
-            .duvdy = {dpdy.dot(isect.uvGradU), dpdy.dot(isect.uvGradV)},
-        },
+        .texture =
+            {
+                .uv = isect.uv,
+                .duvdx = {dpdx.dot(isect.uvGradU), dpdx.dot(isect.uvGradV)},
+                .duvdy = {dpdy.dot(isect.uvGradU), dpdy.dot(isect.uvGradV)},
+            },
+        .minMicrofacetAlpha = minMicrofacetAlpha,
     };
 }
 

@@ -9,6 +9,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 #define HDFLUX_RENDER_SETTINGS_TOKENS                                                              \
     ((denoise, "flux:denoise"))                                                                    \
     ((denoiseStartSample, "flux:denoiseStartSample"))                                              \
+    ((filterGlossy, "flux:filterGlossy"))                                                          \
     ((interactiveSamplesPerLaunch, "flux:interactiveSamplesPerLaunch"))                            \
     ((launchesPerDenoise, "flux:launchesPerDenoise"))                                              \
     ((lightSampler, "flux:lightSampler"))                                                          \

@@ -27,6 +27,9 @@ struct OptixShadingContext {
 
     /// The index of the first texture of the BSDF in \c OptixCallableLaunchParams::textureIndices.
     unsigned int textureOffset;
+
+    /// Scalar lower bound applied to GGX microfacet alpha.
+    float minMicrofacetAlpha;
 };
 
 /// \brief A \c BSDFResult.
@@ -78,9 +81,7 @@ using OptixEDFCallable = float3(
 
 static_assert(ParameterWords<OptixEDFCallable>::value <= callRegisterWords);
 
-static_assert(
-    sizeof(OptixShadingContext) == 3 * sizeof(float2) + 3 * sizeof(float3) + sizeof(unsigned int)
-);
+static_assert(sizeof(OptixShadingContext) == 72);
 static_assert(__is_standard_layout(OptixShadingContext));
 static_assert(__is_trivially_copyable(OptixShadingContext));
 static_assert(__is_standard_layout(OptixBSDFResult));

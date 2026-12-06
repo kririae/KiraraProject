@@ -23,6 +23,7 @@ PathIntegrator::PathIntegrator(TXContext &tx, kira::Properties const &props)
       impl_{
           props.use_or<std::uint32_t>("max_depth", 8),
           props.use_or<std::uint32_t>("rr_depth", 2),
+          props.use_or<float>("filter_glossy", 1.0F),
       },
       shaderReorder_(props.use_or<bool>("shader_reorder", false)),
       chunkSize_(props.use_or<std::uint32_t>("chunk_size", 1)),

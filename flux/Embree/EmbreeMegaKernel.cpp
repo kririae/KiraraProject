@@ -62,8 +62,8 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
         auto const packedFootprint =
             PackedRayFootprint::pack(params.camera.getRayFootprint(ray.direction, resolution));
         PathState state{
-            .rayDirection = ray.direction,
             .sampler = sampler,
+            .rayDirection = ray.direction,
             // The camera vertex has no surface, so the derived ray keeps this origin unoffset.
             .prevLightCtx = {.position = ray.origin},
             .footprint = packedFootprint,
@@ -131,7 +131,10 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                 auto const &bsdf = params.scene.table.getBSDF(primitive.getBSDFIndex());
                 auto footprint = state.footprint.unpack();
                 footprint.propagate(hit.preliminary.distance);
-                auto const ctx = makeShadingContext(isect, traced.direction, footprint);
+                auto const ctx = makeShadingContext(
+                    isect, traced.direction, footprint,
+                    params.integrator.computeMinMicrofacetAlpha(state)
+                );
                 auto const result = bsdfDispatcher.execute<EmbreeEvaluator>(
                     bsdf, ctx, localWo, localLightWi, directLight.pdf > 0.0F, uLobe, uDirection
                 );

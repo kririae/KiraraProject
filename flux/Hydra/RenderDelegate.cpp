@@ -280,6 +280,9 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
     );
     auto const rrDepth =
         getUnsignedSetting(*this, HdFLuxRenderSettingsTokens->rrDepth, defaultIntegrator_.rrDepth);
+    auto const filterGlossy =
+        pxr::VtValue::Cast<float>(GetRenderSetting(HdFLuxRenderSettingsTokens->filterGlossy))
+            .GetWithDefault(defaultIntegrator_.filterGlossy);
     auto const shaderReorder =
         GetRenderSetting<bool>(HdFLuxRenderSettingsTokens->shaderReorder, defaultShaderReorder_);
     auto const lightSampler = getChoiceSetting(
@@ -290,11 +293,12 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
     auto const integrator = context.getActiveIntegrator();
     if (auto const active = integrator->getImpl();
         active.maxDepth != maxDepth || active.rrDepth != rrDepth ||
-        integrator->usesShaderReorder() != shaderReorder ||
+        active.filterGlossy != filterGlossy || integrator->usesShaderReorder() != shaderReorder ||
         toToken(integrator->getLightSamplerType()) != lightSampler) {
         auto props = kira::Properties{};
         props.set("max_depth", maxDepth);
         props.set("rr_depth", rrDepth);
+        props.set("filter_glossy", filterGlossy);
         props.set("shader_reorder", shaderReorder);
         props.set("light_sampler", lightSampler.GetString());
         context.setActiveIntegrator(context.create<flux::PathIntegrator>(props));
@@ -340,6 +344,9 @@ pxr::HdRenderSettingDescriptorList HdFLuxRenderDelegate::GetRenderSettingDescrip
         {.name = "Russian Roulette Depth",
          .key = HdFLuxRenderSettingsTokens->rrDepth,
          .defaultValue = pxr::VtValue(static_cast<int>(defaultIntegrator_.rrDepth))},
+        {.name = "Filter Glossy",
+         .key = HdFLuxRenderSettingsTokens->filterGlossy,
+         .defaultValue = pxr::VtValue(defaultIntegrator_.filterGlossy)},
         {.name = "Sampler",
          .key = HdFLuxRenderSettingsTokens->sampler,
          .defaultValue = pxr::VtValue(toToken(defaultSampler_))},
