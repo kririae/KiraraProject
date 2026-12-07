@@ -163,6 +163,8 @@ public float3 fluxGetWorldTangent(ShadingContext ctx) { return float3(1.0, 0.0, 
 
 public float3 fluxGetWorldGeometricNormal(ShadingContext ctx) { return ctx.normal; }
 
+public float fluxGetMinMicrofacetAlpha(ShadingContext ctx) { return 0.0; }
+
 public float2 fluxGetTexCoord(ShadingContext ctx) { return ctx.uv; }
 
 public float4 fluxSampleTexture(ShadingContext ctx, uint slot, float2 uv)
