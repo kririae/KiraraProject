@@ -32,7 +32,7 @@
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Context.h"
-#include "flux/Scene/FilmImpl.h"
+#include "flux/Scene/Film.h"
 #include "kira/Anyhow.h"
 
 namespace flux {
@@ -42,28 +42,6 @@ namespace {
         throw std::invalid_argument("OptixHandler: context must not be null");
     return context;
 }
-
-struct ClearFilmChannels {
-    Film::Impl film;
-
-    KIRA_DEVICE void operator()(std::size_t index) const noexcept { film.clear(index); }
-};
-
-struct ScaleFilmChannels {
-    Film::Impl film;
-    Spectrum *classAColor;
-    std::uint32_t const *activePixels;
-    float factor;
-
-    KIRA_DEVICE void operator()(std::size_t index) const noexcept {
-        std::size_t const pixelIndex{
-            activePixels != nullptr ? static_cast<std::size_t>(activePixels[index]) : index
-        };
-        film.scale(pixelIndex, factor);
-        if (classAColor != nullptr)
-            classAColor[pixelIndex] = classAColor[pixelIndex] * factor;
-    }
-};
 
 struct CombineAdaptiveColor {
     Spectrum *colors;
@@ -353,41 +331,10 @@ RenderStats OptixHandler::pImpl::render(
 
     auto const *guides = film.hasGuides() ? &optixContext.getGuideProgram() : nullptr;
 
-    // Discard the samples before starting work. The next render zeroes partial pixels after a
-    // backend failure.
-    buffer.reset();
     timer.start();
-
     std::uint64_t const totalSamples{accumulatedSamples + samples};
     std::uint32_t const *const activePixels{compacted ? buffer.activePixels.data() : nullptr};
-    Film::Impl launchFilm{film};
-    if (usesAdaptive)
-        launchFilm.channels.get<ColorChannel>().data = buffer.classBColor.data();
-
-    if (accumulatedSamples == 0) {
-        if (buffer.getSpec().channels != FilmChannels::None)
-            launchLinearKernel(pixelCount, ClearFilmChannels{.film = film}, getStream());
-        if (usesAdaptive) {
-            buffer.classAColor.zero();
-            buffer.classBColor.zero();
-            cudaCheck(
-                cudaMemsetAsync(buffer.activeMask.data(), 1, buffer.activeMask.size(), getStream())
-            );
-        }
-    } else if (buffer.getSpec().channels != FilmChannels::None) {
-        auto const factor =
-            static_cast<float>(accumulatedSamples) / static_cast<float>(totalSamples);
-        launchLinearKernel(
-            activeCount,
-            ScaleFilmChannels{
-                .film = launchFilm,
-                .classAColor = usesAdaptive ? buffer.classAColor.data() : nullptr,
-                .activePixels = activePixels,
-                .factor = factor,
-            },
-            getStream()
-        );
-    }
+    auto const launchFilm = buffer.prepareFilm(totalSamples, activePixels);
 
     // The stream orders normalization, parameter upload, and OptiX work.
     chunkCounter.zero();

@@ -36,6 +36,14 @@ struct OptixAccumulationBuffer::pImpl final {
         return adaptiveSampling.isEnabled() && film.hasChannel<ColorChannel>();
     }
 
+    /// \brief Clears or rescales active pixels and returns the film for this batch.
+    ///
+    /// With adaptive sampling, the returned film targets Class B. Class A has its own buffer.
+    /// The sample count stays zero until the handler commits the completed batch.
+    /// \pre The primary context is current and \p totalSamples includes this batch.
+    /// \pre \p indices points to the active pixel indices, or is null when all pixels are active.
+    [[nodiscard]] Film::Impl prepareFilm(std::uint64_t totalSamples, std::uint32_t const *indices);
+
     void reset() noexcept {
         samples = 0;
         activePixelCount = getPixelCount();
