@@ -23,3 +23,4 @@ How FLux applies the [design skill](../../.agents/skills/design/SKILL.md) to its
 
 - Empirical notes on OptiX compute pipelines and inline ray queries are in [optix-compute-pipeline](research/optix-compute-pipeline.md).
 - Empirical notes on adaptive sampling are in [adaptive-sampling](research/adaptive-sampling.md), and its design decision is in [ADR 0002](adr/0002-adaptive-sampling.md).
+- [ADR 0003](adr/0003-denoising-guide-aovs.md) describes how the backends estimate denoising guides. See the [image error and timing measurements](research/denoising-guide-aovs.md).
