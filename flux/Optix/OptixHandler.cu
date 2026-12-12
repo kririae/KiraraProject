@@ -347,10 +347,11 @@ RenderStats OptixHandler::pImpl::render(
     auto const &moduleSpec = optixContext.getMegaKernelModuleSpec();
     std::uint32_t const chunkSize{std::min(moduleSpec.chunkSize, pathCount)};
     std::uint32_t const chunkCount{compacted ? activePathCount : (pathCount - 1) / chunkSize + 1};
-    std::uint32_t const launchSize{getLaunchSize(chunkCount)};
 
     CudaContextGuard const guard(session.getPrimaryContext());
     deletionQueue.deleteFinished();
+
+    auto const *guides = film.hasGuides() ? &optixContext.getGuideProgram() : nullptr;
 
     // Discard the samples before starting work. The next render zeroes partial pixels after a
     // backend failure.
@@ -392,12 +393,18 @@ RenderStats OptixHandler::pImpl::render(
     chunkCounter.zero();
     auto scene = optixContext.getImpl();
     scene.lightSampler.type = moduleSpec.lightSamplerType;
+
+    auto pathIntegrator = integrator;
+    if (!film.hasChannel<ColorChannel>())
+        pathIntegrator.maxDepth = 0;
+
     auto const params = OptixLaunchParams{
         .callable = optixContext.getCallableLaunchParams(),
         .scene = scene,
         .camera = cameraImpl,
         .sampler = sampler,
-        .integrator = integrator,
+        .integrator = pathIntegrator,
+        .guideMaxDepth = integrator.maxDepth,
         .bsdfDispatcher =
             {
                 .types = moduleSpec.bsdfTypes,
@@ -422,10 +429,18 @@ RenderStats OptixHandler::pImpl::render(
         .shaderReorder = moduleSpec.shaderReorder,
         .hasEnvMap = moduleSpec.hasEnvMap,
     };
-    launchParams.copyFromHost({&params, 1}, deletionQueue);
-    optixContext.getPathProgram().launch(
-        getStream(), devicePointer(launchParams.data()), sizeof(params), launchSize
-    );
+    if (film.hasRenderOutputs()) {
+        launchParams.copyFromHost({&params, 1}, deletionQueue);
+        auto const deviceParams = devicePointer(launchParams.data());
+        if (film.hasPathOutputs())
+            optixContext.getPathProgram().launch(
+                getStream(), deviceParams, sizeof(params), getLaunchSize(chunkCount)
+            );
+        if (guides)
+            guides->launch(
+                getStream(), deviceParams, sizeof(params), getLaunchSize(activePathCount)
+            );
+    }
 
     if (usesAdaptive) {
         launchLinearKernel(
@@ -450,7 +465,7 @@ RenderStats OptixHandler::pImpl::render(
     buffer.samples = totalSamples;
     buffer.activePixelCount = nextActiveCount;
     return {
-        .paths = activePathCount,
+        .paths = film.hasRenderOutputs() ? activePathCount : 0U,
         .elapsed = elapsed,
     };
 }

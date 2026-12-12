@@ -77,7 +77,7 @@ public:
     /// \throw std::length_error If the pixel count of \p buffer times \p samples is more
     /// than 2^32 - 1.
     /// \throw kira::Anyhow If CUDA or OptiX fails.
-    /// \return The camera paths that ran, and the time that the backend took.
+    /// \return The statistics of the batch. See \c RenderStats.
     RenderStats
     render(Camera const &camera, OptixAccumulationBuffer &buffer, std::uint32_t samples);
 

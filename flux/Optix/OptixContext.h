@@ -54,6 +54,9 @@ private:
 
     [[nodiscard]] OptixProgram const &getPathProgram() const noexcept;
 
+    /// \brief Links the guide program on first use with the last synchronized shader slots.
+    [[nodiscard]] OptixProgram const &getGuideProgram();
+
     [[nodiscard]] Impl getImpl() const noexcept;
 
     /// \brief Returns the part of the launch parameters that callables read.

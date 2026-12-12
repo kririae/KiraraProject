@@ -56,7 +56,6 @@ struct ShadowQuery {
 [[nodiscard]] KIRA_DEVICE __forceinline__ ShadowQuery shade(
     flux::PathState &state, flux::OptixContext::Impl::Hit const &hit, std::uint32_t index
 ) noexcept {
-    auto const writesColor = optixLaunchParams.film.hasChannel<flux::ColorChannel>();
     auto const sampleWeight = optixLaunchParams.getSampleWeight();
     auto const &isect = hit.surface;
     // NVCC generates a faster path when the unpacked footprint stays in this scope.
@@ -65,15 +64,11 @@ struct ShadowQuery {
     auto const &primitive = optixLaunchParams.scene.table.getPrimitive(isect.primitiveIndex);
     auto const isPrimary = state.depth == 0;
     auto const wo = -state.rayDirection;
-    if (writesColor)
-        optixLaunchParams.integrator.onEmitterHit<OptixEvaluator>(
-            state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher, primitive, isect, wo
-        );
+    optixLaunchParams.integrator.onEmitterHit<OptixEvaluator>(
+        state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher, primitive, isect, wo
+    );
     if (isPrimary) {
         auto const pixel = optixLaunchParams.getLaunchSample(index).pixel;
-        optixLaunchParams.film.accumulate<flux::NormalChannel>(
-            pixel, isect.shadingNormal * sampleWeight
-        );
         auto const depth = optixLaunchParams.camera.getDepth(isect.position);
         optixLaunchParams.film.accumulate<flux::DepthChannel>(
             pixel, flux::Vec2f{depth, 1.0F} * sampleWeight
@@ -84,29 +79,15 @@ struct ShadowQuery {
             optixLaunchParams.film.set<flux::InstanceIdChannel>(pixel, primitive.instanceId);
         }
     }
-    if (!primitive.hasBSDF()) {
+    if (!primitive.hasBSDF() || !optixLaunchParams.integrator.canContinue(state)) {
         optixLaunchParams.integrator.onSurfaceHit(state);
         return ShadowQuery{};
     }
 
-    auto const writesAlbedo = isPrimary && optixLaunchParams.film.hasChannel<flux::AlbedoChannel>();
-    auto const continues = writesColor && optixLaunchParams.integrator.canContinue(state);
-    if (!continues && !writesAlbedo) {
-        optixLaunchParams.integrator.onSurfaceHit(state);
-        return ShadowQuery{};
-    }
-
-    auto directLight = flux::DirectLightSample{};
-    if (continues) {
-        directLight = optixLaunchParams.integrator.sampleDirectLight<OptixEvaluator>(
-            state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher,
-            {
-                .position = isect.position,
-                .normal = isect.geometricNormal,
-            },
-            optixLaunchParams.hasEnvMap
-        );
-    }
+    auto const directLight = optixLaunchParams.integrator.sampleDirectLight<OptixEvaluator>(
+        state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher,
+        {.position = isect.position, .normal = isect.geometricNormal}, optixLaunchParams.hasEnvMap
+    );
 
     auto const frame = flux::Frame{isect.shadingNormal};
     auto const localWo = frame.toLocal(wo);
@@ -124,16 +105,6 @@ struct ShadowQuery {
     auto const result = optixLaunchParams.bsdfDispatcher.execute<OptixEvaluator>(
         bsdf, ctx, localWo, localLightWi, directLight.pdf > 0.0F, uLobe, uDirection
     );
-
-    if (writesAlbedo) {
-        optixLaunchParams.film.accumulate<flux::AlbedoChannel>(
-            optixLaunchParams.getLaunchSample(index).pixel, result.sample.weight * sampleWeight
-        );
-    }
-    if (!continues) {
-        optixLaunchParams.integrator.onSurfaceHit(state);
-        return ShadowQuery{};
-    }
 
     auto const candidate = optixLaunchParams.integrator.makeDirectLightCandidate(
         state.throughput, directLight, result.evaluation
@@ -169,7 +140,7 @@ KIRA_DEVICE __forceinline__ void step(flux::PathState &state, std::uint32_t inde
     // it, and the guard would stop being warp-uniform once lanes claim new chunks.
     if (optixLaunchParams.scene.intersect(state.getRay(), hit, optixLaunchParams.shaderReorder))
         query = shade(state, hit, index);
-    else if (optixLaunchParams.film.hasChannel<flux::ColorChannel>() && optixLaunchParams.hasEnvMap)
+    else if (optixLaunchParams.hasEnvMap)
         optixLaunchParams.integrator.onMiss<OptixEvaluator>(state, optixLaunchParams.scene);
     else
         optixLaunchParams.integrator.onMiss(state);
@@ -182,6 +153,7 @@ KIRA_DEVICE __forceinline__ void step(flux::PathState &state, std::uint32_t inde
     if (query.mask != 0U && visible)
         state.radiance = state.radiance + query.contribution;
 }
+
 } // namespace
 
 extern "C" __global__ void __miss__megakernel() {} // NOLINT

@@ -23,6 +23,7 @@
 #include "flux/Optix/OptixImagePool.h"
 #include "flux/Optix/OptixImageTexture.h"
 #include "flux/Optix/OptixLightSampler.h"
+#include "flux/Optix/OptixMegaKernelIr.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixProgram.h"
 #include "flux/Optix/OptixSbt.h"
@@ -197,6 +198,8 @@ public:
     std::span<char const> megaKernelIr;
     std::shared_ptr<OptixMegaKernelModule const> pathModule;
     std::unique_ptr<OptixProgram> pathProgram;
+    std::shared_ptr<OptixMegaKernelModule const> guideModule;
+    std::unique_ptr<OptixProgram> guideProgram;
 
 public:
     // IAS. Rebuilt on every sync.
@@ -477,9 +480,12 @@ void OptixContext::pImpl::syncPrograms(CompileStats &stats) {
         std::ranges::equal(pathProgram->getEDFModules(), edfModules))
         return;
 
+    if (guideProgram)
+        deletionQueue.deleteLater(std::shared_ptr<OptixProgram const>(std::move(guideProgram)));
     if (pathProgram)
         deletionQueue.deleteLater(std::shared_ptr<OptixProgram const>(std::move(pathProgram)));
     if (!pathModule || pathModule->getSpec() != spec) {
+        guideModule.reset();
         auto const start = std::chrono::steady_clock::now();
         pathModule = std::make_shared<OptixMegaKernelModule>(deviceContext, megaKernelIr, spec);
         stats.megaKernelModuleTime = std::chrono::steady_clock::now() - start;
@@ -489,6 +495,30 @@ void OptixContext::pImpl::syncPrograms(CompileStats &stats) {
         deviceContext, deletionQueue, pathModule, std::move(bsdfModules), std::move(edfModules)
     );
     stats.linkTime = std::chrono::steady_clock::now() - start;
+}
+
+OptixProgram const &OptixContext::getGuideProgram() {
+    if (pImpl_->guideProgram)
+        return *pImpl_->guideProgram;
+
+    auto const start = std::chrono::steady_clock::now();
+    if (!pImpl_->guideModule) {
+        auto spec = pImpl_->pathModule->getSpec();
+        spec.raygen = OptixRaygen::Guide;
+        pImpl_->guideModule = std::make_shared<OptixMegaKernelModule>(
+            pImpl_->deviceContext, getOptixGuideKernelIr(), spec
+        );
+    }
+    pImpl_->guideProgram = std::make_unique<OptixProgram>(
+        pImpl_->deviceContext, pImpl_->deletionQueue, pImpl_->guideModule,
+        pImpl_->pathProgram->getBSDFModules(), pImpl_->pathProgram->getEDFModules()
+    );
+    auto const elapsed = std::chrono::steady_clock::now() - start;
+    LogInfo(
+        "OptixContext: guide pipeline (ms) {:.1f}",
+        std::chrono::duration<double, std::milli>(elapsed).count()
+    );
+    return *pImpl_->guideProgram;
 }
 
 void OptixContext::pImpl::buildIas() {

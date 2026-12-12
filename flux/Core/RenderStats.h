@@ -5,6 +5,7 @@
 
 namespace flux {
 struct RenderStats {
+    /// Camera samples traced, counted once across all requested outputs.
     std::uint64_t paths{};
 
     /// Backend execution time.

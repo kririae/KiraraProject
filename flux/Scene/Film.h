@@ -53,7 +53,7 @@ namespace detail {
 void checkFilmSpec(FilmSpec const &spec);
 } // namespace detail
 
-/// \brief Describes the world-space shading-normal channel.
+/// \brief Describes the world-space denoising normal, weighted along specular paths.
 struct NormalChannel {
     using Value = Vec3f;
     static constexpr FilmChannels flag = FilmChannels::Normal;
@@ -63,7 +63,7 @@ struct NormalChannel {
     }
 };
 
-/// \brief Describes the primary-surface albedo estimator channel.
+/// \brief Describes the denoising albedo, including features seen through glass and in mirrors.
 struct AlbedoChannel {
     using Value = Vec3f;
     static constexpr FilmChannels flag = FilmChannels::Albedo;
@@ -327,6 +327,17 @@ public:
     template <typename Channel> [[nodiscard]] KIRA_HOST_DEVICE bool hasChannel() const noexcept {
         return channels.template get<Channel>().data != nullptr;
     }
+
+    [[nodiscard]] bool hasGuides() const noexcept {
+        return hasChannel<AlbedoChannel>() || hasChannel<NormalChannel>();
+    }
+
+    [[nodiscard]] bool hasPathOutputs() const noexcept {
+        return hasChannel<ColorChannel>() || hasChannel<DepthChannel>() ||
+               hasChannel<ObjectIdChannel>() || hasChannel<InstanceIdChannel>();
+    }
+
+    [[nodiscard]] bool hasRenderOutputs() const noexcept { return hasPathOutputs() || hasGuides(); }
 
     /// \brief Atomically adds \p value to \c Channel at \p pixel.
     ///

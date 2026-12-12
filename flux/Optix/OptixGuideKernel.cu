@@ -9,7 +9,7 @@ namespace {
 KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
     auto const &params = optixLaunchParams;
     auto const integrator = flux::GuideIntegrator{
-        .maxDepth = params.integrator.maxDepth,
+        .maxDepth = params.guideMaxDepth,
         .filterGlossy = params.integrator.filterGlossy,
         .bsdfDispatcher = params.bsdfDispatcher,
         .edfDispatcher = params.edfDispatcher,

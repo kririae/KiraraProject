@@ -37,7 +37,13 @@ struct OptixLaunchParams {
 
     Camera::Impl camera;
     Sampler::Impl sampler;
+
+    /// A depth limit of zero keeps primary depth and IDs without evaluating radiance.
     PathIntegrator::Impl integrator;
+
+    /// Guides follow the scene's depth limit even when the film omits color.
+    std::uint32_t guideMaxDepth;
+
     BSDF::Dispatcher bsdfDispatcher;
     EDF::Dispatcher edfDispatcher;
 
