@@ -34,4 +34,13 @@ KIRA_HOST_DEVICE inline BSDFResult DiffuseBSDF::Impl::execute(
     };
     return result;
 }
+
+template <typename Evaluator>
+KIRA_HOST_DEVICE inline BSDFGuideSample DiffuseBSDF::Impl::sampleGuide(
+    ShadingContext const &ctx, Vec3f const &wo, float, Vec2f const &
+) const noexcept {
+    if (wo.z() <= 0.0F)
+        return {};
+    return {.guide = {.diffuseAlbedo = saturate(R.template eval3f<Evaluator>(ctx.texture))}};
+}
 } // namespace flux

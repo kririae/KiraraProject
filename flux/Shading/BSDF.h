@@ -79,6 +79,23 @@ public:
     }
 };
 
+/// \brief Directional albedo for denoising, independent of the sampled direction.
+///
+/// Rough lobes contribute to \c diffuseAlbedo. Smooth reflection and transmission
+/// contribute to \c specularAlbedo.
+struct BSDFGuide {
+    Spectrum diffuseAlbedo{};
+    Spectrum specularAlbedo{};
+};
+
+/// \brief The guide at the current vertex and a sample for its continuation.
+///
+/// A fully resolved guide may have no continuation sample.
+struct BSDFGuideSample {
+    BSDFGuide guide{};
+    BSDFSample continuation{};
+};
+
 /// \brief Results produced by one BSDF execution.
 struct BSDFResult {
     /// Evaluation for \c wi when requested.
@@ -326,6 +343,11 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE BSDFResult execute(
         ShadingContext const &ctx, Vec3f const &wo, Vec3f const &wi, bool eval, float u1,
         Vec2f const &u2
+    ) const noexcept;
+
+    template <typename Evaluator>
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFGuideSample sampleGuide(
+        ShadingContext const &ctx, Vec3f const &wo, float u1, Vec2f const &u2
     ) const noexcept;
 };
 
