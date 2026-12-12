@@ -2,15 +2,38 @@ import flux_material;
 import flux_context;
 import shader;
 
+__target_intrinsic(cuda, "flux::OptixBSDFSample") struct OptixBSDFSample
+{
+    __target_intrinsic(cuda, "weight") float3 weight;
+    __target_intrinsic(cuda, "wi") float3 wi;
+    __target_intrinsic(cuda, "pdf") float pdf;
+    __target_intrinsic(cuda, "eta") float eta;
+    __target_intrinsic(cuda, "lobe") uint lobe;
+};
+
+OptixBSDFSample toOptixSample(BSDFSample value)
+{
+    OptixBSDFSample converted;
+    converted.weight = value.weight;
+    converted.wi = value.wi;
+    converted.pdf = value.pdf;
+    converted.eta = value.eta;
+    converted.lobe = uint(value.lobe);
+    return converted;
+}
+
 __target_intrinsic(cuda, "flux::OptixBSDFResult") struct OptixBSDFResult
 {
     __target_intrinsic(cuda, "evaluation.value") float3 evaluationValue;
     __target_intrinsic(cuda, "evaluation.pdf") float evaluationPdf;
-    __target_intrinsic(cuda, "sample.weight") float3 sampleWeight;
-    __target_intrinsic(cuda, "sample.wi") float3 sampleWi;
-    __target_intrinsic(cuda, "sample.pdf") float samplePdf;
-    __target_intrinsic(cuda, "sample.eta") float sampleEta;
-    __target_intrinsic(cuda, "sample.lobe") uint sampleLobe;
+    __target_intrinsic(cuda, "sample") OptixBSDFSample sample;
+};
+
+__target_intrinsic(cuda, "flux::OptixGuideResult") struct OptixGuideResult
+{
+    __target_intrinsic(cuda, "guide.diffuseAlbedo") float3 diffuseAlbedo;
+    __target_intrinsic(cuda, "guide.specularAlbedo") float3 specularAlbedo;
+    __target_intrinsic(cuda, "continuation") OptixBSDFSample continuation;
 };
 
 [CudaDeviceExport]
@@ -21,11 +44,23 @@ OptixBSDFResult fluxExecuteBSDF(
     OptixBSDFResult converted;
     converted.evaluationValue = result.evaluation.value;
     converted.evaluationPdf = result.evaluation.pdf;
-    converted.sampleWeight = result.sample.weight;
-    converted.sampleWi = result.sample.wi;
-    converted.samplePdf = result.sample.pdf;
-    converted.sampleEta = result.sample.eta;
-    converted.sampleLobe = uint(result.sample.lobe);
+    converted.sample = toOptixSample(result.sample);
+    return converted;
+}
+
+[CudaDeviceExport]
+OptixGuideResult fluxSampleGuide(
+    uint* words, ShadingContext ctx, float3 wo, float u1, float2 u2)
+{
+    let bsdf = makeBSDF(words, ctx);
+    let guide = bsdf.computeGuide(wo);
+    OptixGuideResult converted;
+    converted.diffuseAlbedo = guide.diffuseAlbedo;
+    converted.specularAlbedo = guide.specularAlbedo;
+    BSDFSample continuation = {};
+    if (any(guide.specularAlbedo > 0.0))
+        continuation = sample(bsdf, wo, u1, u2);
+    converted.continuation = toOptixSample(continuation);
     return converted;
 }
 

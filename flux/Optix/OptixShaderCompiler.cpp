@@ -80,6 +80,13 @@ extern "C" __device__ flux::OptixBSDFResult {bsdfCallable}(
     return fluxExecuteBSDF(words, context, wo, wi, eval, u1, u2);
 }}
 
+extern "C" __device__ flux::OptixGuideResult {guideCallable}(
+    unsigned int wordOffset, flux::OptixShadingContext context, float3 wo, float u1, float2 u2
+) {{
+    auto *words = const_cast<unsigned int *>(optixLaunchParams.callable.words) + wordOffset;
+    return fluxSampleGuide(words, context, wo, u1, u2);
+}}
+
 extern "C" __device__ float3 {edfCallable}(
     unsigned int wordOffset, unsigned int textureOffset, float2 uv, float3 normal, float3 wo
 ) {{
@@ -101,10 +108,12 @@ extern "C" __device__ float3 {edfCallable}(
 template <typename T, typename U> constexpr bool is_same_v = false;
 template <typename T> constexpr bool is_same_v<T, T> = true;
 static_assert(is_same_v<decltype({bsdfCallable}), flux::OptixBSDFCallable>);
+static_assert(is_same_v<decltype({guideCallable}), flux::OptixGuideCallable>);
 static_assert(is_same_v<decltype({edfCallable}), flux::OptixEDFCallable>);
 )cuda",
         fmt::arg("prelude", preludeInclude), fmt::arg("shader", shaderInclude),
         fmt::arg("bsdfCallable", OptixShaderCompiler::bsdfCallableName),
+        fmt::arg("guideCallable", OptixShaderCompiler::guideCallableName),
         fmt::arg("edfCallable", OptixShaderCompiler::edfCallableName)
     );
 }

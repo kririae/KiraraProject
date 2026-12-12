@@ -7,7 +7,7 @@
 #include "flux/Core/Object.h"
 
 namespace flux {
-/// \brief Owns the module of a shader and the program groups of its BSDF and EDF callables.
+/// \brief Owns a shader module and its callable program groups.
 ///
 /// The module borrows its OptiX device context, which must outlive it.
 class OptixShaderModule final : private Noncopyable {
@@ -24,6 +24,8 @@ public:
 
     [[nodiscard]] OptixProgramGroup getEDFProgramGroup() const noexcept { return edfProgram_; }
 
+    [[nodiscard]] OptixProgramGroup getGuideProgramGroup() const noexcept { return guideProgram_; }
+
 private:
     struct EmptyState {};
 
@@ -32,5 +34,6 @@ private:
     OptixModule module_{};
     OptixProgramGroup bsdfProgram_{};
     OptixProgramGroup edfProgram_{};
+    OptixProgramGroup guideProgram_{};
 };
 } // namespace flux

@@ -36,32 +36,27 @@ OptixShaderModule::OptixShaderModule(OptixDeviceContext deviceContext, std::span
     // clang-format on
     optixCheck(result, log, logSize);
 
-    auto const bsdfCallable = OptixProgramGroupDesc{
-        .kind = OPTIX_PROGRAM_GROUP_KIND_CALLABLES,
-        .flags = OPTIX_PROGRAM_GROUP_FLAGS_NONE,
-        .callables = {
-            .moduleDC = module_,
-            .entryFunctionNameDC = OptixShaderCompiler::bsdfCallableName,
-            .moduleCC = nullptr,
-            .entryFunctionNameCC = nullptr,
-        },
+    auto const createCallable = [&](char const *name) {
+        auto const description = OptixProgramGroupDesc{
+            .kind = OPTIX_PROGRAM_GROUP_KIND_CALLABLES,
+            .flags = OPTIX_PROGRAM_GROUP_FLAGS_NONE,
+            .callables = {
+                .moduleDC = module_,
+                .entryFunctionNameDC = name,
+                .moduleCC = nullptr,
+                .entryFunctionNameCC = nullptr,
+            },
+        };
+        return createProgramGroup(deviceContext, description);
     };
-    bsdfProgram_ = createProgramGroup(deviceContext, bsdfCallable);
-
-    auto const edfCallable = OptixProgramGroupDesc{
-        .kind = OPTIX_PROGRAM_GROUP_KIND_CALLABLES,
-        .flags = OPTIX_PROGRAM_GROUP_FLAGS_NONE,
-        .callables = {
-            .moduleDC = module_,
-            .entryFunctionNameDC = OptixShaderCompiler::edfCallableName,
-            .moduleCC = nullptr,
-            .entryFunctionNameCC = nullptr,
-        },
-    };
-    edfProgram_ = createProgramGroup(deviceContext, edfCallable);
+    bsdfProgram_ = createCallable(OptixShaderCompiler::bsdfCallableName);
+    edfProgram_ = createCallable(OptixShaderCompiler::edfCallableName);
+    guideProgram_ = createCallable(OptixShaderCompiler::guideCallableName);
 }
 
 OptixShaderModule::~OptixShaderModule() {
+    if (guideProgram_)
+        optixCheck<false>(optixProgramGroupDestroy(guideProgram_));
     if (edfProgram_)
         optixCheck<false>(optixProgramGroupDestroy(edfProgram_));
     if (bsdfProgram_)

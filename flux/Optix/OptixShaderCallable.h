@@ -32,6 +32,17 @@ struct OptixShadingContext {
     float minMicrofacetAlpha;
 };
 
+/// \brief A shading-local \c BSDFSample.
+struct OptixBSDFSample {
+    float3 weight;
+    float3 wi;
+    float pdf;
+    float eta;
+
+    /// A \c BSDFLobe.
+    unsigned int lobe;
+};
+
 /// \brief A \c BSDFResult.
 struct OptixBSDFResult {
     struct {
@@ -39,15 +50,17 @@ struct OptixBSDFResult {
         float pdf;
     } evaluation;
 
-    struct {
-        float3 weight;
-        float3 wi;
-        float pdf;
-        float eta;
+    OptixBSDFSample sample;
+};
 
-        /// A \c BSDFLobe.
-        unsigned int lobe;
-    } sample;
+/// \brief A \c BSDFGuideSample.
+struct OptixGuideResult {
+    struct {
+        float3 diffuseAlbedo;
+        float3 specularAlbedo;
+    } guide;
+
+    OptixBSDFSample continuation;
 };
 
 /// \brief Executes the BSDF whose parameter words start at \p wordOffset.
@@ -56,6 +69,11 @@ struct OptixBSDFResult {
 using OptixBSDFCallable = OptixBSDFResult(
     unsigned int wordOffset, OptixShadingContext context, float3 wo, float3 wi, bool eval, float u1,
     float2 u2
+);
+
+/// \brief Computes the directional albedo for shading-local \p wo and samples the continuation.
+using OptixGuideCallable = OptixGuideResult(
+    unsigned int wordOffset, OptixShadingContext context, float3 wo, float u1, float2 u2
 );
 
 /// \brief The number of 32-bit words that a call passes in registers, as its parameters in order
@@ -86,4 +104,6 @@ static_assert(__is_standard_layout(OptixShadingContext));
 static_assert(__is_trivially_copyable(OptixShadingContext));
 static_assert(__is_standard_layout(OptixBSDFResult));
 static_assert(__is_trivially_copyable(OptixBSDFResult));
+static_assert(__is_standard_layout(OptixGuideResult));
+static_assert(__is_trivially_copyable(OptixGuideResult));
 } // namespace flux

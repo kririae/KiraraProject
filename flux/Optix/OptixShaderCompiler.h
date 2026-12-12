@@ -8,8 +8,7 @@
 #include "flux/Core/Object.h"
 
 namespace flux {
-/// \brief Compiles the Slang of a shader into OptiX IR that defines the direct callables of its
-/// BSDF and its EDF.
+/// \brief Compiles a Slang shader into OptiX IR for its direct callables.
 ///
 /// Thread-safe. Each thread compiles with its own Slang global session, which it creates on its
 /// first compile, so compiles on different threads run concurrently.
@@ -20,6 +19,9 @@ public:
 
     /// \brief The name of the direct callable of the EDF, of type \c OptixEDFCallable.
     static constexpr auto edfCallableName = "__direct_callable__edf";
+
+    /// \brief The name of the direct callable of type \c OptixGuideCallable.
+    static constexpr auto guideCallableName = "__direct_callable__guide";
 
     /// \brief The OptiX IR of a shader, and what it took to make it.
     struct CompilationResult {
