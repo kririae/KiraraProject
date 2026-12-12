@@ -1,91 +1,17 @@
-#include <optix_device.h>
-
-#include "flux/Integrator/CameraSampling.h"
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Optix/OptixContext.cuh"
-#include "flux/Optix/OptixImageTexture.cuh"
-#include "flux/Optix/OptixLaunchParams.h"
-#include "flux/Optix/OptixShaderCallable.h"
-#include "flux/Sampling/SamplerImpl.h"
+#include "flux/Optix/OptixEvaluator.cuh"
+#include "flux/Optix/OptixLaunchParams.cuh"
 #include "flux/Scene/AdaptiveSampling.h"
-#include "flux/Scene/CameraImpl.h"
 #include "flux/Scene/FilmImpl.h"
 #include "flux/Scene/TriangleMeshImpl.h"
 #include "flux/Shading/BSDFImpl.h"
 #include "flux/Shading/Frame.h"
 
-extern "C" {
-__constant__ flux::OptixLaunchParams optixLaunchParams{};
-}
-
 namespace {
-struct OptixEvaluator {
-    [[nodiscard]] KIRA_DEVICE static flux::Vec4f evalImageTexture(
-        std::uint32_t index, flux::Vec2f uv, flux::Vec2f const &duvdx, flux::Vec2f const &duvdy
-    ) noexcept {
-        auto const &texture = optixLaunchParams.callable.imageTextures.getTexture(index);
-        auto const value = texture.apply(texture.sample(
-            make_float2(uv.x(), uv.y()), make_float2(duvdx.x(), duvdx.y()),
-            make_float2(duvdy.x(), duvdy.y())
-        ));
-        return {value.x, value.y, value.z, value.w};
-    }
-
-    /// \brief Runs the callable of the shader EDF at EDF index \p index.
-    [[nodiscard]] KIRA_DEVICE static flux::Spectrum evaluateShaderEDF(
-        std::uint32_t index, flux::Vec2f const &uv, flux::Vec3f const &normal, flux::Vec3f const &wo
-    ) noexcept {
-        auto const binding = optixLaunchParams.scene.shaderEDFBindings[index];
-        auto const radiance =
-            optixDirectCall<float3, unsigned int, unsigned int, float2, float3, float3>(
-                binding.slot, binding.wordOffset, binding.textureOffset,
-                make_float2(uv.x(), uv.y()), make_float3(normal.x(), normal.y(), normal.z()),
-                make_float3(wo.x(), wo.y(), wo.z())
-            );
-        return {radiance.x, radiance.y, radiance.z};
-    }
-
-    /// \brief Runs the callable of the shader BSDF at BSDF index \p index.
-    [[nodiscard]] KIRA_DEVICE static flux::BSDFResult executeShaderBSDF(
-        std::uint32_t index, flux::ShadingContext const &ctx, flux::Vec3f const &wo,
-        flux::Vec3f const &wi, bool eval, float u1, flux::Vec2f const &u2
-    ) noexcept {
-        auto const binding = optixLaunchParams.scene.shaderBSDFBindings[index];
-        auto const result = optixDirectCall<
-            flux::OptixBSDFResult, unsigned int, flux::OptixShadingContext, float3, float3, bool,
-            float, float2>(
-            binding.slot, binding.wordOffset,
-            flux::OptixShadingContext{
-                .uv = make_float2(ctx.texture.uv.x(), ctx.texture.uv.y()),
-                .duvdx = make_float2(ctx.texture.duvdx.x(), ctx.texture.duvdx.y()),
-                .duvdy = make_float2(ctx.texture.duvdy.x(), ctx.texture.duvdy.y()),
-                .normal = make_float3(ctx.normal.x(), ctx.normal.y(), ctx.normal.z()),
-                .tangent = make_float3(ctx.tangent.x(), ctx.tangent.y(), ctx.tangent.z()),
-                .geometricNormal = make_float3(
-                    ctx.geometricNormal.x(), ctx.geometricNormal.y(), ctx.geometricNormal.z()
-                ),
-                .textureOffset = binding.textureOffset,
-                .minMicrofacetAlpha = ctx.minMicrofacetAlpha,
-            },
-            make_float3(wo.x(), wo.y(), wo.z()), make_float3(wi.x(), wi.y(), wi.z()), eval, u1,
-            make_float2(u2.x(), u2.y())
-        );
-        return {
-            .evaluation =
-                {.value =
-                     {result.evaluation.value.x, result.evaluation.value.y,
-                      result.evaluation.value.z},
-                 .pdf = result.evaluation.pdf},
-            .sample = {
-                .weight = {result.sample.weight.x, result.sample.weight.y, result.sample.weight.z},
-                .wi = {result.sample.wi.x, result.sample.wi.y, result.sample.wi.z},
-                .pdf = result.sample.pdf,
-                .eta = result.sample.eta,
-                .lobe = static_cast<flux::BSDFLobe>(result.sample.lobe)
-            },
-        };
-    }
-};
+[[nodiscard]] KIRA_DEVICE __forceinline__ flux::PathState startPath(std::uint32_t index) noexcept {
+    return flux::PathState::fromCameraRay(sampleCameraRay(index));
+}
 
 /// \brief What one path vertex asks of the shadow ray.
 ///
@@ -106,22 +32,8 @@ struct ShadowQuery {
     return optixLaunchParams.getChunkBegin(claimed, launchSize, chunkSize);
 }
 
-/// \brief Maps a compacted active-path slot to its full launch path index.
-///
-/// \pre \c activePixels is non-null and \c activePixelCount is nonzero.
-/// \pre \p slot is smaller than \c activePathCount.
-[[nodiscard]] KIRA_DEVICE __forceinline__ std::uint32_t
-decodeActiveSlot(std::uint32_t slot) noexcept {
-    std::uint32_t const pixelCount{optixLaunchParams.film.width * optixLaunchParams.film.height};
-    std::uint32_t const batchIndex{slot / optixLaunchParams.activePixelCount};
-    std::uint32_t const pixelIndex{
-        optixLaunchParams.activePixels[slot % optixLaunchParams.activePixelCount]
-    };
-    return batchIndex * pixelCount + pixelIndex;
-}
-
 [[nodiscard]] KIRA_DEVICE __noinline__ std::uint32_t getFirstActivePath() noexcept {
-    return decodeActiveSlot(optixGetLaunchIndex().x);
+    return optixLaunchParams.getActivePathIndex(optixGetLaunchIndex().x);
 }
 
 /// \brief Claims the next compacted active path and returns its full launch path index, or
@@ -133,21 +45,8 @@ decodeActiveSlot(std::uint32_t slot) noexcept {
     std::uint32_t const launchSize{optixGetLaunchDimensions().x};
     std::uint32_t const claimed{atomicAdd(optixLaunchParams.nextChunk, 1U)};
     std::uint32_t const remaining{optixLaunchParams.activePathCount - launchSize};
-    return claimed < remaining ? decodeActiveSlot(launchSize + claimed)
+    return claimed < remaining ? optixLaunchParams.getActivePathIndex(launchSize + claimed)
                                : optixLaunchParams.pathCount;
-}
-
-/// \brief Builds the camera-ray state of path \p index.
-[[nodiscard]] KIRA_DEVICE __forceinline__ flux::PathState startPath(std::uint32_t index) noexcept {
-    auto const sample = optixLaunchParams.getLaunchSample(index);
-    auto const resolution =
-        flux::Vec2u{optixLaunchParams.film.width, optixLaunchParams.film.height};
-    return flux::PathState::fromCameraRay(
-        flux::sampleCameraRay(
-            optixLaunchParams.camera, optixLaunchParams.sampler, sample.pixel, sample.sampleIndex,
-            resolution, optixLaunchParams.targetSamples
-        )
-    );
 }
 
 /// \brief Shades the vertex \p hit of path \p index and returns its shadow request.

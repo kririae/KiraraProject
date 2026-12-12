@@ -156,7 +156,8 @@ void OptixMegaKernelModule::buildProgramGroups() {
         .flags = OPTIX_PROGRAM_GROUP_FLAGS_NONE,
         .raygen = {
             .module = module_,
-            .entryFunctionName = "__raygen__megakernel",
+            .entryFunctionName =
+                spec_.raygen == OptixRaygen::Path ? "__raygen__megakernel" : "__raygen__guides",
         },
     };
     programs_[raygenProgram] = createProgramGroup(deviceContext_, raygen);

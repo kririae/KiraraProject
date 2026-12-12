@@ -54,8 +54,9 @@ void OptixProgram::buildPipeline() {
 
     auto const megaKernelPrograms = megaKernelModule_->getProgramGroups();
     std::vector<OptixProgramGroup> programs(megaKernelPrograms.begin(), megaKernelPrograms.end());
+    auto const guides = megaKernelModule_->getSpec().raygen == OptixRaygen::Guide;
     for (auto const &module : bsdfModules_)
-        programs.push_back(module->getBSDFProgramGroup());
+        programs.push_back(guides ? module->getGuideProgramGroup() : module->getBSDFProgramGroup());
     for (auto const &module : edfModules_)
         programs.push_back(module->getEDFProgramGroup());
     std::array<char, 4096> log{};

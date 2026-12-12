@@ -87,6 +87,18 @@ struct OptixLaunchParams {
     bool hasEnvMap;
 
 public:
+    /// \brief Maps a compacted active-path slot to its full launch path index.
+    ///
+    /// \pre \c activePixels is non-null and \c activePixelCount is nonzero.
+    /// \pre \p slot is smaller than \c activePathCount.
+    [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE std::uint32_t
+    getActivePathIndex(std::uint32_t slot) const noexcept {
+        std::uint32_t const pixelCount{film.width * film.height};
+        std::uint32_t const batchIndex{slot / activePixelCount};
+        std::uint32_t const pixelIndex{activePixels[slot % activePixelCount]};
+        return batchIndex * pixelCount + pixelIndex;
+    }
+
     /// \brief Decodes a path index into the sample it renders.
     ///
     /// \pre The film dimensions are nonzero.

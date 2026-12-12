@@ -237,16 +237,21 @@ endfunction()
 # ----------------------------------------------------------
 # OptiX IR
 # ----------------------------------------------------------
-add_library(flux_megakernel_ir OBJECT Optix/OptixMegaKernel.cu)
-set_target_properties(flux_megakernel_ir PROPERTIES CUDA_OPTIX_COMPILATION ON)
-target_include_directories(flux_megakernel_ir PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(flux_megakernel_ir PRIVATE kira::Vecteur OptiX::OptiX)
-target_compile_options(flux_megakernel_ir PRIVATE --use_fast_math)
-krr_embed(
-    flux flux::optixMegaKernelIrFiles
-    OUTPUT flux/Optix/OptixMegaKernelIrFiles.inc
-    BASE_DIR "$<PATH:GET_PARENT_PATH,$<TARGET_OBJECTS:flux_megakernel_ir>>"
-    FILES "$<TARGET_OBJECTS:flux_megakernel_ir>")
+function(flux_embed_kernel target kernel)
+    add_library(${target} OBJECT Optix/Optix${kernel}.cu)
+    set_target_properties(${target} PROPERTIES CUDA_OPTIX_COMPILATION ON)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(${target} PRIVATE kira::Vecteur OptiX::OptiX)
+    target_compile_options(${target} PRIVATE --use_fast_math)
+    krr_embed(
+        flux flux::optix${kernel}IrFiles
+        OUTPUT flux/Optix/Optix${kernel}IrFiles.inc
+        BASE_DIR "$<PATH:GET_PARENT_PATH,$<TARGET_OBJECTS:${target}>>"
+        FILES "$<TARGET_OBJECTS:${target}>")
+endfunction()
+
+flux_embed_kernel(flux_megakernel_ir MegaKernel)
+flux_embed_kernel(flux_guide_ir GuideKernel)
 
 # ----------------------------------------------------------
 # Licenses

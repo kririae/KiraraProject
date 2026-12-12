@@ -21,7 +21,9 @@ class Context;
 /// device keeps resident, which is what sizes a persistent launch.
 inline constexpr unsigned int megakernelMaxRegisterCount = 160;
 
-/// \brief Values that specialize the megakernel module.
+enum class OptixRaygen { Path, Guide };
+
+/// \brief The entry point and specialization of an OptiX ray generation module.
 struct OptixMegaKernelModuleSpec {
     SamplerType samplerType;
     LightSamplerType lightSamplerType;
@@ -30,6 +32,7 @@ struct OptixMegaKernelModuleSpec {
     bool shaderReorder;
     bool hasEnvMap;
     std::uint32_t chunkSize;
+    OptixRaygen raygen{OptixRaygen::Path};
 
     [[nodiscard]] bool operator==(OptixMegaKernelModuleSpec const &) const = default;
 };
@@ -41,7 +44,7 @@ class OptixMegaKernelModule final : private Noncopyable {
 public:
     /// \brief Builds the module from the OptiX IR \p ir, specialized by \p spec.
     ///
-    /// The module must provide \c __raygen__megakernel and \c __miss__megakernel.
+    /// The module must provide the ray generation program of \p spec and the miss program.
     OptixMegaKernelModule(
         OptixDeviceContext deviceContext, std::span<char const> ir, OptixMegaKernelModuleSpec spec
     );
