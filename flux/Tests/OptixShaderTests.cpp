@@ -124,12 +124,14 @@ constexpr auto schlickEmissionDocument = R"mtlx(<?xml version="1.0"?>
 </materialx>)mtlx";
 
 /// \brief A conductor whose Fresnel reflectance is 1 at every angle.
-constexpr auto fullReflectanceConductorDocument = R"mtlx(<?xml version="1.0"?>
+[[nodiscard]] std::string fullReflectanceConductorDocument(float alpha) {
+    return fmt::format(
+        R"mtlx(<?xml version="1.0"?>
 <materialx version="1.39">
   <conductor_bsdf name="fg" type="BSDF">
     <input name="ior" type="color3" value="0, 0, 0" />
     <input name="extinction" type="color3" value="100, 100, 100" />
-    <input name="roughness" type="vector2" value="0.6, 0.6" />
+    <input name="roughness" type="vector2" value="{0}, {0}" />
   </conductor_bsdf>
   <surface name="s" type="surfaceshader">
     <input name="bsdf" type="BSDF" nodename="fg" />
@@ -137,7 +139,10 @@ constexpr auto fullReflectanceConductorDocument = R"mtlx(<?xml version="1.0"?>
   <surfacematerial name="M" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="s" />
   </surfacematerial>
-</materialx>)mtlx";
+</materialx>)mtlx",
+        alpha
+    );
+}
 
 [[nodiscard]] std::string coatedWhiteDocument(std::string const &thinWalled) {
     return fmt::format(
@@ -226,18 +231,46 @@ constexpr auto tangentDocument = R"mtlx(<?xml version="1.0"?>
     return properties;
 }
 
+/// \brief Returns the mean of \p Channel at \p sampleCount samples per pixel.
+template <typename Channel = flux::ColorChannel>
+[[nodiscard]] flux::Vec3f renderChannelMean(
+    flux::OptixDeviceSession const &session, flux::OptixHandler &handler,
+    flux::Camera const &camera, std::uint32_t sampleCount
+) {
+    flux::OptixAccumulationBuffer buffer(session, flux::FilmSpec{resolution, Channel::flag});
+    handler.render(camera, buffer, sampleCount);
+    flux::Film film{buffer.getSpec()};
+    buffer.download(film);
+    std::array<double, 3> sum{};
+    for (auto const &pixel : film.getChannel<Channel>())
+        for (int axis = 0; axis < 3; ++axis)
+            sum[axis] += pixel[axis];
+    auto const count = static_cast<double>(resolution.x() * resolution.y());
+    return {
+        static_cast<float>(sum[0] / count), static_cast<float>(sum[1] / count),
+        static_cast<float>(sum[2] / count)
+    };
+}
+
+/// \brief Returns the mean of \p Channel at \p sampleCount samples per pixel.
+template <typename Channel = flux::ColorChannel>
+[[nodiscard]] flux::Vec3f renderContextMean(
+    flux::Ref<flux::Context> const &context, flux::Camera const &camera, std::uint32_t sampleCount
+) {
+    flux::OptixDeviceSession const session{0};
+    flux::OptixHandler handler(session, context);
+    return renderChannelMean<Channel>(session, handler, camera, sampleCount);
+}
+
 /// \brief Renders the triangle with the shader of \p spec and \p words under a constant
 /// environment, and returns the mean of the pixels. Each pixel takes \p sampleCount samples.
 ///
 /// The shader samples \p textures. An image texture that nothing samples precedes them, so that
 /// the image-texture index of a texture is not its slot. A shader BSDF of the same source, which no
 /// primitive uses, binds black textures before and after the visible one.
-///
-/// If \p edit is set, the mean is that of a second render, after \p edit edits the BSDF.
 [[nodiscard]] flux::Spectrum renderMean(
     flux::ShaderAssetSpec const &spec, std::vector<std::uint32_t> const &words,
     std::span<kira::Properties const> textures = {},
-    std::function<void(flux::ShaderBSDF &)> const &edit = {},
     flux::TriangleMesh::Data triangleData = largeTriangleData(), std::uint32_t sampleCount = samples
 ) {
     auto context = flux::Context::create();
@@ -268,58 +301,7 @@ constexpr auto tangentDocument = R"mtlx(<?xml version="1.0"?>
     cameraProperties.set("fov", 60.0F);
     auto const camera = flux::Camera::create(cameraProperties);
 
-    flux::OptixDeviceSession const session{0};
-
-    flux::OptixHandler handler(session, context);
-    flux::OptixAccumulationBuffer buffer(
-        session, flux::FilmSpec{resolution, flux::FilmChannels::Color}
-    );
-    auto const render = [&] {
-        handler.render(*camera, buffer, sampleCount);
-        flux::Film film{buffer.getSpec()};
-        buffer.download(film);
-        std::array<double, 3> sum{};
-        for (auto const &pixel : film.getChannel<flux::ColorChannel>())
-            for (int axis = 0; axis < 3; ++axis)
-                sum[axis] += pixel[axis];
-        auto const count = static_cast<double>(resolution.x() * resolution.y());
-        return flux::Spectrum{
-            static_cast<float>(sum[0] / count), static_cast<float>(sum[1] / count),
-            static_cast<float>(sum[2] / count)
-        };
-    };
-    auto mean = render();
-    if (edit) {
-        edit(*bsdf);
-        handler.sync();
-        buffer.clear();
-        mean = render();
-    }
-    return mean;
-}
-
-/// \brief Renders \p context through \p camera, and returns the mean of the pixels. Each pixel
-/// takes \p sampleCount samples.
-[[nodiscard]] flux::Spectrum renderContextMean(
-    flux::Ref<flux::Context> const &context, flux::Camera const &camera, std::uint32_t sampleCount
-) {
-    flux::OptixDeviceSession const session{0};
-    flux::OptixHandler handler(session, context);
-    flux::OptixAccumulationBuffer buffer(
-        session, flux::FilmSpec{resolution, flux::FilmChannels::Color}
-    );
-    handler.render(camera, buffer, sampleCount);
-    flux::Film film{buffer.getSpec()};
-    buffer.download(film);
-    std::array<double, 3> sum{};
-    for (auto const &pixel : film.getChannel<flux::ColorChannel>())
-        for (int axis = 0; axis < 3; ++axis)
-            sum[axis] += pixel[axis];
-    auto const count = static_cast<double>(resolution.x() * resolution.y());
-    return {
-        static_cast<float>(sum[0] / count), static_cast<float>(sum[1] / count),
-        static_cast<float>(sum[2] / count)
-    };
+    return renderContextMean(context, *camera, sampleCount);
 }
 
 /// \brief The rotation about x by 60 degrees.
@@ -328,10 +310,8 @@ constexpr std::array<float, 12> tiltTransform{1.0F,        0.0F, 0.0F, 0.0F,    
 
 /// \brief Renders the triangle, tilted by \c tiltTransform, with the BSDF and the EDF of the shader
 /// of \p document, along its normal from the front (\p side 1) or the back (\p side -1), with the
-/// field of view \p fov, and returns the mean of the pixels.
-///
-/// The scene has no environment and the path ends at the first hit, so every pixel is the emission
-/// that the camera ray finds there.
+/// field of view \p fov, and returns the mean of \p Channel.
+template <typename Channel = flux::ColorChannel>
 [[nodiscard]] flux::Spectrum
 renderEmissionMean(std::string const &document, float side, float fov) {
     auto const generator = flux::MtlxShaderGenerator{FLUX_MATERIALX_DIR};
@@ -362,7 +342,7 @@ renderEmissionMean(std::string const &document, float side, float fov) {
     cameraProperties.set("fov", fov);
     auto const camera = flux::Camera::create(cameraProperties);
 
-    return renderContextMean(context, *camera, 1);
+    return renderContextMean<Channel>(context, *camera, 1);
 }
 
 constexpr std::array<float, 12> identityTransform{1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
@@ -556,6 +536,13 @@ TEST(
         for (int axis = 0; axis < 3; ++axis)
             EXPECT_NEAR(mean[axis], row.expected[axis], row.tolerance * row.expected[axis]) << axis;
     }
+
+    auto const albedo = renderEmissionMean<flux::AlbedoChannel>(
+        uniformEmissionDocument("0.25, 0.5, 2", "false"), 1.0F, 60.0F
+    );
+    EXPECT_FLOAT_EQ(albedo.x(), 0.2F);
+    EXPECT_FLOAT_EQ(albedo.y(), 1.0F / 3.0F);
+    EXPECT_FLOAT_EQ(albedo.z(), 2.0F / 3.0F);
 }
 
 TEST(OptixShaderTests, AFloorLitByATwoTexelShaderEmitterMatchesOneLitByItsTwoConstantHalves) {
@@ -618,7 +605,7 @@ TEST(OptixShaderTests, ASmoothMaterialXDiffuseReflectsTheEnvironmentTimesItsColo
         EXPECT_NEAR(mean[axis], color[axis], tolerance * color[axis]) << axis;
 }
 
-TEST(OptixShaderTests, ALosslessMaterialXMaterialReflectsTheEnvironment) {
+TEST(OptixShaderTests, LosslessReflectorsPreserveEnergyAndWeightGuideNormalsByRoughness) {
     if (!flux::test::hasCudaMemoryPoolSupport())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
@@ -629,7 +616,7 @@ TEST(OptixShaderTests, ALosslessMaterialXMaterialReflectsTheEnvironment) {
         float tolerance;
     };
     auto const rows = std::vector<Row>{
-        {"a conductor", fullReflectanceConductorDocument, {0, 1, 2}, 0.01F},
+        {"a conductor", fullReflectanceConductorDocument(0.6F), {0, 1, 2}, 0.01F},
         {"a coated white diffuse, from the front", coatedWhiteDocument("false"), {0, 1, 2}, 0.02F},
         {"a thin-walled coated white diffuse, from behind",
          coatedWhiteDocument("true"),
@@ -647,13 +634,37 @@ TEST(OptixShaderTests, ALosslessMaterialXMaterialReflectsTheEnvironment) {
         triangleData.triangles = flux::test::sharedBuffer(row.triangle);
         constexpr std::uint32_t furnaceSamples = 1024;
         auto const mean = renderMean(
-            generated.instance->spec, generated.instance->words, {}, {}, std::move(triangleData),
+            generated.instance->spec, generated.instance->words, {}, std::move(triangleData),
             furnaceSamples
         );
 
         for (int axis = 0; axis < 3; ++axis)
             EXPECT_NEAR(mean[axis], 1.0F, row.tolerance) << axis;
     }
+
+    // At one quarter of the roughness transition, the diffuse fraction is 5/32.
+    // Smoothing twice that fraction gives the weight of the triangle's normal.
+    constexpr float alpha = 0.0375F;
+    constexpr float normalWeight = 475.0F / 2048.0F;
+    auto context = flux::Context::create();
+    flux::test::setActiveDefaults(*context);
+    auto const mesh = context->create<flux::TriangleMesh>(largeTriangleData());
+    auto const primitive = context->create<flux::Primitive>(mesh);
+    auto const camera = flux::Camera::create();
+    camera->setPosition({0.0F, 0.0F, 1.0F});
+
+    auto const generated = generator.generate(fullReflectanceConductorDocument(alpha), "M", {});
+    ASSERT_TRUE(generated.instance);
+    auto const &instance = *generated.instance;
+    primitive->setBSDF(context->create<flux::ShaderBSDF>(instance.spec, instance.words));
+    EXPECT_FLOAT_EQ(renderContextMean<flux::NormalChannel>(context, *camera, 1).z(), normalWeight);
+
+    kira::Properties metal;
+    metal.set("metallic", 1.0F);
+    metal.set("base_color", flux::Spectrum{1.0F});
+    metal.set("roughness", std::sqrt(alpha));
+    primitive->setBSDF(context->create<flux::PrincipledBSDF>(metal));
+    EXPECT_FLOAT_EQ(renderContextMean<flux::NormalChannel>(context, *camera, 1).z(), normalWeight);
 }
 
 TEST(OptixShaderTests, ASampledTextureColorsTheDiffuseReflection) {
@@ -732,9 +743,28 @@ public IEDF makeEDF(uint* words, ShadingContext ctx) { return EmptyEDF(); }
     constexpr std::array color{0.2F, 0.5F, 0.8F};
     auto const instance = generateSmoothDiffuse();
 
-    auto const mean = renderMean(instance.spec, instance.words, {}, [&](flux::ShaderBSDF &bsdf) {
-        bsdf.setShader({.source = source}, {}, {});
-    });
+    auto context = flux::Context::create();
+    flux::test::setActiveDefaults(*context);
+    context->setActiveEnvMap(context->create<flux::EnvMapLight>(kira::Properties{}));
+    auto const mesh = context->create<flux::TriangleMesh>(largeTriangleData());
+    auto const primitive = context->create<flux::Primitive>(mesh);
+    auto const bsdf = context->create<flux::ShaderBSDF>(instance.spec, instance.words);
+    primitive->setBSDF(bsdf);
+    auto const camera = flux::Camera::create();
+    camera->setPosition({0.0F, 0.0F, 1.0F});
+
+    flux::OptixDeviceSession const session{0};
+    flux::OptixHandler handler(session, context);
+    auto const albedo = [&] {
+        return renderChannelMean<flux::AlbedoChannel>(session, handler, *camera, 1);
+    };
+    bsdf->setShader({.source = source}, {}, {});
+    context->collectGarbage();
+    // The first guide launch still sees the shader captured by the handler.
+    EXPECT_EQ(albedo(), (flux::Spectrum{0.8F, 0.2F, 0.2F}));
+    handler.sync();
+    EXPECT_EQ(albedo(), (flux::Spectrum{0.2F, 0.5F, 0.8F}));
+    auto const mean = renderChannelMean(session, handler, *camera, samples);
 
     for (int axis = 0; axis < 3; ++axis)
         EXPECT_NEAR(mean[axis], color[axis], tolerance * color[axis]) << axis;
@@ -754,7 +784,7 @@ TEST(OptixShaderTests, TheTangentNodeIsTheDirectionInWhichUGrows) {
     );
 
     auto const mean = renderMean(
-        generated.instance->spec, generated.instance->words, {}, {}, std::move(triangleData)
+        generated.instance->spec, generated.instance->words, {}, std::move(triangleData)
     );
 
     constexpr std::array color{0.0F, 1.0F, 0.0F};
