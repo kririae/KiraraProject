@@ -8,6 +8,8 @@
 
 #include "flux/Core/Ray.h"
 #include "flux/Core/RayFootprint.h"
+#include "flux/Integrator/CameraSampling.h"
+#include "flux/Integrator/PathRegularization.h"
 #include "flux/Sampling/SamplerImpl.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightSampler.h"
@@ -52,8 +54,7 @@ public:
     LightSamplingContext prevLightCtx{};
     /// BSDF PDF that produced \c rayDirection.
     float prevBSDFPdf{};
-    /// Smallest non-delta BSDF sampling solid-angle PDF seen on previous bounces.
-    float minBSDFPdf{std::numeric_limits<float>::infinity()};
+    PathRegularization regularization{};
     PackedRayFootprint footprint{};
     /// Number of surface interactions that produced a continuation ray.
     std::uint32_t depth{};
@@ -63,6 +64,16 @@ public:
     bool prevDelta{};
 
 public:
+    [[nodiscard]] KIRA_HOST_DEVICE static PathState
+    fromCameraRay(CameraRaySample const &sample) noexcept {
+        return {
+            .sampler = sample.sampler,
+            .rayDirection = sample.ray.direction,
+            .prevLightCtx = {.position = sample.ray.origin},
+            .footprint = sample.footprint,
+        };
+    }
+
     /// \brief Returns the ray for the next radiance traversal.
     ///
     /// The ray starts at \c prevLightCtx.position, offset along \c prevLightCtx.normal as
@@ -102,14 +113,6 @@ public:
         KIRA_HOST_DEVICE
         Impl(std::uint32_t maxDepth, std::uint32_t rrDepth, float filterGlossy = 0.0F) noexcept
             : maxDepth(maxDepth), rrDepth(rrDepth), filterGlossy(filterGlossy) {}
-
-        /// \brief Returns the scalar microfacet alpha lower bound for the current vertex.
-        [[nodiscard]] KIRA_HOST_DEVICE float
-        computeMinMicrofacetAlpha(PathState const &state) const noexcept {
-            return state.minBSDFPdf < filterGlossy
-                       ? std::sqrt(1.0F - state.minBSDFPdf / filterGlossy) * 0.5F
-                       : 0.0F;
-        }
 
         /// \brief Returns the power-heuristic weight for the first PDF.
         ///
@@ -241,8 +244,7 @@ public:
             };
             state.prevBSDFPdf = sample.pdf;
             state.prevDelta = sample.isDelta();
-            if (!sample.isDelta())
-                state.minBSDFPdf = std::min(state.minBSDFPdf, sample.pdf);
+            state.regularization.update(sample);
             state.rayDirection = wi;
             state.throughput = state.throughput * sample.weight;
             state.eta *= sample.eta;
@@ -261,27 +263,6 @@ public:
                 return;
             }
             state.throughput = state.throughput / continueProb;
-        }
-
-        KIRA_HOST_DEVICE void updateFootprint(
-            PathState &state, BSDFSample const &sample, RayFootprint footprint
-        ) const noexcept {
-            if (sample.lobe == BSDFLobe::DiffuseReflection ||
-                sample.lobe == BSDFLobe::DiffuseTransmission) {
-                footprint.setDiffuse();
-                state.footprint = PackedRayFootprint::pack(footprint);
-                return;
-            }
-
-            if (sample.lobe == BSDFLobe::GlossyTransmission ||
-                sample.lobe == BSDFLobe::DeltaTransmission)
-                footprint.refract(sample.eta);
-
-            // Continuous sample weight is f * abs(cos theta) / pdf.
-            if (!sample.isDelta())
-                footprint.scatter(sample.weight.hmax() * sample.pdf / std::abs(sample.wi.z()));
-
-            state.footprint = PackedRayFootprint::pack(footprint);
         }
     };
 

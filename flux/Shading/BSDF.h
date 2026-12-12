@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -8,6 +9,7 @@
 
 #include "flux/Core/EnumFlags.h"
 #include "flux/Core/Math.h"
+#include "flux/Core/RayFootprint.h"
 #include "flux/Scene/RenderObject.h"
 #include "flux/Scene/ShaderAsset.h"
 #include "flux/Shading/Interaction.h"
@@ -76,6 +78,21 @@ struct BSDFSample {
 public:
     [[nodiscard]] KIRA_HOST_DEVICE bool isDelta() const noexcept {
         return lobe == BSDFLobe::DeltaReflection || lobe == BSDFLobe::DeltaTransmission;
+    }
+
+    /// \brief Updates the footprint for the outgoing ray of a valid sample.
+    KIRA_HOST_DEVICE void scatterFootprint(RayFootprint &footprint) const noexcept {
+        if (lobe == BSDFLobe::DiffuseReflection || lobe == BSDFLobe::DiffuseTransmission) {
+            footprint.setDiffuse();
+            return;
+        }
+
+        if (lobe == BSDFLobe::GlossyTransmission || lobe == BSDFLobe::DeltaTransmission)
+            footprint.refract(eta);
+
+        // Continuous sample weight is f * abs(cos theta) / pdf.
+        if (!isDelta())
+            footprint.scatter(weight.hmax() * pdf / std::abs(wi.z()));
     }
 };
 

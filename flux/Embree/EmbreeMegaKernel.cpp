@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "flux/Embree/EmbreeLaunchParams.h"
+#include "flux/Integrator/CameraSampling.h"
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Sampling/SamplerImpl.h"
 #include "flux/Scene/AdaptiveSampling.h"
@@ -51,27 +52,11 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
     auto const writesColor = params.film.hasChannel<ColorChannel>();
 
     for (std::uint32_t batchIndex = 0; batchIndex < params.batchSize; ++batchIndex) {
-        auto sampler = params.sampler;
-        sampler.startPixelSample(
-            pixel, params.getSampleIndex(batchIndex), resolution, params.targetSamples
+        auto const camera = sampleCameraRay(
+            params.camera, params.sampler, pixel, params.getSampleIndex(batchIndex), resolution,
+            params.targetSamples
         );
-        auto const pixelSample = sampler.get2D(SampleUse::Pixel, 0);
-        auto const rasterPosition = Vec2f{
-            static_cast<float>(pixel.x()) + pixelSample.x(),
-            static_cast<float>(pixel.y()) + pixelSample.y(),
-        };
-        auto const ray = params.camera.generateRay(
-            rasterPosition, sampler.get2D(SampleUse::Lens, 0), resolution
-        );
-        auto const packedFootprint =
-            PackedRayFootprint::pack(params.camera.getRayFootprint(ray.direction, resolution));
-        PathState state{
-            .sampler = sampler,
-            .rayDirection = ray.direction,
-            // The camera vertex has no surface, so the derived ray keeps this origin unoffset.
-            .prevLightCtx = {.position = ray.origin},
-            .footprint = packedFootprint,
-        };
+        auto state = PathState::fromCameraRay(camera);
 
         while (state.active) {
             EmbreeContext::Hit hit;
@@ -137,7 +122,7 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                 footprint.propagate(hit.preliminary.distance);
                 auto const ctx = makeShadingContext(
                     isect, traced.direction, footprint,
-                    params.integrator.computeMinMicrofacetAlpha(state)
+                    state.regularization.computeMinMicrofacetAlpha(params.integrator.filterGlossy)
                 );
                 auto const result = bsdfDispatcher.execute<EmbreeEvaluator>(
                     bsdf, ctx, localWo, localLightWi, directLight.pdf > 0.0F, uLobe, uDirection
@@ -156,8 +141,10 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                 params.integrator.onSurfaceHit(
                     state, isect, frame.toWorld(result.sample.wi), result.sample
                 );
-                if (state.active)
-                    params.integrator.updateFootprint(state, result.sample, footprint);
+                if (state.active) {
+                    result.sample.scatterFootprint(footprint);
+                    state.footprint = PackedRayFootprint::pack(footprint);
+                }
             }
 
             if (!candidate.valid)

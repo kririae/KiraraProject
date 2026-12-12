@@ -1,5 +1,6 @@
 #include <optix_device.h>
 
+#include "flux/Integrator/CameraSampling.h"
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Optix/OptixContext.cuh"
 #include "flux/Optix/OptixImageTexture.cuh"
@@ -141,27 +142,12 @@ decodeActiveSlot(std::uint32_t slot) noexcept {
     auto const sample = optixLaunchParams.getLaunchSample(index);
     auto const resolution =
         flux::Vec2u{optixLaunchParams.film.width, optixLaunchParams.film.height};
-    auto sampler = optixLaunchParams.sampler;
-    sampler.startPixelSample(
-        sample.pixel, sample.sampleIndex, resolution, optixLaunchParams.targetSamples
+    return flux::PathState::fromCameraRay(
+        flux::sampleCameraRay(
+            optixLaunchParams.camera, optixLaunchParams.sampler, sample.pixel, sample.sampleIndex,
+            resolution, optixLaunchParams.targetSamples
+        )
     );
-    auto const pixelSample = sampler.get2D(flux::SampleUse::Pixel, 0);
-    auto const rasterPosition = flux::Vec2f{
-        static_cast<float>(sample.pixel.x()) + pixelSample.x(),
-        static_cast<float>(sample.pixel.y()) + pixelSample.y(),
-    };
-    auto const ray = optixLaunchParams.camera.generateRay(
-        rasterPosition, sampler.get2D(flux::SampleUse::Lens, 0), resolution
-    );
-    return flux::PathState{
-        .sampler = sampler,
-        .rayDirection = ray.direction,
-        // The camera vertex has no surface, so the derived ray keeps this origin unoffset.
-        .prevLightCtx = {.position = ray.origin},
-        .footprint = flux::PackedRayFootprint::pack(
-            optixLaunchParams.camera.getRayFootprint(ray.direction, resolution)
-        ),
-    };
 }
 
 /// \brief Shades the vertex \p hit of path \p index and returns its shadow request.
@@ -234,7 +220,7 @@ decodeActiveSlot(std::uint32_t slot) noexcept {
     auto const &bsdf = optixLaunchParams.scene.table.getBSDF(primitive.getBSDFIndex());
     auto const ctx = flux::makeShadingContext(
         isect, state.rayDirection, footprint,
-        optixLaunchParams.integrator.computeMinMicrofacetAlpha(state)
+        state.regularization.computeMinMicrofacetAlpha(optixLaunchParams.integrator.filterGlossy)
     );
     auto const result = optixLaunchParams.bsdfDispatcher.execute<OptixEvaluator>(
         bsdf, ctx, localWo, localLightWi, directLight.pdf > 0.0F, uLobe, uDirection
@@ -256,8 +242,10 @@ decodeActiveSlot(std::uint32_t slot) noexcept {
     optixLaunchParams.integrator.onSurfaceHit(
         state, isect, frame.toWorld(result.sample.wi), result.sample
     );
-    if (state.active)
-        optixLaunchParams.integrator.updateFootprint(state, result.sample, footprint);
+    if (state.active) {
+        result.sample.scatterFootprint(footprint);
+        state.footprint = flux::PackedRayFootprint::pack(footprint);
+    }
 
     if (!candidate.valid)
         return ShadowQuery{};
