@@ -383,6 +383,22 @@ public:
 struct ShaderBSDF::Impl {
     /// The BSDF's own index in the context.
     std::uint32_t index;
+
+public:
+    template <typename Evaluator>
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFResult execute(
+        ShadingContext const &ctx, Vec3f const &wo, Vec3f const &wi, bool eval, float u1,
+        Vec2f const &u2
+    ) const noexcept {
+        return Evaluator::executeShaderBSDF(index, ctx, wo, wi, eval, u1, u2);
+    }
+
+    template <typename Evaluator>
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFGuideSample sampleGuide(
+        ShadingContext const &ctx, Vec3f const &wo, float u1, Vec2f const &u2
+    ) const noexcept {
+        return Evaluator::sampleShaderGuide(index, ctx, wo, u1, u2);
+    }
 };
 
 /// \brief Stores one BSDF implementation.
@@ -401,7 +417,7 @@ struct BSDF::Impl {
 
 /// \brief Executes one BSDF.
 struct BSDF::Dispatcher {
-    /// Complete set of implementations that may be passed to \c execute.
+    /// Complete set of implementations the dispatcher can receive.
     BSDFTypeMask types;
 
 public:
@@ -421,6 +437,23 @@ public:
         BSDF::Impl const &bsdf, ShadingContext const &ctx, Vec3f const &wo, Vec3f const &wi,
         bool eval, float u1, Vec2f const &u2
     ) const noexcept;
+
+    /// \brief Returns the directional albedo and samples a guide continuation.
+    ///
+    /// A shader BSDF runs through \c Evaluator::sampleShaderGuide.
+    ///
+    /// \pre \p wo is normalized and points away from the surface in shading-local space.
+    /// \pre Samples are in \f$[0,1)\f$.
+    /// \pre \c types contains \p bsdf's implementation type.
+    template <typename Evaluator>
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFGuideSample sampleGuide(
+        BSDF::Impl const &bsdf, ShadingContext const &ctx, Vec3f const &wo, float u1,
+        Vec2f const &u2
+    ) const noexcept;
+
+private:
+    template <typename Function>
+    KIRA_HOST_DEVICE auto dispatch(BSDF::Impl const &bsdf, Function const &function) const noexcept;
 };
 
 template <> inline constexpr bool isEnumFlags<PrincipledBSDF::DirtyBits> = true;
