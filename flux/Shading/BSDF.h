@@ -372,6 +372,11 @@ public:
         ShadingContext const &ctx, Vec3f const &wo, Vec3f const &wi, bool eval, float u1,
         Vec2f const &u2
     ) const noexcept;
+
+    template <typename Evaluator>
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFGuideSample sampleGuide(
+        ShadingContext const &ctx, Vec3f const &wo, float u1, Vec2f const &u2
+    ) const noexcept;
 };
 
 /// \brief Shader scattering implementation.

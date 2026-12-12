@@ -139,10 +139,39 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
     return result + Spectrum{(1.0F - params.metallic) * (1.0F - params.specTint) * F};
 }
 
-[[nodiscard]] KIRA_HOST_DEVICE inline BSDFEvaluation evalAndPdf(
-    Parameters const &params, Vec3f const &wo, Vec3f const &wi, float etaNext, float brdfWeight,
-    float bsdfWeight, LobeWeights const &lobes, GGXDistribution const &ggx, float clearcoatAlpha
-) noexcept {
+/// \brief The Principled lobes at one hit for one outgoing direction.
+struct Scattering {
+    Parameters params;
+    Vec3f wo;
+    float mainAlpha;
+    float clearcoatAlpha;
+    bool frontSide{wo.z() > 0.0F};
+    float etaNext{frontSide ? params.eta : 1.0F / params.eta};
+    float brdfWeight{(1.0F - params.metallic) * (1.0F - params.specTrans)};
+    float bsdfWeight{(1.0F - params.metallic) * params.specTrans};
+    LobeWeights lobes{lobeWeights(frontSide, brdfWeight, bsdfWeight, params.clearcoat)};
+    GGXDistribution ggx{mainAlpha};
+
+public:
+    [[nodiscard]] KIRA_HOST_DEVICE bool canScatter() const noexcept {
+        return wo.z() != 0.0F && (frontSide || bsdfWeight != 0.0F);
+    }
+
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFEvaluation evalAndPdf(Vec3f const &wi) const noexcept;
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFSample sample(float u1, Vec2f const &u2) const noexcept;
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFGuide computeGuide() const noexcept;
+
+private:
+    [[nodiscard]] KIRA_HOST_DEVICE Spectrum sheenColor() const noexcept {
+        if (params.sheenTint == 0.0F)
+            return Spectrum{1.0F};
+        auto const lum = luminance(params.baseColor);
+        auto const tint = lum > 0.0F ? params.baseColor / lum : Spectrum{1.0F};
+        return Spectrum{1.0F} + (tint - Spectrum{1.0F}) * params.sheenTint;
+    }
+};
+
+KIRA_HOST_DEVICE inline BSDFEvaluation Scattering::evalAndPdf(Vec3f const &wi) const noexcept {
     auto const cosWo = wo.z();
     auto const cosWi = wi.z();
     if (cosWo == 0.0F || cosWi == 0.0F)
@@ -152,7 +181,6 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
     if (!geometry.valid)
         return {};
 
-    auto const frontSide = cosWo > 0.0F;
     auto const orientedWo = frontSide ? wo : -wo;
     auto const F = std::get<0>(fresnelDielectric(std::abs(geometry.woDotM), etaNext));
     auto const specular = specularWeights(frontSide, bsdfWeight, F);
@@ -216,25 +244,15 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
     result.pdf += lobes.diffuse * cosineHemispherePdf(wi);
 
     if (params.sheen > 0.0F) {
-        auto sheenColor = Spectrum{1.0F};
-        if (params.sheenTint > 0.0F) {
-            auto const lum = luminance(params.baseColor);
-            auto const tint = lum > 0.0F ? params.baseColor / lum : Spectrum{1.0F};
-            sheenColor = Spectrum{1.0F} + (tint - Spectrum{1.0F}) * params.sheenTint;
-        }
         result.value =
-            result.value + sheenColor * (params.sheen * (1.0F - params.metallic) *
-                                         schlickWeight(std::abs(wiDotM)) * std::abs(cosWi));
+            result.value + sheenColor() * (params.sheen * (1.0F - params.metallic) *
+                                           schlickWeight(std::abs(wiDotM)) * std::abs(cosWi));
     }
 
     return result;
 }
 
-[[nodiscard]] KIRA_HOST_DEVICE inline BSDFSample sample(
-    Parameters const &params, Vec3f const &wo, float etaNext, float brdfWeight, float bsdfWeight,
-    LobeWeights const &lobes, GGXDistribution const &ggx, float clearcoatAlpha, float u1,
-    Vec2f const &u2
-) noexcept {
+KIRA_HOST_DEVICE inline BSDFSample Scattering::sample(float u1, Vec2f const &u2) const noexcept {
     auto wi = Vec3f{};
     auto lobe = BSDFLobe::None;
     auto sampleEta = 1.0F;
@@ -247,7 +265,6 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
         lobe = BSDFLobe::GlossyReflection;
     } else {
         // Reflection and transmission share one sampled GGX normal.
-        auto const frontSide = wo.z() > 0.0F;
         auto const orientedWo = frontSide ? wo : -wo;
         auto const sampledM = ggx.sample(orientedWo, u2);
         auto const m = frontSide ? sampledM : -sampledM;
@@ -275,8 +292,7 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
         }
     }
 
-    auto const evaluation =
-        evalAndPdf(params, wo, wi, etaNext, brdfWeight, bsdfWeight, lobes, ggx, clearcoatAlpha);
+    auto const evaluation = evalAndPdf(wi);
     if (evaluation.pdf <= 0.0F)
         return {};
 
@@ -288,6 +304,73 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
         .lobe = lobe,
     };
 }
+
+[[nodiscard]] KIRA_HOST_DEVICE inline float computeGuideDiffuseWeight(float alpha) noexcept {
+    auto const t = saturate(alpha / 0.15F);
+    return t * t * (3.0F - 2.0F * t);
+}
+
+/// \brief Fits the hemispherical integral of the Schlick sheen weight times the incoming cosine.
+[[nodiscard]] KIRA_HOST_DEVICE inline float sheenAlbedo(float cosWo) noexcept {
+    auto const t = 1.0F - cosWo;
+    return 0.00026F + t * (0.00632F + t * (0.02941F + t * (0.02421F + t * 0.02828F)));
+}
+
+KIRA_HOST_DEVICE inline BSDFGuide Scattering::computeGuide() const noexcept {
+    auto const cosWo = std::abs(wo.z());
+    auto const F = std::get<0>(fresnelDielectric(cosWo, etaNext));
+    auto const reflection = saturate(principledFresnel(params, frontSide, F, cosWo, bsdfWeight));
+    auto const transmission = bsdfWeight > 0.0F
+                                  ? saturate(params.baseColor.sqrt() * (bsdfWeight * (1.0F - F)))
+                                  : Spectrum{};
+    auto const reflectionWeight = computeGuideDiffuseWeight(mainAlpha);
+    auto const transmissionWeight = etaNext == 1.0F ? 0.0F : reflectionWeight;
+    auto diffuse = reflection * reflectionWeight + transmission * transmissionWeight;
+    auto specular =
+        reflection * (1.0F - reflectionWeight) + transmission * (1.0F - transmissionWeight);
+
+    if (frontSide && params.clearcoat > 0.0F) {
+        auto const coat = Spectrum{saturate(0.25F * params.clearcoat * schlick(0.04F, cosWo))};
+        auto const coatWeight = computeGuideDiffuseWeight(clearcoatAlpha);
+        diffuse = diffuse + coat * coatWeight;
+        specular = specular + coat * (1.0F - coatWeight);
+    }
+    if (frontSide && brdfWeight > 0.0F) {
+        diffuse = diffuse + saturate(params.baseColor * brdfWeight);
+        if (params.sheen > 0.0F)
+            diffuse = diffuse +
+                      sheenColor() * (params.sheen * (1.0F - params.metallic) * sheenAlbedo(cosWo));
+    }
+
+    return {.diffuseAlbedo = saturate(diffuse), .specularAlbedo = saturate(specular)};
+}
+
+template <typename Evaluator>
+[[nodiscard]] KIRA_HOST_DEVICE inline Scattering makeScattering(
+    PrincipledBSDF::Impl const &bsdf, ShadingContext const &ctx, Vec3f const &wo
+) noexcept {
+    auto const params = Parameters{
+        .baseColor = saturate(bsdf.baseColor.template eval3f<Evaluator>(ctx.texture)), // (1)
+        .roughness = saturate(bsdf.roughness.template eval1f<Evaluator>(ctx.texture)), // (2)
+        .metallic = saturate(bsdf.metallic.template eval1f<Evaluator>(ctx.texture)),   // (3)
+        .specTrans = saturate(bsdf.specTrans.template eval1f<Evaluator>(ctx.texture)), // (4)
+        .specTint = saturate(bsdf.specTint.template eval1f<Evaluator>(ctx.texture)),   // (5)
+        .sheen = saturate(bsdf.sheen.template eval1f<Evaluator>(ctx.texture)),         // (6)
+        .sheenTint = saturate(bsdf.sheenTint.template eval1f<Evaluator>(ctx.texture)), // (7)
+        .flatness = saturate(bsdf.flatness.template eval1f<Evaluator>(ctx.texture)),   // (8)
+        .clearcoat = saturate(bsdf.clearcoat.template eval1f<Evaluator>(ctx.texture)), // (9)
+        .clearcoatRoughness =
+            saturate(bsdf.clearcoatRoughness.template eval1f<Evaluator>(ctx.texture)), // (10)
+        .eta = std::max(bsdf.eta, std::numeric_limits<float>::denorm_min()),           // (11)
+    };
+    return {
+        .params = params,
+        .wo = wo,
+        .mainAlpha = std::max(params.roughness * params.roughness, ctx.minMicrofacetAlpha),
+        .clearcoatAlpha =
+            std::max(0.001F + 0.099F * params.clearcoatRoughness, ctx.minMicrofacetAlpha),
+    };
+}
 } // namespace flux::principled
 
 namespace flux {
@@ -296,45 +379,30 @@ KIRA_HOST_DEVICE inline BSDFResult PrincipledBSDF::Impl::execute(
     ShadingContext const &ctx, Vec3f const &wo, Vec3f const &wi, bool eval, float u1,
     Vec2f const &u2
 ) const noexcept {
-    auto const params = principled::Parameters{
-        .baseColor = saturate(baseColor.template eval3f<Evaluator>(ctx.texture)), // (1)
-        .roughness = saturate(roughness.template eval1f<Evaluator>(ctx.texture)), // (2)
-        .metallic = saturate(metallic.template eval1f<Evaluator>(ctx.texture)),   // (3)
-        .specTrans = saturate(specTrans.template eval1f<Evaluator>(ctx.texture)), // (4)
-        .specTint = saturate(specTint.template eval1f<Evaluator>(ctx.texture)),   // (5)
-        .sheen = saturate(sheen.template eval1f<Evaluator>(ctx.texture)),         // (6)
-        .sheenTint = saturate(sheenTint.template eval1f<Evaluator>(ctx.texture)), // (7)
-        .flatness = saturate(flatness.template eval1f<Evaluator>(ctx.texture)),   // (8)
-        .clearcoat = saturate(clearcoat.template eval1f<Evaluator>(ctx.texture)), // (9)
-        .clearcoatRoughness =
-            saturate(clearcoatRoughness.template eval1f<Evaluator>(ctx.texture)), // (10)
-        .eta = std::max(eta, std::numeric_limits<float>::denorm_min()),           // (11)
-    };
-    auto const frontSide = wo.z() > 0.0F;
-    if (wo.z() == 0.0F)
+    auto const scattering = principled::makeScattering<Evaluator>(*this, ctx, wo);
+    if (!scattering.canScatter())
         return {};
-
-    auto const etaNext = frontSide ? params.eta : 1.0F / params.eta;
-    auto const brdfWeight = (1.0F - params.metallic) * (1.0F - params.specTrans);
-    auto const bsdfWeight = (1.0F - params.metallic) * params.specTrans;
-    if (!frontSide && bsdfWeight == 0.0F)
-        return {};
-
-    auto const lobes = principled::lobeWeights(frontSide, brdfWeight, bsdfWeight, params.clearcoat);
-    auto const ggx =
-        GGXDistribution{std::max(params.roughness * params.roughness, ctx.minMicrofacetAlpha)};
-    auto const clearcoatAlpha =
-        std::max(0.001F + 0.099F * params.clearcoatRoughness, ctx.minMicrofacetAlpha);
 
     auto result = BSDFResult{};
     if (eval)
-        result.evaluation = principled::evalAndPdf(
-            params, wo, wi, etaNext, brdfWeight, bsdfWeight, lobes, ggx, clearcoatAlpha
-        );
-
-    result.sample = principled::sample(
-        params, wo, etaNext, brdfWeight, bsdfWeight, lobes, ggx, clearcoatAlpha, u1, u2
-    );
+        result.evaluation = scattering.evalAndPdf(wi);
+    result.sample = scattering.sample(u1, u2);
     return result;
+}
+
+template <typename Evaluator>
+KIRA_HOST_DEVICE inline BSDFGuideSample PrincipledBSDF::Impl::sampleGuide(
+    ShadingContext const &ctx, Vec3f const &wo, float u1, Vec2f const &u2
+) const noexcept {
+    auto const scattering = principled::makeScattering<Evaluator>(*this, ctx, wo);
+    if (!scattering.canScatter())
+        return {};
+
+    auto const guide = scattering.computeGuide();
+    return {
+        .guide = guide,
+        .continuation =
+            guide.specularAlbedo.hmax() > 0.0F ? scattering.sample(u1, u2) : BSDFSample{},
+    };
 }
 } // namespace flux
