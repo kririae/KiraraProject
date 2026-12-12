@@ -146,7 +146,7 @@ TEST(OptixPipelineTests, ReportsTheShapeOfABuffer) {
         session, flux::FilmSpec{flux::Vec2u{2, 3}, flux::FilmChannels::None}
     );
     EXPECT_EQ(empty.getSpec().channels, flux::FilmChannels::None);
-    EXPECT_NO_THROW(handler.render(*camera, empty, 2));
+    EXPECT_EQ(handler.render(*camera, empty, 2).paths, 0U);
     EXPECT_EQ(empty.getSampleCount(), 2);
 }
 
@@ -243,6 +243,17 @@ TEST(OptixPipelineTests, ContinuesAnAccumulationAcrossRenders) {
     handler.render(*scene.camera, whole, 4);
     handler.render(*scene.camera, split, 1);
     auto const firstSample = downloadColor(split);
+
+    constexpr auto depthAndAlbedo =
+        flux::FilmSpec{spec.resolution, flux::FilmChannels::Depth | flux::FilmChannels::Albedo};
+    flux::OptixAccumulationBuffer auxiliary(session, depthAndAlbedo);
+    handler.render(*scene.camera, auxiliary, 1);
+    flux::Film outputs{depthAndAlbedo};
+    auxiliary.download(outputs);
+    auto const center = (outputs.getHeight() / 2) * outputs.getWidth() + outputs.getWidth() / 2;
+    EXPECT_EQ(outputs.getChannel<flux::DepthChannel>()[center], (flux::Vec2f{1.0F, 1.0F}));
+    EXPECT_EQ(outputs.getChannel<flux::AlbedoChannel>()[center], flux::Spectrum{0.5F});
+
     handler.render(*scene.camera, split, 3);
 
     EXPECT_EQ(whole.getSampleCount(), 4);
@@ -250,6 +261,40 @@ TEST(OptixPipelineTests, ContinuesAnAccumulationAcrossRenders) {
     auto const expected = downloadColor(whole);
     EXPECT_NE(firstSample, expected);
     expectNear(expected, downloadColor(split));
+
+    // The triangle and the compressed sky both have albedo 0.5 at every sample.
+    constexpr auto guides = flux::FilmSpec{
+        spec.resolution, spec.channels | flux::FilmChannels::Albedo | flux::FilmChannels::Normal |
+                             flux::FilmChannels::Depth
+    };
+    flux::OptixAccumulationBuffer adaptive(
+        session, guides, 8, {.noiseThreshold = 0.001F, .minSamples = 4}
+    );
+    handler.render(*scene.camera, adaptive, 4);
+    ASSERT_GT(adaptive.getActivePixelCount(), 0U);
+    ASSERT_LT(adaptive.getActivePixelCount(), expected.size());
+    flux::Film firstBatch{guides};
+    adaptive.download(firstBatch);
+    handler.render(*scene.camera, adaptive, 4);
+
+    flux::Film film{guides};
+    adaptive.download(film);
+    auto const albedo = film.getChannel<flux::AlbedoChannel>();
+    auto const normal = film.getChannel<flux::NormalChannel>();
+    auto const depth = film.getChannel<flux::DepthChannel>();
+    auto const previous = firstBatch.getChannel<flux::DepthChannel>();
+    bool mixedSecondBatch{false};
+    for (std::size_t i = 0; i < depth.size(); ++i) {
+        EXPECT_EQ(albedo[i], flux::Spectrum{0.5F}) << i;
+        // A triangle hit adds one to both the normal's z component and the depth weight.
+        EXPECT_EQ(normal[i].z(), depth[i].y()) << i;
+        if (depth[i].y() != previous[i].y()) {
+            auto const hits = 8.0F * depth[i].y() - 4.0F * previous[i].y();
+            if (hits > 0.0F && hits < 4.0F)
+                mixedSecondBatch = true;
+        }
+    }
+    EXPECT_TRUE(mixedSecondBatch);
 }
 
 TEST(OptixPipelineTests, RestartsAnAccumulationAfterClear) {

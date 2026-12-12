@@ -263,6 +263,40 @@ TEST(EmbreePipelineTests, RendersSecondInstanceAndDownloadsFilmChannels) {
     EXPECT_THROW(
         flux::writeImage<flux::AlbedoChannel>(outputRoot / "missing.exr", missing), kira::Anyhow
     );
+
+    // The index-matched pane transmits half of the guide from the flat triangle behind it.
+    kira::Properties pane;
+    pane.set("eta", 1.0F);
+    pane.set("spec_trans", 1.0F);
+    pane.set("base_color", flux::Spectrum{0.25F});
+    primitive->setBSDF(context->create<flux::PrincipledBSDF>(pane));
+    handler.sync();
+
+    constexpr auto channels =
+        flux::FilmChannels::Albedo | flux::FilmChannels::Normal | flux::FilmChannels::Depth;
+    flux::EmbreeAccumulationBuffer guides(flux::FilmSpec{flux::Vec2u{1, 1}, channels});
+    flux::Film throughPane{guides.getSpec()};
+    handler.render(*camera, guides, 2);
+    guides.download(throughPane);
+    EXPECT_EQ(throughPane.getChannel<flux::AlbedoChannel>()[0], flux::Spectrum{0.25F});
+    EXPECT_EQ(throughPane.getChannel<flux::NormalChannel>()[0], (flux::Vec3f{0.0F, 0.0F, 0.5F}));
+    EXPECT_EQ(
+        throughPane.getChannel<flux::DepthChannel>()[0], film.getChannel<flux::DepthChannel>()[0]
+    );
+
+    // The tilted triangle faces the camera. At normal incidence the hemispherical
+    // integral of the unit sheen lobe is about 0.0002573.
+    kira::Properties cloth;
+    cloth.set("base_color", flux::Spectrum{0.0F});
+    cloth.set("eta", 1.0F);
+    cloth.set("sheen", 1.0F);
+    primitive->setBSDF(context->create<flux::PrincipledBSDF>(cloth));
+    handler.sync();
+    buffer.clear();
+    handler.render(*camera, buffer, 1);
+    buffer.download(film);
+    EXPECT_NEAR(film.getChannel<flux::AlbedoChannel>()[0].x(), 0.0002573F, 0.00001F);
+    EXPECT_NEAR(film.getChannel<flux::NormalChannel>()[0].z(), inverseSqrtTwo, 1.0e-6F);
 }
 
 TEST(EmbreePipelineTests, RejectsANullContext) {
@@ -531,7 +565,16 @@ TEST(EmbreePipelineTests, AddsNoRadianceAtZeroMaxDepth) {
         auto camera = flux::Camera::create(cameraProperties);
 
         flux::EmbreeHandler handler(context);
-        return renderPixel(handler, *camera, 1);
+        constexpr auto channels =
+            flux::FilmChannels::Color | flux::FilmChannels::Albedo | flux::FilmChannels::Normal;
+        flux::EmbreeAccumulationBuffer buffer(flux::FilmSpec{flux::Vec2u{1, 1}, channels});
+        flux::Film film{buffer.getSpec()};
+        handler.render(*camera, buffer, 1);
+        buffer.download(film);
+        for (auto const value : film.getChannel<flux::AlbedoChannel>()[0])
+            EXPECT_FLOAT_EQ(value, maxDepth == 0 ? 0.0F : 0.5F);
+        EXPECT_EQ(film.getChannel<flux::NormalChannel>()[0], flux::Vec3f{});
+        return film.getChannel<flux::ColorChannel>()[0];
     };
 
     EXPECT_GT(render(1, false).x(), 0.0F);
@@ -628,7 +671,7 @@ TEST(EmbreePipelineTests, ReportsTheShapeOfABuffer) {
         flux::FilmSpec{flux::Vec2u{2, 3}, flux::FilmChannels::None}
     );
     EXPECT_EQ(empty.getSpec().channels, flux::FilmChannels::None);
-    EXPECT_NO_THROW(handler.render(*camera, empty, 2));
+    EXPECT_EQ(handler.render(*camera, empty, 2).paths, 0U);
     EXPECT_EQ(empty.getSampleCount(), 2);
 }
 
