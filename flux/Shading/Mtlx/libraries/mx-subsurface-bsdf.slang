@@ -33,6 +33,11 @@ public struct SubsurfaceBSDF : IBSDF
     }
 
     public float3 throughput(float3 wo) { return float3(0.0); }
+
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        return makeDiffuseGuide(color, weight);
+    }
 };
 
 public SubsurfaceBSDF makeSubsurfaceBSDF(float weight, float3 color, float3 meanFreePath, float3 n)

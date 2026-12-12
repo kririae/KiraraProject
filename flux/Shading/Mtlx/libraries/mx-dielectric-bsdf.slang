@@ -137,6 +137,12 @@ public struct DielectricBSDF<let ScatterMode : int> : IBSDF
         return {wi, 1.0, BSDFLobe.GlossyReflection};
     }
 
+    float insideReflectance(float3 nf, float3 wo)
+    {
+        let nDotV = clamp(dot(nf, wo), M_FLOAT_EPS, 1.0);
+        return weight * mx_fresnel_dielectric(nDotV, eta(wo));
+    }
+
     /// From the inside, the reflected energy is the exact Fresnel reflectance, not MaterialX's fit.
     public float3 throughput(float3 wo)
     {
@@ -162,8 +168,26 @@ public struct DielectricBSDF<let ScatterMode : int> : IBSDF
             return saturate(1.0 - dirAlbedo * weight);
         }
 
-        let nDotV = clamp(dot(nf, wo), M_FLOAT_EPS, 1.0);
-        return float3(saturate(1.0 - weight * mx_fresnel_dielectric(nDotV, eta(wo))));
+        return float3(saturate(1.0 - insideReflectance(nf, wo)));
+    }
+
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        let avgAlpha = mx_average_alpha(alpha);
+        let clampedTint = saturate(tint);
+        if (transmits)
+        {
+            let albedo = weight < M_FLOAT_EPS ? float3(0.0) : clampedTint * saturate(weight);
+            if (eta(wo) == 1.0)
+                return {float3(0.0), albedo};
+            return makeRoughnessGuide(albedo, avgAlpha);
+        }
+
+        if (dot(wo, ng) >= 0.0)
+            return makeRoughnessGuide(clampedTint * (1.0 - throughput(wo)), avgAlpha);
+
+        let nf = mx_forward_facing_normal(n, wo);
+        return makeRoughnessGuide(clampedTint * saturate(insideReflectance(nf, wo)), avgAlpha);
     }
 };
 

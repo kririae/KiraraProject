@@ -63,11 +63,9 @@ public struct GeneralizedSchlickBSDF : IBSDF
         return {wi, 1.0, BSDFLobe.GlossyReflection};
     }
 
-    public float3 throughput(float3 wo)
+    /// Directional albedo before \c weight scaling.
+    float3 directionalAlbedo(float3 wo)
     {
-        if (weight < M_FLOAT_EPS || scatterMode == 1)
-            return float3(1.0);
-
         let nf = mx_forward_facing_normal(n, wo);
         let v = view(nf, wo);
         let nDotV = clamp(dot(nf, v), M_FLOAT_EPS, 1.0);
@@ -80,9 +78,25 @@ public struct GeneralizedSchlickBSDF : IBSDF
         let avgAlpha = mx_average_alpha(alpha);
         let F = mx_compute_fresnel(vDotH, fd);
         let comp = mx_ggx_energy_compensation(nDotV, avgAlpha, F);
-        let dirAlbedo = mx_ggx_dir_albedo(nDotV, avgAlpha, safeColor0, safeColor90) * comp;
-        let avgDirAlbedo = dot(dirAlbedo, float3(1.0 / 3.0));
+        return mx_ggx_dir_albedo(nDotV, avgAlpha, safeColor0, safeColor90) * comp;
+    }
+
+    public float3 throughput(float3 wo)
+    {
+        if (weight < M_FLOAT_EPS || scatterMode == 1)
+            return float3(1.0);
+
+        let avgDirAlbedo = dot(directionalAlbedo(wo), float3(1.0 / 3.0));
         return saturate(float3(1.0 - avgDirAlbedo * weight));
+    }
+
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        if (weight < M_FLOAT_EPS || scatterMode == 1)
+            return {float3(0.0), float3(0.0)};
+
+        let albedo = directionalAlbedo(wo) * saturate(weight);
+        return makeRoughnessGuide(albedo, mx_average_alpha(alpha));
     }
 };
 

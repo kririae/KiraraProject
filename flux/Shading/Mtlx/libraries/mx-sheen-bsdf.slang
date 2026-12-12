@@ -42,6 +42,11 @@ public struct SheenBSDF : IBSDF
         let nf = mx_forward_facing_normal(n, wo);
         return saturate(closure(nf, wo, nf).throughput);
     }
+
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        return {saturate(color) * (1.0 - throughput(wo)), float3(0.0)};
+    }
 };
 
 public SheenBSDF makeSheenBSDF(float weight, float3 color, float roughness, float3 n, int mode)

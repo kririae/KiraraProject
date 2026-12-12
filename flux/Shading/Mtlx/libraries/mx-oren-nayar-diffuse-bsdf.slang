@@ -35,6 +35,11 @@ public struct OrenNayarDiffuseBSDF : IBSDF
     }
 
     public float3 throughput(float3 wo) { return float3(0.0); }
+
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        return makeDiffuseGuide(color, weight);
+    }
 };
 
 public OrenNayarDiffuseBSDF makeOrenNayarDiffuseBSDF(

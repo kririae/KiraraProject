@@ -74,6 +74,11 @@ public struct LambertianBSDF : IBSDF
     }
 
     public float3 throughput(float3 wo) { return float3(0.0); }
+
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        return makeDiffuseGuide(albedo, 1.0);
+    }
 };
 
 public LambertianBSDF makeLambertianBSDF(float3 albedo, float3 n) { return {albedo, n}; }

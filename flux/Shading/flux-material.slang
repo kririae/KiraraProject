@@ -63,6 +63,26 @@ public struct BSDFResult
     public BSDFSample sample;
 };
 
+/// \brief Directional albedo split into diffuse and specular contributions by roughness.
+public struct BSDFGuide
+{
+    public float3 diffuseAlbedo;
+    public float3 specularAlbedo;
+};
+
+public BSDFGuide makeDiffuseGuide(float3 color, float weight)
+{
+    return {saturate(color) * saturate(weight), float3(0.0)};
+}
+
+public BSDFGuide makeRoughnessGuide(float3 albedo, float alpha)
+{
+    let clamped = saturate(albedo);
+    let t = saturate(alpha / 0.15);
+    let diffuseWeight = t * t * (3.0 - 2.0 * t);
+    return {clamped * diffuseWeight, clamped * (1.0 - diffuseWeight)};
+}
+
 /// \brief The density of \c sampleCosineHemisphere at \p cosine, the cosine to the normal.
 public float cosineHemispherePdf(float cosine) { return cosine / 3.14159265; }
 
@@ -87,6 +107,9 @@ public interface IBSDF
 
     /// The fraction of the energy from \p wo that the BSDF passes to the BSDF below it in a layer.
     float3 throughput(float3 wo);
+
+    /// The guide for \p wo before a lobe is sampled.
+    BSDFGuide computeGuide(float3 wo);
 };
 
 /// \brief Scatters nothing.
@@ -103,6 +126,9 @@ public struct EmptyBSDF : IBSDF
 
     [ForceInline]
     public float3 throughput(float3 wo) { return float3(1.0); }
+
+    [ForceInline]
+    public BSDFGuide computeGuide(float3 wo) { return {float3(0.0), float3(0.0)}; }
 };
 
 /// \brief Two BSDFs, one of which each sample selects.
@@ -137,6 +163,16 @@ public struct MixBSDF<A : IBSDF, B : IBSDF> : IBSDF
 
     [ForceInline]
     public float3 throughput(float3 wo) { return lerp(bg.throughput(wo), fg.throughput(wo), mix); }
+
+    [ForceInline]
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        let weight = saturate(mix);
+        let foreground = fg.computeGuide(wo);
+        let background = bg.computeGuide(wo);
+        return {lerp(background.diffuseAlbedo, foreground.diffuseAlbedo, weight),
+                lerp(background.specularAlbedo, foreground.specularAlbedo, weight)};
+    }
 };
 
 public MixBSDF<A, B> makeMixBSDF<A : IBSDF, B : IBSDF>(A fg, B bg, float mix)
@@ -182,6 +218,16 @@ public struct LayerBSDF<Top : IBSDF, Base : IBSDF> : IBSDF
 
     [ForceInline]
     public float3 throughput(float3 wo) { return top.throughput(wo) * base.throughput(wo); }
+
+    [ForceInline]
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        let transmission = saturate(top.throughput(wo));
+        let topGuide = top.computeGuide(wo);
+        let baseGuide = base.computeGuide(wo);
+        return {saturate(topGuide.diffuseAlbedo + transmission * baseGuide.diffuseAlbedo),
+                saturate(topGuide.specularAlbedo + transmission * baseGuide.specularAlbedo)};
+    }
 };
 
 public LayerBSDF<Top, Base> makeLayerBSDF<Top : IBSDF, Base : IBSDF>(Top top, Base base)
@@ -213,6 +259,13 @@ public struct MultiplyBSDF<A : IBSDF> : IBSDF
 
     [ForceInline]
     public float3 throughput(float3 wo) { return bsdf.throughput(wo); }
+
+    [ForceInline]
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        let guide = bsdf.computeGuide(wo);
+        return {guide.diffuseAlbedo * tint, guide.specularAlbedo * tint};
+    }
 };
 
 public MultiplyBSDF<A> makeMultiplyBSDF<A : IBSDF>(A bsdf, float3 tint)
@@ -382,6 +435,9 @@ public struct Material<B : IBSDF, E : IEDF> : IBSDF
 
     [ForceInline]
     public float3 throughput(float3 wo) { return bsdf.throughput(mirrorSign(wo) * wo); }
+
+    [ForceInline]
+    public BSDFGuide computeGuide(float3 wo) { return bsdf.computeGuide(mirrorSign(wo) * wo); }
 };
 
 public Material<B, E>

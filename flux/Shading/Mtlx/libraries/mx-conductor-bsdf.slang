@@ -43,6 +43,24 @@ public struct ConductorBSDF : IBSDF
     }
 
     public float3 throughput(float3 wo) { return float3(0.0); }
+
+    public BSDFGuide computeGuide(float3 wo)
+    {
+        if (weight < M_FLOAT_EPS)
+            return {float3(0.0), float3(0.0)};
+
+        let nf = mx_forward_facing_normal(n, wo);
+        let v = view(nf, wo);
+        let nDotV = clamp(dot(nf, v), M_FLOAT_EPS, 1.0);
+        let fd = mx_init_fresnel_conductor(ior, extinction, thinfilmThickness, thinfilmIor);
+        let avgAlpha = mx_average_alpha(alpha);
+        let F0 = mx_compute_fresnel(1.0, fd);
+        let F = mx_compute_fresnel(nDotV, fd);
+        let comp = mx_ggx_energy_compensation(nDotV, avgAlpha, F);
+        let albedo =
+            mx_ggx_dir_albedo(nDotV, avgAlpha, F0, float3(1.0)) * comp * saturate(weight);
+        return makeRoughnessGuide(albedo, avgAlpha);
+    }
 };
 
 public ConductorBSDF makeConductorBSDF(
