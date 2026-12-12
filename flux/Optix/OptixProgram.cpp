@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -15,13 +16,14 @@
 
 namespace flux {
 OptixProgram::OptixProgram(
-    OptixDeviceContext deviceContext, std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
+    OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
+    std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
     std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
     std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
 )
     : OptixProgram(
-          EmptyState{}, deviceContext, std::move(megaKernelModule), std::move(bsdfModules),
-          std::move(edfModules)
+          EmptyState{}, deviceContext, deletionQueue, std::move(megaKernelModule),
+          std::move(bsdfModules), std::move(edfModules)
       ) {
     if (!deviceContext_)
         throw kira::Anyhow("OptixProgram: device context must not be null");
@@ -30,13 +32,14 @@ OptixProgram::OptixProgram(
 }
 
 OptixProgram::OptixProgram(
-    EmptyState, OptixDeviceContext deviceContext,
+    EmptyState, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
     std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
     std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
     std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
 ) noexcept
     : deviceContext_(deviceContext), megaKernelModule_(std::move(megaKernelModule)),
-      bsdfModules_(std::move(bsdfModules)), edfModules_(std::move(edfModules)) {}
+      bsdfModules_(std::move(bsdfModules)), edfModules_(std::move(edfModules)),
+      sbt_(deletionQueue) {}
 
 OptixProgram::~OptixProgram() {
     if (pipeline_)
@@ -89,5 +92,12 @@ void OptixProgram::buildPipeline() {
         /* maxDirectCallableDepthFromTraversal = */ 0,
         /* maxTraversableGraphDepth =            */ 2));
     // clang-format on
+    sbt_.build(*megaKernelModule_, std::span{programs}.subspan(megaKernelPrograms.size()));
+}
+
+void OptixProgram::launch(
+    cudaStream_t stream, CUdeviceptr params, std::size_t paramsSize, std::uint32_t size
+) const {
+    optixCheck(optixLaunch(pipeline_, stream, params, paramsSize, &sbt_.getTable(), size, 1, 1));
 }
 } // namespace flux

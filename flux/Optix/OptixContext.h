@@ -24,6 +24,7 @@
 namespace flux {
 class Context;
 class OptixHandler;
+class OptixProgram;
 struct OptixMegaKernelModuleSpec;
 
 /// \brief Owns the OptiX scene built from a host \c Context.
@@ -51,12 +52,7 @@ private:
     /// \pre Launches that read this context run on the stream of the deletion queue.
     void sync();
 
-    /// \brief Launches \p size ray-generation work items on \p stream.
-    ///
-    /// \p params addresses \p paramsSize bytes of device memory.
-    void launch(
-        cudaStream_t stream, CUdeviceptr params, std::size_t paramsSize, std::uint32_t size
-    ) const;
+    [[nodiscard]] OptixProgram const &getPathProgram() const noexcept;
 
     [[nodiscard]] Impl getImpl() const noexcept;
 

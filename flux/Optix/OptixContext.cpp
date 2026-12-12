@@ -116,7 +116,7 @@ public:
           deviceContext(deviceContext), deletionQueue(deletionQueue), megaKernelIr(megaKernelIr) {}
 
     ~pImpl() {
-        // Work on the stream may still use the texture objects and the program, and they are not
+        // Work on the stream may still use the texture objects and programs, and they are not
         // deleted through the deletion queue.
         cudaCheck<false>(cudaStreamSynchronize(getStream()));
     }
@@ -190,15 +190,13 @@ public:
     unsigned int shaderBSDFSlotBits{};
 
 public:
-    // Megakernel module. Memoized by specialization. The program and the SBT follow it.
+    // A module matches one specialization. A linked program also matches the shader slots.
 
-    /// Rebuilds the module, the program, and the SBT when the specialization differs.
-    void syncProgram(CompileStats &stats);
+    void syncPrograms(CompileStats &stats);
 
     std::span<char const> megaKernelIr;
-    std::shared_ptr<OptixMegaKernelModule const> megaKernelModule;
-    std::unique_ptr<OptixProgram> program;
-    OptixSbt sbt{deletionQueue};
+    std::shared_ptr<OptixMegaKernelModule const> pathModule;
+    std::unique_ptr<OptixProgram> pathProgram;
 
 public:
     // IAS. Rebuilt on every sync.
@@ -224,24 +222,10 @@ OptixContext::~OptixContext() = default;
 
 void OptixContext::sync() { pImpl_->sync(); }
 
-void OptixContext::launch(
-    cudaStream_t stream, CUdeviceptr params, std::size_t paramsSize, std::uint32_t size
-) const {
-    // clang-format off
-    optixCheck(optixLaunch(
-        /* pipeline =           */ pImpl_->program->getPipeline(),
-        /* stream =             */ stream,
-        /* pipelineParams =     */ params,
-        /* pipelineParamsSize = */ paramsSize,
-        /* sbt =                */ &pImpl_->sbt.getTable(),
-        /* width =              */ size,
-        /* height =             */ 1,
-        /* depth =              */ 1));
-    // clang-format on
-}
+OptixProgram const &OptixContext::getPathProgram() const noexcept { return *pImpl_->pathProgram; }
 
 OptixMegaKernelModuleSpec const &OptixContext::getMegaKernelModuleSpec() const noexcept {
-    return pImpl_->megaKernelModule->getSpec();
+    return pImpl_->pathModule->getSpec();
 }
 
 OptixCallableLaunchParams OptixContext::getCallableLaunchParams() const noexcept {
@@ -276,7 +260,7 @@ void OptixContext::pImpl::sync() {
     buildTables();
     syncShaders(compileStats);
     syncTextures();
-    syncProgram(compileStats);
+    syncPrograms(compileStats);
     buildIas();
     lightSampler.sync(context, {.textures = imageTextures.data()}, ias.getSceneRadius());
     if (compileStats.linkTime)
@@ -477,8 +461,7 @@ void OptixContext::pImpl::syncTextures() {
     imageTextures.copyFromHost({hostImageTextures.data(), hostImageTextures.size()}, deletionQueue);
 }
 
-void OptixContext::pImpl::syncProgram(CompileStats &stats) {
-    // The program links the module of each slot and of each EDF slot, so it follows the slots.
+void OptixContext::pImpl::syncPrograms(CompileStats &stats) {
     auto const spec = OptixMegaKernelModule::makeSpec(context);
     auto const getModules = [&](std::vector<std::size_t> const &ids) {
         std::vector<std::shared_ptr<OptixShaderModule const>> modules;
@@ -489,24 +472,23 @@ void OptixContext::pImpl::syncProgram(CompileStats &stats) {
     };
     auto bsdfModules = getModules(shaderBSDFSlotIds);
     auto edfModules = getModules(shaderEDFSlotIds);
-    if (program && megaKernelModule->getSpec() == spec &&
-        std::ranges::equal(program->getBSDFModules(), bsdfModules) &&
-        std::ranges::equal(program->getEDFModules(), edfModules))
+    if (pathProgram && pathModule->getSpec() == spec &&
+        std::ranges::equal(pathProgram->getBSDFModules(), bsdfModules) &&
+        std::ranges::equal(pathProgram->getEDFModules(), edfModules))
         return;
 
-    if (program)
-        deletionQueue.deleteLater(std::shared_ptr<OptixProgram const>(std::move(program)));
-    if (!megaKernelModule || megaKernelModule->getSpec() != spec) {
+    if (pathProgram)
+        deletionQueue.deleteLater(std::shared_ptr<OptixProgram const>(std::move(pathProgram)));
+    if (!pathModule || pathModule->getSpec() != spec) {
         auto const start = std::chrono::steady_clock::now();
-        megaKernelModule =
-            std::make_shared<OptixMegaKernelModule>(deviceContext, megaKernelIr, spec);
+        pathModule = std::make_shared<OptixMegaKernelModule>(deviceContext, megaKernelIr, spec);
         stats.megaKernelModuleTime = std::chrono::steady_clock::now() - start;
     }
     auto const start = std::chrono::steady_clock::now();
-    program =
-        std::make_unique<OptixProgram>(deviceContext, megaKernelModule, bsdfModules, edfModules);
+    pathProgram = std::make_unique<OptixProgram>(
+        deviceContext, deletionQueue, pathModule, std::move(bsdfModules), std::move(edfModules)
+    );
     stats.linkTime = std::chrono::steady_clock::now() - start;
-    sbt.build(*megaKernelModule, bsdfModules, edfModules);
 }
 
 void OptixContext::pImpl::buildIas() {

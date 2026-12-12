@@ -5,16 +5,13 @@
 #include <vector>
 
 #include "flux/Optix/OptixMegaKernelModule.h"
-#include "flux/Optix/OptixShaderModule.h"
 #include "flux/Optix/OptixUtils.h"
 
 namespace flux {
 void OptixSbt::build(
-    OptixMegaKernelModule const &module,
-    std::span<std::shared_ptr<OptixShaderModule const> const> bsdfModules,
-    std::span<std::shared_ptr<OptixShaderModule const> const> edfModules
+    OptixMegaKernelModule const &module, std::span<OptixProgramGroup const> callables
 ) {
-    auto const numCallables = bsdfModules.size() + edfModules.size();
+    auto const numCallables = callables.size();
     std::vector<Record> records(callablesRecords + numCallables);
     optixCheck(optixSbtRecordPackHeader(module.getRaygenProgram(), &records[raygenRecord]));
     optixCheck(optixSbtRecordPackHeader(module.getMissProgram(), &records[missRecord]));
@@ -29,16 +26,8 @@ void OptixSbt::build(
         }
     }
 
-    for (std::size_t slot = 0; slot < bsdfModules.size(); ++slot)
-        optixCheck(optixSbtRecordPackHeader(
-            bsdfModules[slot]->getBSDFProgramGroup(), &records[callablesRecords + slot]
-        ));
-
-    for (std::size_t slot = 0; slot < edfModules.size(); ++slot)
-        optixCheck(optixSbtRecordPackHeader(
-            edfModules[slot]->getEDFProgramGroup(),
-            &records[callablesRecords + bsdfModules.size() + slot]
-        ));
+    for (std::size_t slot = 0; slot < numCallables; ++slot)
+        optixCheck(optixSbtRecordPackHeader(callables[slot], &records[callablesRecords + slot]));
 
     records_.copyFromHost(records, deletionQueue_);
 

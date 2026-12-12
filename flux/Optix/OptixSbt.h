@@ -5,7 +5,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 
 #include "flux/Core/Object.h"
@@ -16,7 +15,6 @@
 
 namespace flux {
 class OptixMegaKernelModule;
-class OptixShaderModule;
 
 /// \brief Owns the records for the current OptiX pipeline.
 class OptixSbt final : private Noncopyable {
@@ -26,17 +24,8 @@ public:
     explicit OptixSbt(DeletionQueue &deletionQueue) noexcept
         : deletionQueue_(deletionQueue), records_(deletionQueue.getStream()) {}
 
-    /// \brief Rebuilds the table for the groups of \p module and \p bsdfModules.
-    ///
-    /// \param bsdfModules In slot order: slot \c s is callables record \c s, which holds the
-    ///        BSDF callable.
-    /// \param edfModules In EDF slot order: EDF slot \c e is callables record \c s + \c e, where
-    ///        \c s is the number of \p bsdfModules.
-    void build(
-        OptixMegaKernelModule const &module,
-        std::span<std::shared_ptr<OptixShaderModule const> const> bsdfModules,
-        std::span<std::shared_ptr<OptixShaderModule const> const> edfModules
-    );
+    /// \brief Packs callable records in pipeline slot order.
+    void build(OptixMegaKernelModule const &module, std::span<OptixProgramGroup const> callables);
 
     /// \brief Returns the populated shader binding table.
     [[nodiscard]] OptixShaderBindingTable const &getTable() const noexcept { return table_; }

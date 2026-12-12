@@ -26,6 +26,7 @@
 #include "flux/Optix/OptixHandler.h"
 #include "flux/Optix/OptixLaunchParams.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
+#include "flux/Optix/OptixProgram.h"
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/AdaptiveSampling.h"
@@ -157,10 +158,6 @@ struct OptixHandler::pImpl final {
     [[nodiscard]] std::uint64_t
     evaluateAdaptiveConvergence(OptixAccumulationBuffer::pImpl &buffer, std::uint64_t pixelCount);
 
-    /// \brief Uploads \p params and launches a one-dimensional grid.
-    /// \pre The session's primary context is current.
-    void launch(OptixLaunchParams const &params, std::uint32_t size);
-
     /// \brief Returns the stream shared by this backend's device resources.
     [[nodiscard]] cudaStream_t getStream() const noexcept { return session.getStream(); }
 
@@ -252,13 +249,6 @@ void OptixHandler::pImpl::sync() {
     deletionQueue.deleteFinished();
     optixContext.sync();
     syncedVersion = version;
-}
-
-void OptixHandler::pImpl::launch(OptixLaunchParams const &params, std::uint32_t size) {
-    launchParams.copyFromHost({&params, 1}, deletionQueue);
-    optixContext.launch(
-        getStream(), devicePointer(launchParams.data()), sizeof(OptixLaunchParams), size
-    );
 }
 
 OptixHandler::OptixHandler(
@@ -432,7 +422,10 @@ RenderStats OptixHandler::pImpl::render(
         .shaderReorder = moduleSpec.shaderReorder,
         .hasEnvMap = moduleSpec.hasEnvMap,
     };
-    launch(params, launchSize);
+    launchParams.copyFromHost({&params, 1}, deletionQueue);
+    optixContext.getPathProgram().launch(
+        getStream(), devicePointer(launchParams.data()), sizeof(params), launchSize
+    );
 
     if (usesAdaptive) {
         launchLinearKernel(
