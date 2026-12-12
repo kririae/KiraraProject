@@ -55,7 +55,7 @@ public:
     /// If \c render throws, \p buffer keeps its samples or has none.
     ///
     /// \throw kira::Anyhow If Embree fails.
-    /// \return The camera paths that ran, and the time that the backend took.
+    /// \return The statistics of the batch. See \c RenderStats.
     RenderStats
     render(Camera const &camera, EmbreeAccumulationBuffer &buffer, std::uint32_t samples);
 

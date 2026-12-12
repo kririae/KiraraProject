@@ -5,6 +5,7 @@
 
 #include "flux/Embree/EmbreeLaunchParams.h"
 #include "flux/Integrator/CameraSampling.h"
+#include "flux/Integrator/GuideIntegrator.h"
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Sampling/SamplerImpl.h"
 #include "flux/Scene/AdaptiveSampling.h"
@@ -23,6 +24,12 @@ struct EmbreeEvaluator {
         std::abort();
     }
 
+    [[noreturn]] static BSDFGuideSample sampleShaderGuide(
+        std::uint32_t, ShadingContext const &, Vec3f const &, float, Vec2f const &
+    ) noexcept {
+        std::abort();
+    }
+
     /// Never runs: sync throws on a scene with a shader EDF.
     [[noreturn]] static Spectrum
     evaluateShaderEDF(std::uint32_t, Vec2f const &, Vec3f const &, Vec3f const &) noexcept {
@@ -36,9 +43,38 @@ struct EmbreeEvaluator {
     }
 };
 
+namespace {
+constexpr auto bsdfDispatcher = BSDF::Dispatcher{.types = allBSDFTypes};
+constexpr auto edfDispatcher = EDF::Dispatcher{.types = edfTypeBit(EDFType::Constant)};
+
+void traceGuides(
+    EmbreeLaunchParams const &params, CameraRaySample const &camera, Spectrum &albedo, Vec3f &normal
+) noexcept {
+    auto const integrator = GuideIntegrator{
+        .maxDepth = params.integrator.maxDepth,
+        .filterGlossy = params.integrator.filterGlossy,
+        .bsdfDispatcher = bsdfDispatcher,
+        .edfDispatcher = edfDispatcher,
+    };
+    auto state = GuideState{camera};
+    while (state.depth < integrator.maxDepth) {
+        EmbreeContext::Hit hit;
+        if (!params.scene.intersect(state.ray, hit)) {
+            integrator.onMiss<EmbreeEvaluator>(state, params.scene.lightSampler.table.envMap);
+            break;
+        }
+        auto const isect = params.scene.makeSurfaceInteraction(state.ray, hit);
+        if (!integrator.onSurfaceHit<EmbreeEvaluator>(
+                state, params.scene.table, isect, hit.preliminary.distance
+            ))
+            break;
+    }
+    albedo = albedo + state.albedo;
+    normal = normal + state.normal;
+}
+} // namespace
+
 void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) noexcept {
-    constexpr auto bsdfDispatcher = BSDF::Dispatcher{.types = allBSDFTypes};
-    constexpr auto edfDispatcher = EDF::Dispatcher{.types = edfTypeBit(EDFType::Constant)};
     auto const resolution = Vec2u{params.film.width, params.film.height};
     auto const pixel = Vec2u{
         static_cast<std::uint32_t>(linearIndex % params.film.width),
@@ -56,6 +92,11 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
             params.camera, params.sampler, pixel, params.getSampleIndex(batchIndex), resolution,
             params.targetSamples
         );
+        if (params.film.hasGuides())
+            traceGuides(params, camera, albedoSum, normalSum);
+        if (!params.film.hasPathOutputs())
+            continue;
+
         auto state = PathState::fromCameraRay(camera);
 
         while (state.active) {
@@ -78,36 +119,20 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                     state, params.scene, edfDispatcher, primitive, isect, wo
                 );
             if (isPrimary) {
-                normalSum = normalSum + isect.shadingNormal;
                 depthSum = depthSum + Vec2f{params.camera.getDepth(isect.position), 1.0F};
                 if (params.accumulatedSamples == 0 && batchIndex == 0) {
                     params.film.set<ObjectIdChannel>(pixel, primitive.objectId);
                     params.film.set<InstanceIdChannel>(pixel, primitive.instanceId);
                 }
             }
-            if (!primitive.hasBSDF()) {
-                params.integrator.onSurfaceHit(state);
+            if (!primitive.hasBSDF() || !writesColor || !params.integrator.canContinue(state))
                 break;
-            }
 
-            auto const writesAlbedo = isPrimary && params.film.hasChannel<AlbedoChannel>();
-            auto const continues = writesColor && params.integrator.canContinue(state);
-            if (!continues && !writesAlbedo) {
-                params.integrator.onSurfaceHit(state);
-                break;
-            }
-
-            auto directLight = DirectLightSample{};
-            if (continues) {
-                directLight = params.integrator.sampleDirectLight<EmbreeEvaluator>(
-                    state, params.scene, edfDispatcher,
-                    {
-                        .position = isect.position,
-                        .normal = isect.geometricNormal,
-                    },
-                    params.scene.lightSampler.table.envMap != nullptr
-                );
-            }
+            auto const directLight = params.integrator.sampleDirectLight<EmbreeEvaluator>(
+                state, params.scene, edfDispatcher,
+                {.position = isect.position, .normal = isect.geometricNormal},
+                params.scene.lightSampler.table.envMap != nullptr
+            );
 
             auto candidate = DirectLightCandidate{};
             {
@@ -127,13 +152,6 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                 auto const result = bsdfDispatcher.execute<EmbreeEvaluator>(
                     bsdf, ctx, localWo, localLightWi, directLight.pdf > 0.0F, uLobe, uDirection
                 );
-
-                if (writesAlbedo)
-                    albedoSum = albedoSum + result.sample.weight;
-                if (!continues) {
-                    params.integrator.onSurfaceHit(state);
-                    break;
-                }
 
                 candidate = params.integrator.makeDirectLightCandidate(
                     state.throughput, directLight, result.evaluation

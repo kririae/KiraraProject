@@ -230,7 +230,7 @@ RenderStats EmbreeHandler::pImpl::render(
         clearBuffer(buffer, usesAdaptive);
 
     std::uint64_t renderedPaths{0};
-    if (buffer.getSpec().channels != FilmChannels::None) {
+    if (params.film.hasRenderOutputs()) {
         auto const activeMask =
             usesAdaptive
                 ? std::span<std::uint8_t const>{buffer.activeMask.data(), buffer.activeMask.size()}
