@@ -12,7 +12,6 @@
 #include "ImageWithUnreadableMipLevel.h"
 #include "InMemoryFileSystem.h"
 #include "TestUtils.h"
-#include "WhiteImageWithBlackMipLevel.h"
 #include "flux/Core/ResolvedPath.h"
 #include "flux/IO/ImageIO.h"
 #include "flux/Optix/DeviceBuffer.h"
@@ -298,9 +297,10 @@ TEST_F(OptixImageTextureTests, FiltersMipLevels) {
 
 TEST_F(OptixImageTextureTests, ReadsTheMipLevelsOfTheFile) {
     // Level 1 is black, where a resample of the white level 0 would be white.
-    auto const imagePath = path("optix-authored-mips.exr");
-    flux::test::writeWhiteImageWithBlackMipLevel(imagePath);
-    build(imagePath, "linear", "linear");
+    build(
+        std::filesystem::path{FLUX_TEST_FIXTURES_DIR} / "Shared/Textures/WhiteWithBlackMip.exr",
+        "linear", "linear"
+    );
 
     auto const value = sample({0.5F, 0.5F}, false, {1.0F, 0.0F}, {0.0F, 1.0F});
     EXPECT_FLOAT_EQ(value.x(), 0.0F);

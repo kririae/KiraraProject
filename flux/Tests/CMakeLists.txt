@@ -57,7 +57,7 @@ find_program(FLUX_TEST_UV uv)
 if(FLUX_TEST_UV)
     set(flux_uv_python ${FLUX_TEST_UV} run --frozen --project ${CMAKE_CURRENT_SOURCE_DIR}/Integration python)
     set(flux_render_output ${CMAKE_CURRENT_BINARY_DIR}/Integration)
-    set(flux_analytic_cases white_sphere checker mtlx_checker zero_samples)
+    set(flux_analytic_cases white_sphere checker mtlx_checker magnification zero_samples)
     set(flux_optix_only_cases mtlx_cbox mtlx_checker)
     set(flux_reference_cases)
     if(KRR_FLUX_TEST_REFERENCES)
@@ -280,13 +280,11 @@ target_compile_definitions(
 
 krr_add_test(
     flux Optix ImageTextureTests
-    SOURCES OptixImageTextureTests.cu WhiteImageWithBlackMipLevel.cpp ImageWithUnreadableMipLevel.cpp
+    SOURCES OptixImageTextureTests.cu ImageWithUnreadableMipLevel.cpp
     HARD_DEPENDENCIES flux)
 target_compile_definitions(
     flux.Optix.ImageTextureTests PRIVATE FLUX_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Fixtures"
                                          FLUX_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/OptixImageTextureTests")
-target_include_directories(
-    flux.Optix.ImageTextureTests PRIVATE $<TARGET_PROPERTY:OpenImageIO::OpenImageIO,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(flux.Optix.ImageTextureTests PRIVATE OpenEXR::OpenEXR)
 
 krr_add_test(

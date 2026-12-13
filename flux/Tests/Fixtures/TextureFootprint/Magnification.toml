@@ -1,0 +1,23 @@
+# Each pixel covers a fraction of a texel at the hit. Level 0 is white and level 1 is black.
+[camera]
+position = [0.0, 0.0, 0.05]
+look_at = [0.0, 0.0, 0.0]
+ref_up = [0.0, 1.0, 0.0]
+fov = 32.0
+
+[film]
+resolution = [64, 64]
+num_samples = 64
+
+[integrator]
+type = "path"
+max_depth = 2
+rr_depth = 8
+
+[envmap]
+scale = [1.0, 1.0, 1.0]
+
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/CheckerPlane.ply"
+bsdf = { type = "diffuse", R = { type = "image", path = "../Shared/Textures/WhiteWithBlackMip.exr", color_space = "linear" } }
