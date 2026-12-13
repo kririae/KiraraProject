@@ -13,7 +13,7 @@ target_link_libraries(flux_cli PRIVATE argparse::argparse flux flux_mtlx flux_wa
 # ----------------------------------------------------------
 # layoutDir holds flux and its resources as they are installed, and flux finds its resources
 # relative to itself.
-set(layoutDir "${CMAKE_CURRENT_BINARY_DIR}/layout")
+set(layoutDir "${CMAKE_BINARY_DIR}")
 set(dataDir "${CMAKE_INSTALL_DATADIR}/flux")
 file(RELATIVE_PATH dataFromBin "/${CMAKE_INSTALL_BINDIR}" "/${dataDir}")
 
