@@ -19,7 +19,11 @@ namespace {
 } // namespace
 
 Ref<Sampler> Sampler::create(TXContext &tx, kira::Properties const &props) {
-    auto const type = props.use_or<std::string>("type", "independent");
+    // NOTE(zike): The KISS and high-quality sampler currently. We
+    // dont use z02m3 because it is not naturally compatible with adaptive
+    // sampling.
+    auto const type = props.use_or<std::string>("type", "q02m3");
+
     if (type == "independent")
         return tx.create<IndependentSampler>(props);
     if (type == "sobol")

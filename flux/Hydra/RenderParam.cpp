@@ -21,7 +21,7 @@ namespace {
 flux::Ref<flux::Context> makeContext() {
     auto context = flux::Context::create(std::make_unique<HdFLuxArFileSystem>());
     context->setActiveIntegrator(context->create<flux::PathIntegrator>(kira::Properties{}));
-    context->setActiveSampler(context->create<flux::IndependentSampler>(kira::Properties{}));
+    context->setActiveSampler(context->create<flux::Q02M3Sampler>(kira::Properties{}));
     return context;
 }
 

@@ -86,7 +86,7 @@
         label   "Sampler"
         type    string
         size    1
-        default { "independent" }
+        default { "q02m3" }
         parmtag { "uiscope" "viewport" }
         parmtag { "usdvaluetype" "token" }
         menu {
