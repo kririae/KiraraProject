@@ -1,6 +1,7 @@
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Optix/OptixContext.cuh"
 #include "flux/Optix/OptixEvaluator.cuh"
+#include "flux/Optix/OptixInteraction.cuh"
 #include "flux/Optix/OptixLaunchParams.cuh"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/FilmImpl.h"
@@ -57,10 +58,12 @@ struct ShadowQuery {
     flux::PathState &state, flux::OptixContext::Impl::Hit const &hit, std::uint32_t index
 ) noexcept {
     auto const sampleWeight = optixLaunchParams.getSampleWeight();
-    auto const &isect = hit.surface;
+
     // NVCC generates a faster path when the unpacked footprint stays in this scope.
+    auto const &isect = optixLaunchParams.scene.makeSurfaceInteraction(state.getRay(), hit);
     auto footprint = state.footprint.unpack();
-    footprint.propagate(optixHitObjectGetRayTmax());
+    footprint.propagate(hit.preliminary.distance);
+
     auto const &primitive = optixLaunchParams.scene.table.getPrimitive(isect.primitiveIndex);
     auto const isPrimary = state.depth == 0;
     auto const wo = -state.rayDirection;
@@ -92,6 +95,7 @@ struct ShadowQuery {
     auto const frame = flux::Frame{isect.shadingNormal};
     auto const localWo = frame.toLocal(wo);
     auto const localLightWi = frame.toLocal(directLight.wi);
+
     // Split the sample before the BSDF dispatch. NVCC generates a much slower launch when the
     // direction is built in the dispatched call's arguments.
     auto const u = state.sampler.get3D(flux::SampleUse::Bsdf, state.depth);
@@ -135,10 +139,9 @@ struct ShadowQuery {
 KIRA_DEVICE __forceinline__ void step(flux::PathState &state, std::uint32_t index) noexcept {
     auto query = ShadowQuery{};
     flux::OptixContext::Impl::Hit hit;
-    // Reorder on every hit, primary ones included. Guarding this on depth would give the shading
-    // two static predecessors, one per continuation, so the compiler would emit a second copy of
-    // it, and the guard would stop being warp-uniform once lanes claim new chunks.
-    if (optixLaunchParams.scene.intersect(state.getRay(), hit, optixLaunchParams.shaderReorder))
+    auto const ray = state.getRay();
+
+    if (optixLaunchParams.scene.intersect(ray, hit, optixLaunchParams.shaderReorder))
         query = shade(state, hit, index);
     else if (optixLaunchParams.hasEnvMap)
         optixLaunchParams.integrator.onMiss<OptixEvaluator>(state, optixLaunchParams.scene);
@@ -169,6 +172,8 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
         do
             step(state, index);
         while (state.active);
+
+        //
         auto const sample = optixLaunchParams.getLaunchSample(index);
         flux::Spectrum *colorTarget{optixLaunchParams.film.channels.get<flux::ColorChannel>().data};
         if (optixLaunchParams.classAColor != nullptr &&
@@ -182,6 +187,7 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
             atomicAdd(&destination[2], weighted.z());
         }
 
+        //
         if (optixLaunchParams.activePixels != nullptr)
             index = claimActivePath();
         else if (++index % chunkSize == 0)

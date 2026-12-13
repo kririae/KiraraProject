@@ -30,10 +30,13 @@ OptixContext::Impl::intersect(Ray const &ray, Hit &hit, bool shaderReorder) cons
         /* sbtStride =       */ 1,
         /* missSbtIndex =    */ 0);
     // clang-format on
+
     if (!optixHitObjectIsHit())
         return false;
+
     auto const primitiveIndex = optixHitObjectGetInstanceId();
     auto const &primitive = table.getPrimitive(primitiveIndex);
+
     if (shaderReorder) {
         // Sort by the SBT record, then by the slot of a shader BSDF. Every other hit hints 0.
         auto const hint =
@@ -43,25 +46,35 @@ OptixContext::Impl::intersect(Ray const &ray, Hit &hit, bool shaderReorder) cons
         optixReorder(hint, shaderBSDFSlotBits);
     }
 
-    // Capture the world-space interaction while the outgoing hit object provides its transform.
-    auto const &geometry = table.getGeometry(primitive.getGeometryIndex());
     auto const barycentrics = optixHitObjectGetTriangleBarycentrics();
-    auto const preliminary = PreliminaryIntersection{
-        .distance = optixHitObjectGetRayTmax(),
-        .coordinates = {barycentrics.x, barycentrics.y},
-        .elementIndex = optixHitObjectGetPrimitiveIndex(),
-    };
     hit = {
-        .surface = optix::makeSurfaceInteraction(
-            geometry, preliminary, primitiveIndex, ray, [](Vec3f const &normal) noexcept {
-        auto const transformed = optixHitObjectTransformNormalFromObjectToWorldSpace(
-            make_float3(normal.x(), normal.y(), normal.z())
-        );
-        return Vec3f{transformed.x, transformed.y, transformed.z};
-    }
-        ),
+        .preliminary =
+            {
+                .distance = optixHitObjectGetRayTmax(),
+                .coordinates = {barycentrics.x, barycentrics.y},
+                .elementIndex = optixHitObjectGetPrimitiveIndex(),
+            },
+        .primitiveIndex = primitiveIndex,
     };
+
     return true;
+}
+
+[[nodiscard]] inline KIRA_DEVICE SurfaceInteraction
+OptixContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept {
+    auto const &prim = table.getPrimitive(hit.primitiveIndex);
+    auto const &geom = table.getGeometry(prim.getGeometryIndex());
+
+    return flux::optix::makeSurfaceInteraction(
+        /* geometry=       */ geom,
+        /* preliminary=    */ hit.preliminary,
+        /* primitiveIndex= */ hit.primitiveIndex,
+        /* ray=            */ ray,
+        /* transformNormalToWorld= */
+        [&](flux::Vec3f const &normal) {
+        return this->transformNormalToWorld(hit.primitiveIndex, normal);
+    }
+    );
 }
 
 KIRA_DEVICE inline bool

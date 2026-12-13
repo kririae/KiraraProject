@@ -19,6 +19,7 @@ template <typename GeometryImpl, typename TransformNormalFn>
     std::uint32_t primitiveIndex, Ray const &ray, TransformNormalFn &&transformNormalToWorld
 ) noexcept {
     auto const geometryInteraction = geometry.computeInteraction(preliminary);
+
     // A parameterization gradient maps a position offset to a uv offset, so it is a covector
     // and transforms by the inverse transpose, exactly like a normal.
     auto const uvGradU = transformNormalToWorld(geometryInteraction.uvGradU);

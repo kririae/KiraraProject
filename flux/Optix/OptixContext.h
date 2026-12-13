@@ -16,6 +16,7 @@
 #include "flux/Optix/OptixImageTexture.h"
 #include "flux/Optix/OptixLightSampler.h"
 #include "flux/Optix/OptixShaderBinding.h"
+#include "flux/Scene/Geometry.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTable.h"
 #include "flux/Shading/Interaction.h"
@@ -73,7 +74,8 @@ private:
 /// before its next sync.
 struct OptixContext::Impl {
     struct Hit {
-        SurfaceInteraction surface;
+        PreliminaryIntersection preliminary;
+        std::uint32_t primitiveIndex;
     };
 
     /// Top-level instance acceleration structure, or null when the scene has no instance.
@@ -105,10 +107,15 @@ struct OptixContext::Impl {
 public:
     /// \brief Finds the closest surface hit for \p ray.
     ///
-    /// Reordering groups hits before their surface data is materialized. Returns
-    /// false when the scene is empty or the ray misses.
+    /// Returns false when the scene is empty or the ray misses.
     [[nodiscard]] KIRA_DEVICE bool
     intersect(Ray const &ray, Hit &hit, bool shaderReorder) const noexcept;
+
+    /// \brief Reconstructs a world-space interaction for an OptiX hit.
+    ///
+    /// \note The OptixContext variant of flux::optix::makeSurfaceInteraction
+    [[nodiscard]] KIRA_DEVICE SurfaceInteraction
+    makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept;
 
     /// \brief Returns whether \p ray reaches its endpoint without obstruction.
     ///

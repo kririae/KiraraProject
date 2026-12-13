@@ -21,8 +21,10 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
             integrator.onMiss<OptixEvaluator>(state, params.scene.lightSampler.table.envMap);
             break;
         }
+
+        auto const &isect = params.scene.makeSurfaceInteraction(state.ray, hit);
         if (!integrator.onSurfaceHit<OptixEvaluator>(
-                state, params.scene.table, hit.surface, optixHitObjectGetRayTmax()
+                state, params.scene.table, isect, hit.preliminary.distance
             ))
             break;
     }
