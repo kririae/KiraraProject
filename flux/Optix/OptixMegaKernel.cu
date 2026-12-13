@@ -157,6 +157,23 @@ KIRA_DEVICE __forceinline__ void step(flux::PathState &state, std::uint32_t inde
         state.radiance = state.radiance + query.contribution;
 }
 
+///
+KIRA_DEVICE __forceinline__ void
+accumulateRadiance(std::uint32_t pathIndex, flux::Spectrum const &radiance) noexcept {
+    auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
+    flux::Spectrum *colorTarget{optixLaunchParams.film.channels.get<flux::ColorChannel>().data};
+    if (optixLaunchParams.classAColor != nullptr &&
+        flux::isAdaptiveClassASample(sample.accumulatedSampleIndex))
+        colorTarget = optixLaunchParams.classAColor;
+    if (colorTarget != nullptr) {
+        flux::Spectrum const weighted{radiance * optixLaunchParams.getSampleWeight()};
+        flux::Spectrum &destination{colorTarget[sample.pixelIndex]};
+        atomicAdd(&destination[0], weighted.x());
+        atomicAdd(&destination[1], weighted.y());
+        atomicAdd(&destination[2], weighted.z());
+    }
+}
+
 } // namespace
 
 extern "C" __global__ void __miss__megakernel() {} // NOLINT
@@ -168,26 +185,16 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
                                                   : optixGetLaunchIndex().x * chunkSize
     };
     while (index < optixLaunchParams.pathCount) {
+        // (1)
         auto state = startPath(index);
         do
             step(state, index);
         while (state.active);
 
-        //
-        auto const sample = optixLaunchParams.getLaunchSample(index);
-        flux::Spectrum *colorTarget{optixLaunchParams.film.channels.get<flux::ColorChannel>().data};
-        if (optixLaunchParams.classAColor != nullptr &&
-            flux::isAdaptiveClassASample(sample.accumulatedSampleIndex))
-            colorTarget = optixLaunchParams.classAColor;
-        if (colorTarget != nullptr) {
-            flux::Spectrum const weighted{state.radiance * optixLaunchParams.getSampleWeight()};
-            flux::Spectrum &destination{colorTarget[sample.pixelIndex]};
-            atomicAdd(&destination[0], weighted.x());
-            atomicAdd(&destination[1], weighted.y());
-            atomicAdd(&destination[2], weighted.z());
-        }
+        // (2)
+        accumulateRadiance(index, state.radiance);
 
-        //
+        // (3)
         if (optixLaunchParams.activePixels != nullptr)
             index = claimActivePath();
         else if (++index % chunkSize == 0)
