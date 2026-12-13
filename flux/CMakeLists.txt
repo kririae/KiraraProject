@@ -110,6 +110,7 @@ add_library(
     Optix/OptixLightSampler.cu
     Optix/OptixMegaKernelIr.cpp
     Optix/OptixMegaKernelModule.cpp
+    Optix/OptixPathTable.cpp
     Optix/OptixProgram.cpp
     Optix/OptixSbt.cpp
     Optix/OptixTextureObject.cpp

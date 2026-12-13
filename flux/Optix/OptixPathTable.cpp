@@ -1,0 +1,20 @@
+#include "flux/Optix/OptixPathTable.h"
+
+namespace flux {
+OptixPathTable::OptixPathTable(cudaStream_t stream, std::uint32_t capacity)
+    : packets_(stream), count_(stream) {
+    packets_.resize(ColumnCount * std::size_t{capacity});
+    count_.resize(1);
+    clear();
+}
+
+void OptixPathTable::clear() { count_.zero(); }
+
+OptixPathTable::Impl OptixPathTable::getImpl() noexcept {
+    return {
+        .packets = packets_.data(),
+        .count = count_.data(),
+        .capacity = static_cast<std::uint32_t>(packets_.size() / ColumnCount),
+    };
+}
+} // namespace flux
