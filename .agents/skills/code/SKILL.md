@@ -10,7 +10,23 @@ Code tests its design. Where the design forces complexity into the code, fix the
 - Write each mechanism, such as the ownership of a resource or a dispatch over a closed set of types, as its [precedents and references](../design/SKILL.md) write it, in the idioms of its language. A project writes each mechanism one way.
 - Each check, branch, flag, lock, and layer serves a [promise](../tests/SKILL.md). What no promise needs goes.
 - Write `auto` where the right-hand side names the type, as in `auto const shape = Shape::make(x, y, z);`. Spell the type where the right-hand side does not show it, such as the call of a free function whose result type matters to the reader.
-- Code is read more often than it is written. Keep complex logic near the left margin, keep each function at one level of detail, and mark the paragraphs of a function or a class with blank lines, braces, and access specifiers. What the code cannot say goes in a [comment](../comments/SKILL.md).
+- Keep complex logic near the left margin and each function at one level of detail. Group class members under access specifiers. What the code cannot say goes in a [comment](../comments/SKILL.md).
+
+## Paragraphs
+
+Separate related steps with a blank line. A bare `//` can mark a larger break between groups of paragraphs. Braces show where the reader can forget temporary values.
+
+```cpp
+{
+    Vec3 const relativeVelocity = velocity - wind;
+    Vec3 const acceleration = gravity + dragAcceleration(relativeVelocity);
+    velocity += acceleration * dt;
+}
+
+position += velocity * dt;
+```
+
+Here the reader can see that position uses the updated velocity. Extract a function when its name and contract let the reader skip the body. Keep consecutive steps together if the reader would have to trace inputs and outputs across the call.
 
 ## Steps
 
@@ -54,12 +70,11 @@ Code tests its design. Where the design forces complexity into the code, fix the
 
 ## Bad structure
 
-- `if (ok) {` forty lines `} else { return error; }`. Return early, and keep the main path at the left margin.
-- An `else` after a `return`. It nests the rest for nothing.
-- A search loop inside a loop inside a loop. A function named for what the inner loops find flattens it.
-- A function that reads a file and blends pixels in the same loop. A function works at one level of detail.
-- A function that parses, checks, and renders with no blank line between the steps. Its paragraphs run together.
-- A build file with no blank line between its targets. Its blocks run together.
-- A guard that holds a lock to the end of a long function. Braces around the lines that need it end the lock there, and mark a paragraph.
-- A class that declares its data between its functions. A reader must search the whole class for its state.
-- A variable declared forty lines before its first use. Declare it where it is first used, in the smallest scope.
+- Forty lines inside `if (ok)` before the error return. Return early.
+- An `else` after a `return`. It adds nesting.
+- A search three loops deep. Extract the inner search into a named function.
+- Reading files and blending pixels in one loop mixes levels of detail.
+- Build targets run together without blank lines.
+- A lock held past its last use. Scope the guard with braces.
+- Scattered fields hide the state of a class.
+- A variable declared far from first use. Give it the smallest scope.
