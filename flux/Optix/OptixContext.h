@@ -117,6 +117,10 @@ public:
     [[nodiscard]] KIRA_DEVICE SurfaceInteraction
     makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept;
 
+    /// \brief Returns the shader BSDF slot for the given BSDF index.
+    [[nodiscard]] KIRA_DEVICE std::uint32_t
+    getShaderBSDFSlot(std::uint32_t bsdfIndex) const noexcept;
+
     /// \brief Returns whether \p ray reaches its endpoint without obstruction.
     ///
     /// Only instances whose visibility mask shares a bit with \p mask can block \p ray. A zero

@@ -39,10 +39,7 @@ OptixContext::Impl::intersect(Ray const &ray, Hit &hit, bool shaderReorder) cons
 
     if (shaderReorder) {
         // Sort by the SBT record, then by the slot of a shader BSDF. Every other hit hints 0.
-        auto const hint =
-            primitive.hasBSDF() && table.getBSDF(primitive.getBSDFIndex()).type == BSDFType::Shader
-                ? shaderBSDFBindings[primitive.getBSDFIndex()].slot
-                : 0U;
+        auto const hint = primitive.hasBSDF() ? getShaderBSDFSlot(primitive.getBSDFIndex()) : 0U;
         optixReorder(hint, shaderBSDFSlotBits);
     }
 
@@ -75,6 +72,11 @@ OptixContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) const
         return this->transformNormalToWorld(hit.primitiveIndex, normal);
     }
     );
+}
+
+[[nodiscard]] inline KIRA_DEVICE std::uint32_t
+OptixContext::Impl::getShaderBSDFSlot(std::uint32_t bsdfIndex) const noexcept {
+    return shaderBSDFBindings[bsdfIndex].slot;
 }
 
 KIRA_DEVICE inline bool
