@@ -48,8 +48,11 @@ public:
         return computePipelineSupported_;
     }
 
-    /// \brief Returns whether OptiX ray queries are available.
+    /// \brief Returns whether the ray query extension is enabled on the device context.
     [[nodiscard]] bool supportsRayQuery() const noexcept { return rayQuerySupported_; }
+
+    /// \brief Returns whether the device context supports ray queries in ray generation programs.
+    [[nodiscard]] bool supportsRayQueryInRaygen() const noexcept { return rayQueryInRaygen_; }
 
 private:
     struct EmptyState {};
@@ -69,5 +72,6 @@ private:
     std::uint32_t estimatedResidentThreads_{};
     bool computePipelineSupported_{};
     bool rayQuerySupported_{};
+    bool rayQueryInRaygen_{};
 };
 } // namespace flux

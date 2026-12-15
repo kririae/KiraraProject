@@ -31,6 +31,32 @@ namespace {
     return extensionSupport;
 }
 
+[[nodiscard]] bool enableRayQuery(OptixDeviceContext context) {
+    auto const result = detail::optixRayQuerySetEnable(context, 1);
+    if (result == OPTIX_ERROR_NOT_SUPPORTED || result == OPTIX_ERROR_UNSUPPORTED_ABI_VERSION)
+        return false;
+    optixCheck(result);
+    return true;
+}
+
+[[nodiscard]] OptixDeviceContext
+tryCreateRaygenContext(detail::RayQueryExtensionSupport const &support) {
+    if (!support.createRaygenContext)
+        return nullptr;
+
+    OptixDeviceContextOptions options{};
+    OptixDeviceContext context{};
+    auto result = support.createRaygenContext(nullptr, &options, &context);
+    if (result == OPTIX_SUCCESS) {
+        result = detail::optixRayQuerySetEnable(context, 1);
+        if (result == OPTIX_SUCCESS)
+            return context;
+        optixCheck(optixDeviceContextDestroy(context));
+    }
+    LogDebug("OptixDeviceSession: raygen queries unavailable ({})", optixGetErrorName(result));
+    return nullptr;
+}
+
 /// \brief Estimates how many megakernel threads \p properties keeps resident.
 [[nodiscard]] std::uint32_t estimateResidentThreads(cudaDeviceProp const &properties) noexcept {
     auto const perSM = std::min(
@@ -74,10 +100,20 @@ OptixDeviceSession::OptixDeviceSession(int deviceOrdinal) : OptixDeviceSession(E
     std::uint64_t threshold{std::numeric_limits<std::uint64_t>::max()};
     cudaCheck(cudaMemPoolSetAttribute(memoryPool_, cudaMemPoolAttrReleaseThreshold, &threshold));
 
-    detail::RayQueryExtensionSupport const extensionSupport = initOptixOnce();
+    auto const support = initOptixOnce();
+    computePipelineSupported_ = support.computePipeline;
 
-    OptixDeviceContextOptions options{};
-    optixCheck(optixDeviceContextCreate(nullptr, &options, &context_));
+    context_ = tryCreateRaygenContext(support);
+    if (context_) {
+        rayQuerySupported_ = true;
+        rayQueryInRaygen_ = true;
+    } else {
+        OptixDeviceContextOptions options{};
+        optixCheck(optixDeviceContextCreate(nullptr, &options, &context_));
+        if (support.rayQuery)
+            rayQuerySupported_ = enableRayQuery(context_);
+    }
+
     optixCheck(optixDeviceContextSetLogCallback(
         context_, +[](unsigned int level, char const *tag, char const *message, void *) {
         auto text = std::string_view{message};
@@ -100,21 +136,6 @@ OptixDeviceSession::OptixDeviceSession(int deviceOrdinal) : OptixDeviceSession(E
         }
     }, nullptr, 4
     ));
-
-    computePipelineSupported_ = extensionSupport.computePipeline;
-    if (extensionSupport.rayQuery) {
-        auto const result = detail::optixRayQuerySetEnable(context_, 1);
-        if (result == OPTIX_SUCCESS) {
-            rayQuerySupported_ = true;
-        } else if (
-            result == OPTIX_ERROR_NOT_SUPPORTED || result == OPTIX_ERROR_UNSUPPORTED_ABI_VERSION
-        ) {
-            LogDebug("OptixDeviceSession: ray queries unavailable ({})", optixGetErrorName(result));
-            rayQuerySupported_ = false;
-        } else {
-            optixCheck(result);
-        }
-    }
 }
 
 OptixDeviceSession::~OptixDeviceSession() {

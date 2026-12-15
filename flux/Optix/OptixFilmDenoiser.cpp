@@ -28,6 +28,9 @@ struct OptixFilmDenoiser::pImpl final {
     /// destroyed. It is empty unless a pImpl constructor or destructor is running.
     std::optional<CudaContextGuard> cudaContextGuard;
 
+    /// The denoiser uses the SDK ABI on the session's CUDA primary context.
+    OptixDeviceContext context{};
+
     /// Null, or an AOV denoiser with albedo and normal guides, set up for the resolution.
     OptixDenoiser denoiser{};
     DeviceBuffer<std::byte> state;
@@ -46,14 +49,14 @@ OptixFilmDenoiser::pImpl::pImpl(OptixDeviceSession const &deviceSession, Vec2u d
     : pImpl(EmptyState{}, deviceSession, denoiserResolution) {
     cudaContextGuard.emplace(session.getPrimaryContext());
 
+    OptixDeviceContextOptions contextOptions{};
+    optixCheck(optixDeviceContextCreate(nullptr, &contextOptions, &context));
     auto const options = OptixDenoiserOptions{
         .guideAlbedo = 1,
         .guideNormal = 1,
         .denoiseAlpha = OPTIX_DENOISER_ALPHA_MODE_COPY,
     };
-    optixCheck(
-        optixDenoiserCreate(session.get(), OPTIX_DENOISER_MODEL_KIND_AOV, &options, &denoiser)
-    );
+    optixCheck(optixDenoiserCreate(context, OPTIX_DENOISER_MODEL_KIND_AOV, &options, &denoiser));
 
     OptixDenoiserSizes sizes{};
     optixCheck(
@@ -71,11 +74,12 @@ OptixFilmDenoiser::pImpl::pImpl(OptixDeviceSession const &deviceSession, Vec2u d
 
 OptixFilmDenoiser::pImpl::~pImpl() {
     cudaContextGuard.emplace(session.getPrimaryContext(), std::nothrow);
-    if (!denoiser)
-        return;
-
-    cudaCheck<false>(cudaStreamSynchronize(session.getStream()));
-    optixCheck<false>(optixDenoiserDestroy(denoiser));
+    if (denoiser) {
+        cudaCheck<false>(cudaStreamSynchronize(session.getStream()));
+        optixCheck<false>(optixDenoiserDestroy(denoiser));
+    }
+    if (context)
+        optixCheck<false>(optixDeviceContextDestroy(context));
 }
 
 OptixImage2D OptixFilmDenoiser::pImpl::toOptixImage(Vec3f const *channel) const noexcept {

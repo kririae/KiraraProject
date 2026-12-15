@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cuda.h>
+#include <optix_function_table.h>
 #include <optix_types.h>
 
 #include <cstddef>
@@ -74,9 +75,10 @@ inline OptixRayQueryFunctionTable rayQueryTable{};
 struct RayQueryExtensionSupport {
     bool computePipeline{};
     bool rayQuery{};
+    decltype(OptixFunctionTable::optixDeviceContextCreate) createRaygenContext{};
 };
 
-/// \brief Probes OptiX extension tables 18001 and 19001 independently from \p optixLibraryHandle.
+/// \brief Probes the optional OptiX entry points without replacing the SDK function table.
 [[nodiscard]] inline RayQueryExtensionSupport
 probeRayQueryExtensions(void *optixLibraryHandle) noexcept {
     if (!optixLibraryHandle) {
@@ -122,6 +124,14 @@ probeRayQueryExtensions(void *optixLibraryHandle) noexcept {
         probedRayQuery.optixRayQuerySetEnable && probedRayQuery.optixRayQueryGetEnable) {
         rayQueryTable = probedRayQuery;
         support.rayQuery = true;
+
+        // The OptiX 9.1 context accepts queries in compute pipelines. Raygen also needs the
+        // experimental context creation entry. All other calls use the SDK table.
+        if constexpr (OPTIX_ABI_VERSION == 118 && sizeof(OptixFunctionTable) == 480) {
+            OptixFunctionTable table{};
+            if (query(122, 0, nullptr, nullptr, &table, sizeof(table)) == OPTIX_SUCCESS)
+                support.createRaygenContext = table.optixDeviceContextCreate;
+        }
     } else {
         rayQueryTable = {};
     }
