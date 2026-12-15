@@ -16,14 +16,15 @@
 #endif
 
 namespace flux {
-KIRA_DEVICE inline bool
-OptixContext::Impl::intersect(Ray const &ray, Hit &hit, bool shaderReorder) const noexcept {
+KIRA_DEVICE inline bool OptixContext::Impl::intersect(
+    Ray const &ray, Hit &hit, bool shaderReorder, unsigned int mask
+) const noexcept {
 #if defined(FLUX_USE_RAY_QUERY)
-    if (!traversable)
+    if (!traversable || mask == 0U)
         return false;
 
     auto query{optix::RayQuery::trace(
-        traversable, ray, 255U, OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT
+        traversable, ray, mask, OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT
     )};
     while (query.proceed()) {}
     if (!query.hasCommittedHit())
@@ -41,7 +42,7 @@ OptixContext::Impl::intersect(Ray const &ray, Hit &hit, bool shaderReorder) cons
         /* tmin =            */ ray.minDistance,
         /* tmax =            */ ray.maxDistance,
         /* rayTime =         */ 0.0F,
-        /* visibilityMask =  */ 255,
+        /* visibilityMask =  */ mask,
         /* rayFlags =        */ OPTIX_RAY_FLAG_DISABLE_ANYHIT |
                                OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT,
         /* sbtOffset =       */ 0,

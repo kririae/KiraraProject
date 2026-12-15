@@ -7,6 +7,7 @@
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Optix/OptixCallableLaunchParams.h"
 #include "flux/Optix/OptixContext.h"
+#include "flux/Optix/OptixPathTable.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Film.h"
@@ -56,8 +57,7 @@ struct OptixLaunchParams {
     /// Planned samples per pixel for the accumulation, or 0 if unknown.
     std::uint64_t targetSamples;
 
-    /// Next unclaimed chunk index, or next unclaimed compacted active-path slot when
-    /// \c activePixels is non-null.
+    /// Camera claim counter after the initial assignment, or null for no camera work.
     std::uint32_t *nextChunk;
 
     /// Per-pixel Class A color buffer, or null when adaptive sampling does not run.
@@ -91,6 +91,20 @@ struct OptixLaunchParams {
 
     /// Whether the scene has an active environment map.
     bool hasEnvMap;
+
+    /// Cleared output for incoming paths and hits awaiting Shader BSDF evaluation.
+    /// Each camera claim must cover one path. Reserve a slot per launch lane.
+    /// To drain all work in a launch, reserve a slot for each input path.
+    /// An empty view keeps the entire path on the lane.
+    OptixPathTable::Impl suspendedPaths{};
+
+    /// Unshaded Shader BSDF hits from a completed launch of this batch with the same sampler.
+    /// A consumer leaves camera work unbound. Any suspension output must be a separate table.
+    OptixPathTable::Impl pathsToResume{};
+
+    /// Zeroed claim counter for \c pathsToResume, or null for no input.
+    /// Failed claims can advance the counter beyond the 32-bit slot range.
+    unsigned long long *nextInputSlot{};
 
 public:
     /// \brief Maps a compacted active-path slot to its full launch path index.

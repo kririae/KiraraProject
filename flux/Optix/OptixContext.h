@@ -108,9 +108,10 @@ struct OptixContext::Impl {
 public:
     /// \brief Finds the closest surface hit for \p ray.
     ///
-    /// Returns false when the scene is empty or the ray misses.
+    /// Only instances whose visibility mask shares a bit with \p mask can be hit.
+    /// A zero mask always misses.
     [[nodiscard]] KIRA_DEVICE bool
-    intersect(Ray const &ray, Hit &hit, bool shaderReorder) const noexcept;
+    intersect(Ray const &ray, Hit &hit, bool shaderReorder, unsigned int mask = 255) const noexcept;
 
     /// \brief Reconstructs a world-space interaction for an OptiX hit.
     ///
