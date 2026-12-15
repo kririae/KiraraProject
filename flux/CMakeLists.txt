@@ -238,8 +238,8 @@ endfunction()
 # ----------------------------------------------------------
 # OptiX IR
 # ----------------------------------------------------------
-function(flux_embed_kernel target kernel)
-    add_library(${target} OBJECT Optix/Optix${kernel}.cu)
+function(flux_embed_kernel target kernel source)
+    add_library(${target} OBJECT ${source})
     set_target_properties(${target} PROPERTIES CUDA_OPTIX_COMPILATION ON)
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
     target_link_libraries(${target} PRIVATE kira::Vecteur OptiX::OptiX)
@@ -251,8 +251,10 @@ function(flux_embed_kernel target kernel)
         FILES "$<TARGET_OBJECTS:${target}>")
 endfunction()
 
-flux_embed_kernel(flux_megakernel_ir MegaKernel)
-flux_embed_kernel(flux_guide_ir GuideKernel)
+flux_embed_kernel(flux_megakernel_ir MegaKernel Optix/OptixMegaKernel.cu)
+flux_embed_kernel(flux_ray_query_kernel_ir RayQueryKernel Optix/OptixMegaKernel.cu)
+target_compile_definitions(flux_ray_query_kernel_ir PRIVATE FLUX_USE_RAY_QUERY)
+flux_embed_kernel(flux_guide_ir GuideKernel Optix/OptixGuideKernel.cu)
 
 # ----------------------------------------------------------
 # Licenses

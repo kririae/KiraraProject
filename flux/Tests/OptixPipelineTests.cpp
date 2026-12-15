@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <limits>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "SceneUtils.h"
@@ -17,6 +18,7 @@
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixFilmDenoiser.h"
 #include "flux/Optix/OptixHandler.h"
+#include "flux/Optix/OptixMegaKernelIr.h"
 #include "flux/Optix/OptixSbt.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/Camera.h"
@@ -103,6 +105,45 @@ struct NoisyScene {
     return scene;
 }
 } // namespace
+
+TEST(OptixPipelineTests, RayQueriesMatchTraversalOnTheSameSession) {
+    if (!flux::test::hasCudaMemoryPoolSupport())
+        GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
+
+    flux::OptixDeviceSession const session{0};
+    if (!session.supportsRayQueryInRaygen()) {
+        EXPECT_THROW((void)flux::getOptixRayQueryKernelIr(session), kira::Anyhow);
+        return;
+    }
+
+    NoisyScene const scene{makeNoisyScene()};
+    // The camera looks down at the diffuse triangle. Only secondary rays see the blocker.
+    {
+        auto blocker{triangleData()};
+        blocker.vertices = flux::test::sharedBuffer(
+            flux::Vec3f{-4.0F, -4.0F, 2.0F}, flux::Vec3f{0.0F, 4.0F, 2.0F},
+            flux::Vec3f{4.0F, -4.0F, 2.0F}
+        );
+        auto const mesh{scene.context->create<flux::TriangleMesh>(std::move(blocker))};
+        auto const bsdf{scene.context->create<flux::DiffuseBSDF>(kira::Properties{})};
+        (void)scene.context->create<flux::Primitive>(primitiveProperties(*mesh, *bsdf));
+    }
+
+    auto const render{[&](std::span<char const> ir) {
+        flux::OptixHandler handler{session, scene.context, ir};
+        flux::OptixAccumulationBuffer buffer{
+            session, flux::FilmSpec{flux::Vec2u{8, 8}, flux::FilmChannels::Color}
+        };
+        handler.render(*scene.camera, buffer, 8);
+        return downloadColor(buffer);
+    }};
+
+    auto const traverse{flux::getOptixMegaKernelIr()};
+    auto const query{flux::getOptixRayQueryKernelIr(session)};
+    ASSERT_NE(traverse.data(), query.data());
+    auto const expected{render(traverse)};
+    expectNear(expected, render(query));
+}
 
 TEST(OptixPipelineTests, RendersNothingForZeroSamples) {
     if (!flux::test::hasCudaMemoryPoolSupport())

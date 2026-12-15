@@ -11,9 +11,27 @@
 #include "flux/Scene/LightSamplingImpl.h"
 #include "flux/Shading/EDF.h"
 
+#if defined(FLUX_USE_RAY_QUERY)
+#include "flux/Optix/OptixRayQuery.cuh"
+#endif
+
 namespace flux {
 KIRA_DEVICE inline bool
 OptixContext::Impl::intersect(Ray const &ray, Hit &hit, bool shaderReorder) const noexcept {
+#if defined(FLUX_USE_RAY_QUERY)
+    if (!traversable)
+        return false;
+
+    auto query{optix::RayQuery::trace(
+        traversable, ray, 255U, OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT
+    )};
+    while (query.proceed()) {}
+    if (!query.hasCommittedHit())
+        return false;
+
+    std::uint32_t const primitiveIndex{query.getCommittedInstanceId()};
+    hit.preliminary = query.getCommittedIntersection();
+#else
     // A branch around a traversal would give every continuation its own copy of the loop.
     // clang-format off
     optixTraverse(
@@ -34,7 +52,8 @@ OptixContext::Impl::intersect(Ray const &ray, Hit &hit, bool shaderReorder) cons
     if (!optixHitObjectIsHit())
         return false;
 
-    auto const primitiveIndex = optixHitObjectGetInstanceId();
+    std::uint32_t const primitiveIndex{optixHitObjectGetInstanceId()};
+#endif
     auto const &primitive = table.getPrimitive(primitiveIndex);
 
     if (shaderReorder) {
@@ -43,17 +62,15 @@ OptixContext::Impl::intersect(Ray const &ray, Hit &hit, bool shaderReorder) cons
         optixReorder(hint, shaderBSDFSlotBits);
     }
 
+#if !defined(FLUX_USE_RAY_QUERY)
     auto const barycentrics = optixHitObjectGetTriangleBarycentrics();
-    hit = {
-        .preliminary =
-            {
-                .distance = optixHitObjectGetRayTmax(),
-                .coordinates = {barycentrics.x, barycentrics.y},
-                .elementIndex = optixHitObjectGetPrimitiveIndex(),
-            },
-        .primitiveIndex = primitiveIndex,
+    hit.preliminary = {
+        .distance = optixHitObjectGetRayTmax(),
+        .coordinates = {barycentrics.x, barycentrics.y},
+        .elementIndex = optixHitObjectGetPrimitiveIndex(),
     };
-
+#endif
+    hit.primitiveIndex = primitiveIndex;
     return true;
 }
 
@@ -81,6 +98,9 @@ OptixContext::Impl::getShaderBSDFSlot(std::uint32_t bsdfIndex) const noexcept {
 
 KIRA_DEVICE inline bool
 OptixContext::Impl::isVisible(Ray const &ray, unsigned int mask) const noexcept {
+#if defined(FLUX_USE_RAY_QUERY)
+    return optix::isVisible(traversable, ray, mask);
+#else
     // clang-format off
     optixTraverse(
         /* handle =          */ traversable,
@@ -98,6 +118,7 @@ OptixContext::Impl::isVisible(Ray const &ray, unsigned int mask) const noexcept 
         /* missSbtIndex =    */ 0);
     // clang-format on
     return !optixHitObjectIsHit();
+#endif
 }
 
 KIRA_DEVICE inline Vec3f OptixContext::Impl::transformPointToWorld(

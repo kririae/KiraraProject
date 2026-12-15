@@ -25,6 +25,7 @@ struct FLuxCLIOptions {
     std::optional<std::uint32_t> chunkSize;
     AdaptiveSamplingSpec adaptiveSampling{};
     RenderBackend backend{RenderBackend::Optix};
+    bool useRayQuery{};
     spdlog::level::level_enum logLevel{spdlog::level::warn};
 };
 

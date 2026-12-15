@@ -19,6 +19,7 @@
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixHandler.h"
+#include "flux/Optix/OptixMegaKernelIr.h"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Film.h"
@@ -104,7 +105,11 @@ int run(int argc, char **argv) {
                 "OptixDeviceSession: estimated resident threads {}",
                 session.getEstimatedResidentThreads()
             );
-            flux::OptixHandler handler{session, scene.context};
+            auto const ir{
+                options.useRayQuery ? flux::getOptixRayQueryKernelIr(session)
+                                    : flux::getOptixMegaKernelIr()
+            };
+            flux::OptixHandler handler{session, scene.context, ir};
             if (options.launchWaves)
                 handler.setLaunchWaves(*options.launchWaves);
             flux::OptixAccumulationBuffer buffer{

@@ -21,6 +21,9 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
             "show logs at this level or higher: 'trace', 'debug', 'info', 'warning', or 'error'; "
             "default: 'warning'"
         );
+    program.add_argument("--ray-query")
+        .flag()
+        .help("use inline ray queries for OptiX path and shadow rays (default: optixTraverse)");
     program.add_argument("--launch-waves")
         .scan<'g', double>()
         .help(
@@ -79,6 +82,10 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
         else
             throw kira::Anyhow("backend must be 'optix' or 'embree', got '{}'", *backend);
     }
+
+    options.useRayQuery = program.get<bool>("--ray-query");
+    if (options.useRayQuery && options.backend != RenderBackend::Optix)
+        throw kira::Anyhow("--ray-query requires the OptiX backend");
 
     if (auto level = program.present<std::string>("--log-level")) {
         if (*level == "trace")
