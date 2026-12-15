@@ -117,7 +117,9 @@ TEST(OptixGeometryPoolTests, AddsAndRemovesMeshesInBatches) {
     auto const indexed = meshes[1]->getContextId();
 
     flux::DeletionQueue deletionQueue(device.stream);
-    flux::OptixGeometryPool pool(device.context, deletionQueue);
+    flux::OptixGeometryPool pool(
+        device.context, deletionQueue, flux::test::getCurrentCudaMemoryPool()
+    );
     pool.add(meshes);
     EXPECT_TRUE(pool.contains(plain));
     EXPECT_TRUE(pool.contains(indexed));

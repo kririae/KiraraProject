@@ -111,10 +111,11 @@ struct OptixContext::pImpl final : private CudaStreamMixin {
 public:
     pImpl(
         Context &context, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-        std::span<char const> megaKernelIr
+        cudaMemPool_t memoryPool, std::span<char const> megaKernelIr
     )
         : CudaStreamMixin(deletionQueue.getStream()), context(context),
-          deviceContext(deviceContext), deletionQueue(deletionQueue), megaKernelIr(megaKernelIr) {}
+          deviceContext(deviceContext), deletionQueue(deletionQueue), memoryPool(memoryPool),
+          megaKernelIr(megaKernelIr) {}
 
     ~pImpl() {
         // Work on the stream may still use the texture objects and programs, and they are not
@@ -128,6 +129,7 @@ public:
     Context &context;
     OptixDeviceContext deviceContext;
     DeletionQueue &deletionQueue;
+    cudaMemPool_t memoryPool;
 
 public:
     // Geometry. Arrays and GASes are memoized by mesh ID. The table is rebuilt on every sync.
@@ -135,11 +137,11 @@ public:
     /// Makes the pool hold exactly the live meshes, then places each at its geometry index.
     void syncGeometry();
 
-    OptixGeometryPool geometryPool{deviceContext, deletionQueue};
+    OptixGeometryPool geometryPool{deviceContext, deletionQueue, memoryPool};
 
     /// GAS of each geometry index, for the IAS. An index without a live mesh holds zero.
     std::vector<OptixTraversableHandle> gases;
-    DeviceBuffer<Geometry::Impl> geometries{getStream()};
+    DeviceBuffer<Geometry::Impl> geometries{getStream(), memoryPool};
 
 public:
     // Tables. Rebuilt on every sync.
@@ -148,9 +150,9 @@ public:
     void buildTables();
 
     SceneTableData table;
-    DeviceBuffer<Primitive::Impl> primitives{getStream()};
-    DeviceBuffer<BSDF::Impl> bsdfs{getStream()};
-    DeviceBuffer<EDF::Impl> edfs{getStream()};
+    DeviceBuffer<Primitive::Impl> primitives{getStream(), memoryPool};
+    DeviceBuffer<BSDF::Impl> bsdfs{getStream(), memoryPool};
+    DeviceBuffer<EDF::Impl> edfs{getStream(), memoryPool};
 
 public:
     // Textures. Images are memoized by ImageAsset ID. Texture objects and the table are rebuilt
@@ -166,7 +168,7 @@ public:
     /// arrays they sample.
     std::vector<CudaTextureObject> textureObjects;
 
-    DeviceBuffer<OptixImageTexture> imageTextures{getStream()};
+    DeviceBuffer<OptixImageTexture> imageTextures{getStream(), memoryPool};
 
 public:
     // Shaders. Modules are memoized by ShaderAsset ID. The rest is rebuilt on every sync.
@@ -184,10 +186,10 @@ public:
     /// The ID of the asset at each EDF slot.
     std::vector<std::size_t> shaderEDFSlotIds;
 
-    DeviceBuffer<std::uint32_t> shaderWords{getStream()};
-    DeviceBuffer<std::uint32_t> shaderTextureIndices{getStream()};
-    DeviceBuffer<OptixShaderBinding> shaderBSDFBindings{getStream()};
-    DeviceBuffer<OptixShaderBinding> shaderEDFBindings{getStream()};
+    DeviceBuffer<std::uint32_t> shaderWords{getStream(), memoryPool};
+    DeviceBuffer<std::uint32_t> shaderTextureIndices{getStream(), memoryPool};
+    DeviceBuffer<OptixShaderBinding> shaderBSDFBindings{getStream(), memoryPool};
+    DeviceBuffer<OptixShaderBinding> shaderEDFBindings{getStream(), memoryPool};
     unsigned int shaderBSDFSlotBits{};
 
 public:
@@ -207,19 +209,21 @@ public:
     /// Rebuilds the IAS over the visible primitives.
     void buildIas();
 
-    OptixIas ias{deletionQueue};
-    DeviceBuffer<std::uint32_t> instanceIndices{getStream()};
+    OptixIas ias{deletionQueue, memoryPool};
+    DeviceBuffer<std::uint32_t> instanceIndices{getStream(), memoryPool};
 
 public:
     // Lights.
-    OptixLightSampler lightSampler{deletionQueue};
+    OptixLightSampler lightSampler{deletionQueue, memoryPool};
 };
 
 OptixContext::OptixContext(
     Context &context, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-    std::span<char const> megaKernelIr
+    cudaMemPool_t memoryPool, std::span<char const> megaKernelIr
 )
-    : pImpl_(std::make_unique<pImpl>(context, deviceContext, deletionQueue, megaKernelIr)) {}
+    : pImpl_(
+          std::make_unique<pImpl>(context, deviceContext, deletionQueue, memoryPool, megaKernelIr)
+      ) {}
 
 OptixContext::~OptixContext() = default;
 
@@ -492,7 +496,8 @@ void OptixContext::pImpl::syncPrograms(CompileStats &stats) {
     }
     auto const start = std::chrono::steady_clock::now();
     pathProgram = std::make_unique<OptixProgram>(
-        deviceContext, deletionQueue, pathModule, std::move(bsdfModules), std::move(edfModules)
+        deviceContext, deletionQueue, memoryPool, pathModule, std::move(bsdfModules),
+        std::move(edfModules)
     );
     stats.linkTime = std::chrono::steady_clock::now() - start;
 }
@@ -510,7 +515,7 @@ OptixProgram const &OptixContext::getGuideProgram() {
         );
     }
     pImpl_->guideProgram = std::make_unique<OptixProgram>(
-        pImpl_->deviceContext, pImpl_->deletionQueue, pImpl_->guideModule,
+        pImpl_->deviceContext, pImpl_->deletionQueue, pImpl_->memoryPool, pImpl_->guideModule,
         pImpl_->pathProgram->getBSDFModules(), pImpl_->pathProgram->getEDFModules()
     );
     auto const elapsed = std::chrono::steady_clock::now() - start;

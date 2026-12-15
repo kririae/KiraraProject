@@ -117,8 +117,12 @@ protected:
         std::span<flux::Vec2f const> uvs, bool point = false, flux::Vec2f duvdx = {},
         flux::Vec2f duvdy = {}
     ) const {
-        flux::DeviceBuffer<flux::Vec2f> deviceUVs(cudaStreamPerThread);
-        flux::DeviceBuffer<flux::Vec4f> deviceSamples(cudaStreamPerThread);
+        flux::DeviceBuffer<flux::Vec2f> deviceUVs(
+            cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+        );
+        flux::DeviceBuffer<flux::Vec4f> deviceSamples(
+            cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+        );
         deviceUVs.copyFromHostAndWait(uvs);
         deviceSamples.resize(uvs.size());
         flux::launchLinearKernel(
@@ -151,7 +155,9 @@ protected:
     flux::OptixImagePool pool{deletionQueue};
     flux::CudaTextureObject filtered;
     flux::CudaTextureObject point;
-    flux::DeviceBuffer<flux::OptixImageTexture> textures{cudaStreamPerThread};
+    flux::DeviceBuffer<flux::OptixImageTexture> textures{
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    };
 };
 
 struct ImageStorageCase {

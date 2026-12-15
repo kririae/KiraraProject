@@ -13,7 +13,7 @@
 namespace flux {
 template <typename Channel> struct AccumulatedChannel {
     using ChannelType = Channel;
-    explicit AccumulatedChannel(cudaStream_t stream) noexcept : buffer(stream) {}
+    AccumulatedChannel(cudaStream_t stream, cudaMemPool_t pool) noexcept : buffer(stream, pool) {}
 
     DeviceBuffer<typename Channel::Value> buffer;
 };

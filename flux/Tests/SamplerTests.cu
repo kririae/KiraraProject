@@ -361,7 +361,9 @@ TEST(SamplerTests, DispatchesDeterministicPixelSequences) {
 
     auto context = flux::Context::create();
     auto const sampler = context->create<flux::Sampler>(kira::Properties{});
-    flux::DeviceBuffer<SamplerResult> deviceResult(cudaStreamPerThread);
+    flux::DeviceBuffer<SamplerResult> deviceResult(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     deviceResult.resize(1);
     sampleIndependentSampler<<<1, 1, 0, cudaStreamPerThread>>>(
         sampler->getImpl(), deviceResult.data()
@@ -741,7 +743,9 @@ TEST(SamplerTests, SobolMatchesOnHostAndDevice) {
 
     constexpr int count = 256;
     auto sampler = makeSampler("sobol");
-    flux::DeviceBuffer<SobolDraw> deviceDraws(cudaStreamPerThread);
+    flux::DeviceBuffer<SobolDraw> deviceDraws(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     deviceDraws.resize(count);
     drawSobolOnDevice<<<1, 1, 0, cudaStreamPerThread>>>(sampler, deviceDraws.data(), count);
     flux::cudaCheck(cudaGetLastError());

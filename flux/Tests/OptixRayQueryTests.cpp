@@ -32,8 +32,11 @@ class RayQueryTestScene final {
 public:
     RayQueryTestScene(flux::OptixDeviceSession const &session, flux::Context const &context)
         : session_(session), cudaContextGuard_(std::in_place, session.getPrimaryContext()),
-          deletionQueue_(session.getStream()), geometryPool_(session.get(), deletionQueue_),
-          geometries_(session.getStream()), primitives_(session.getStream()), ias_(deletionQueue_) {
+          deletionQueue_(session.getStream()),
+          geometryPool_(session.get(), deletionQueue_, session.getMemoryPool()),
+          geometries_(session.getStream(), session.getMemoryPool()),
+          primitives_(session.getStream(), session.getMemoryPool()),
+          ias_(deletionQueue_, session.getMemoryPool()) {
         auto const meshes = context.getObjects<flux::TriangleMesh>();
         std::vector<flux::Ref<flux::TriangleMesh const>> refs(meshes.begin(), meshes.end());
         geometryPool_.add(refs);
@@ -188,11 +191,17 @@ TEST(OptixRayQueryTests, IntersectReconstructsTransformedInteractionAndVisibilit
     std::array<unsigned int, 6> const hostMasks{255U, 0U, 255U, 255U, 255U, 255U};
 
     flux::CudaContextGuard const guard(session.getPrimaryContext());
-    flux::DeviceBuffer<OptixTraversableHandle> deviceTraversables(session.getStream());
-    flux::DeviceBuffer<flux::Ray> deviceRays(session.getStream());
-    flux::DeviceBuffer<unsigned int> deviceMasks(session.getStream());
-    flux::DeviceBuffer<flux::test::IntersectOutput> deviceIntersectOut(session.getStream());
-    flux::DeviceBuffer<std::uint32_t> deviceVisibleOut(session.getStream());
+    flux::DeviceBuffer<OptixTraversableHandle> deviceTraversables(
+        session.getStream(), session.getMemoryPool()
+    );
+    flux::DeviceBuffer<flux::Ray> deviceRays(session.getStream(), session.getMemoryPool());
+    flux::DeviceBuffer<unsigned int> deviceMasks(session.getStream(), session.getMemoryPool());
+    flux::DeviceBuffer<flux::test::IntersectOutput> deviceIntersectOut(
+        session.getStream(), session.getMemoryPool()
+    );
+    flux::DeviceBuffer<std::uint32_t> deviceVisibleOut(
+        session.getStream(), session.getMemoryPool()
+    );
     deviceTraversables.copyFromHostAndWait(hostTraversables);
     deviceRays.copyFromHostAndWait(hostRays);
     deviceMasks.copyFromHostAndWait(hostMasks);
@@ -296,7 +305,9 @@ TEST(OptixRayQueryTests, HandlesNonOpaqueCandidateCommitRejectAndAbort) {
     flux::OptixComputePipeline const pipeline{session, flux::test::rayQueryIrFiles.front().second};
 
     flux::CudaContextGuard const guard(session.getPrimaryContext());
-    flux::DeviceBuffer<flux::test::CandidateModeOutput> deviceOutputs(session.getStream());
+    flux::DeviceBuffer<flux::test::CandidateModeOutput> deviceOutputs(
+        session.getStream(), session.getMemoryPool()
+    );
     deviceOutputs.resize(4);
 
     auto traversable = scene.getTraversable();

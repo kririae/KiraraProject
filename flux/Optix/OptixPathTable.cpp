@@ -1,8 +1,8 @@
 #include "flux/Optix/OptixPathTable.h"
 
 namespace flux {
-OptixPathTable::OptixPathTable(cudaStream_t stream, std::uint32_t capacity)
-    : packets_(stream), count_(stream) {
+OptixPathTable::OptixPathTable(cudaStream_t stream, cudaMemPool_t pool, std::uint32_t capacity)
+    : packets_(stream, pool), count_(stream, pool) {
     packets_.resize(ColumnCount * std::size_t{capacity});
     count_.resize(1);
     clear();

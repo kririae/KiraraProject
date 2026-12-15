@@ -108,9 +108,9 @@ TEST(OptixComputePipelineTests, CopiesSymbolsAndSkipsEmptySpansAndGrids) {
     pipeline.copyFromSymbolAsync("gSymbolBuffer", std::span<std::byte>{}, 0);
 
     flux::CudaContextGuard const guard(session.getPrimaryContext());
-    flux::DeviceBuffer<std::uint32_t> deviceOutput(session.getStream());
+    flux::DeviceBuffer<std::uint32_t> deviceOutput(session.getStream(), session.getMemoryPool());
     deviceOutput.resize(4);
-    flux::DeviceBuffer<std::uint32_t> sentinel(session.getStream());
+    flux::DeviceBuffer<std::uint32_t> sentinel(session.getStream(), session.getMemoryPool());
     std::array<std::uint32_t, 1> const initialSentinel{123U};
     sentinel.copyFromHostAndWait(initialSentinel);
 
@@ -161,8 +161,8 @@ TEST(OptixComputePipelineTests, LaunchesAndCopiesOnExplicitStreamWithDynamicShar
     constexpr std::uint32_t blockSize{256U};
     constexpr std::uint32_t sharedMemoryBytes{1024U * sizeof(std::uint32_t)};
 
-    flux::DeviceBuffer<std::uint32_t> deviceInput(explicitStream.get());
-    flux::DeviceBuffer<std::uint32_t> deviceOutput(explicitStream.get());
+    flux::DeviceBuffer<std::uint32_t> deviceInput(explicitStream.get(), session.getMemoryPool());
+    flux::DeviceBuffer<std::uint32_t> deviceOutput(explicitStream.get(), session.getMemoryPool());
     deviceInput.resize(count);
     deviceOutput.resize(1);
 

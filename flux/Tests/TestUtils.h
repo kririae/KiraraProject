@@ -77,6 +77,15 @@ inline void writeFloatImage(
            supported != 0;
 }
 
+/// \brief Returns the current device's pool for tests without a rendering session.
+[[nodiscard]] inline cudaMemPool_t getCurrentCudaMemoryPool() {
+    int device{};
+    cudaMemPool_t pool{};
+    if (cudaGetDevice(&device) != cudaSuccess || cudaDeviceGetMemPool(&pool, device) != cudaSuccess)
+        throw std::runtime_error("Could not get the current CUDA memory pool");
+    return pool;
+}
+
 /// \brief Blocks a stream until open() is called, the gate is destroyed, or ten seconds pass.
 class StreamGate {
 public:

@@ -32,6 +32,9 @@ public:
     /// \brief Returns the stream used by every dependent resource.
     [[nodiscard]] cudaStream_t getStream() const noexcept { return stream_; }
 
+    /// \brief Returns the private pool for this session's device buffers.
+    [[nodiscard]] cudaMemPool_t getMemoryPool() const noexcept { return memoryPool_; }
+
     /// \brief Returns the estimated number of megakernel threads the device keeps resident.
     [[nodiscard]] std::uint32_t getEstimatedResidentThreads() const noexcept {
         return estimatedResidentThreads_;
@@ -59,6 +62,7 @@ private:
 
     /// Null, or a non-blocking stream in \c primaryContext_.
     cudaStream_t stream_{};
+    cudaMemPool_t memoryPool_{};
 
     /// Null, or an OptiX device context in \c primaryContext_ that reports through the FLux log.
     OptixDeviceContext context_{};

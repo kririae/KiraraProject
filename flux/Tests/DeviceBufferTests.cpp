@@ -25,7 +25,9 @@ TEST(DeviceBufferTests, CopiesAndZerosStorageOnItsBoundStream) {
     std::array<std::uint32_t, 4> output{};
 
     {
-        flux::DeviceBuffer<std::uint32_t> buffer(cudaStreamPerThread);
+        flux::DeviceBuffer<std::uint32_t> buffer(
+            cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+        );
         buffer.copyFromHostAndWait({input.data(), input.size()});
         EXPECT_EQ(cudaStreamQuery(cudaStreamPerThread), cudaSuccess);
         buffer.copyToHost({output.data(), output.size()});
@@ -46,7 +48,9 @@ TEST(DeviceBufferTests, SameSizeResizeIsANoOp) {
     if (!flux::test::hasCudaMemoryPoolSupport())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
-    flux::DeviceBuffer<std::uint32_t> buffer(cudaStreamPerThread);
+    flux::DeviceBuffer<std::uint32_t> buffer(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     buffer.resize(4);
     auto *const allocation = buffer.data();
 
@@ -68,7 +72,9 @@ TEST(DeviceBufferTests, ExplicitOperationsPublishTheirLifetimeStream) {
     std::array<std::uint32_t, 3> const replacement{3, 4, 5};
     std::array<std::uint32_t, 2> output{};
     flux::DeletionQueue legacyDeletionQueue(cudaStreamLegacy);
-    flux::DeviceBuffer<std::uint32_t> buffer(cudaStreamPerThread);
+    flux::DeviceBuffer<std::uint32_t> buffer(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     buffer.resize(input.size());
     flux::cudaCheck(cudaStreamSynchronize(cudaStreamPerThread));
 
@@ -101,7 +107,9 @@ TEST(DeviceBufferTests, RejectedResizePreservesTheAllocation) {
     if (!flux::test::hasCudaMemoryPoolSupport())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
-    flux::DeviceBuffer<std::uint64_t> buffer(cudaStreamPerThread);
+    flux::DeviceBuffer<std::uint64_t> buffer(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     buffer.resize(2);
     auto *const allocation = buffer.data();
     constexpr auto impossibleCount =
@@ -121,7 +129,9 @@ TEST(DeviceBufferTests, FailedFreeLeaksInsteadOfTerminating) {
 
     cudaStream_t stream = nullptr;
     flux::cudaCheck(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
-    auto buffer = std::make_unique<flux::DeviceBuffer<std::uint64_t>>(stream);
+    auto buffer = std::make_unique<flux::DeviceBuffer<std::uint64_t>>(
+        stream, flux::test::getCurrentCudaMemoryPool()
+    );
     buffer->resize(2);
     flux::cudaCheck(cudaStreamSynchronize(stream));
 
@@ -143,7 +153,9 @@ TEST(DeviceBufferTests, MoveTransfersTheAllocationAndStream) {
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
     {
-        flux::DeviceBuffer<std::uint32_t> source(cudaStreamPerThread);
+        flux::DeviceBuffer<std::uint32_t> source(
+            cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+        );
         source.resize(4);
         auto *const allocation = source.data();
 
@@ -151,7 +163,9 @@ TEST(DeviceBufferTests, MoveTransfersTheAllocationAndStream) {
         EXPECT_EQ(moved.data(), allocation);
         EXPECT_EQ(moved.getStream(), cudaStreamPerThread);
 
-        flux::DeviceBuffer<std::uint32_t> target(cudaStreamLegacy);
+        flux::DeviceBuffer<std::uint32_t> target(
+            cudaStreamLegacy, flux::test::getCurrentCudaMemoryPool()
+        );
         target.resize(1);
         target = std::move(moved);
         EXPECT_EQ(target.data(), allocation);
@@ -166,7 +180,9 @@ TEST(DeviceBufferTests, CopyToHostRequiresMatchingStorage) {
     if (!flux::test::hasCudaMemoryPoolSupport())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
-    flux::DeviceBuffer<std::uint32_t> buffer(cudaStreamPerThread);
+    flux::DeviceBuffer<std::uint32_t> buffer(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     buffer.resize(2);
     std::array<std::uint32_t, 1> output{};
 
@@ -209,7 +225,9 @@ TEST(DeviceBufferTests, CopyFromHostReadsTheSourceOnlyDuringTheCall) {
     std::array<std::uint32_t, count> output{};
     {
         flux::DeletionQueue deletionQueue(stream.get());
-        flux::DeviceBuffer<std::uint32_t> buffer(stream.get());
+        flux::DeviceBuffer<std::uint32_t> buffer(
+            stream.get(), flux::test::getCurrentCudaMemoryPool()
+        );
         {
             flux::test::StreamGate gate(stream.get());
             buffer.copyFromHost({source, count}, deletionQueue);
@@ -233,7 +251,7 @@ TEST(DeviceBufferTests, CopyFromHostKeepsASharedSourceAlive) {
 
     Stream stream;
     flux::DeletionQueue deletionQueue(stream.get());
-    flux::DeviceBuffer<std::uint32_t> buffer(stream.get());
+    flux::DeviceBuffer<std::uint32_t> buffer(stream.get(), flux::test::getCurrentCudaMemoryPool());
 
     auto source = flux::test::sharedBuffer<std::uint32_t>(5, 6, 7);
     std::weak_ptr<flux::HostBuffer<std::uint32_t> const> held = source;

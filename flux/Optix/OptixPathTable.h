@@ -19,8 +19,8 @@ public:
     struct Impl;
 
     /// \brief Creates an empty table with room for \p capacity paths on \p stream.
-    /// \pre The stream outlives the table and orders all uses of its storage.
-    OptixPathTable(cudaStream_t stream, std::uint32_t capacity);
+    /// \pre The stream and pool outlive the table. The stream orders all uses of its storage.
+    OptixPathTable(cudaStream_t stream, cudaMemPool_t pool, std::uint32_t capacity);
 
     /// \brief Resets the append count on the table's stream without touching the slots.
     void clear();

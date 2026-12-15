@@ -99,7 +99,7 @@ OptixLightSampler::EnvMapDistribution OptixLightSampler::buildEnvMapDistribution
 ) const {
     auto const extent = image.getImageAsset()->getExtent();
     auto const numPixels = static_cast<std::size_t>(extent.x()) * extent.y();
-    DeviceBuffer<float> weights(getStream());
+    DeviceBuffer<float> weights(getStream(), pool_);
     weights.resize(numPixels);
     launchLinearKernel(
         numPixels,
@@ -125,8 +125,8 @@ OptixLightSampler::EnvMapDistribution OptixLightSampler::buildEnvMapDistribution
         .weightSum = buildCDF2D(
             extent, {hostWeights.data(), hostWeights.size()}, {hostRows.data(), hostRows.size()}
         ),
-        .cdf = DeviceBuffer<float>(getStream()),
-        .rows = DeviceBuffer<float>(getStream()),
+        .cdf = DeviceBuffer<float>(getStream(), pool_),
+        .rows = DeviceBuffer<float>(getStream(), pool_),
     };
     if (distribution.weightSum > 0.0F) {
         distribution.cdf.copyFromHost({hostWeights.data(), hostWeights.size()}, deletionQueue_);

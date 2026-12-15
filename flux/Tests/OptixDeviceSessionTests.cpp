@@ -3,8 +3,10 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
+#include <utility>
 
 #include "OptixComputePipelineTestIr.h"
 #include "SceneUtils.h"
@@ -48,7 +50,9 @@ void expectOperationsLeaveCurrentContext(CUcontext expected) {
         );
         EXPECT_EQ(getCurrentContext(), expected);
 
-        flux::DeviceBuffer<std::uint32_t> symbolOutput(session->getStream());
+        flux::DeviceBuffer<std::uint32_t> symbolOutput(
+            session->getStream(), session->getMemoryPool()
+        );
         {
             flux::CudaContextGuard const guard(session->getPrimaryContext());
             symbolOutput.resize(1);
@@ -103,6 +107,37 @@ void expectOperationsLeaveCurrentContext(CUcontext expected) {
     EXPECT_EQ(getCurrentContext(), expected);
 }
 } // namespace
+
+TEST(OptixDeviceSessionTests, RetainsDeviceStorageInAPrivatePool) {
+    if (!flux::test::hasCudaMemoryPoolSupport())
+        GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
+
+    cudaMemPool_t original{};
+    flux::cudaCheck(cudaDeviceGetMemPool(&original, 0));
+    flux::OptixDeviceSession const session{0};
+    flux::CudaContextGuard const guard(session.getPrimaryContext());
+    cudaMemPool_t current{};
+    flux::cudaCheck(cudaDeviceGetMemPool(&current, 0));
+    EXPECT_EQ(original, current);
+    ASSERT_NE(session.getMemoryPool(), current);
+
+    std::uint64_t threshold{};
+    flux::cudaCheck(cudaMemPoolGetAttribute(
+        session.getMemoryPool(), cudaMemPoolAttrReleaseThreshold, &threshold
+    ));
+    EXPECT_EQ(threshold, std::numeric_limits<std::uint64_t>::max());
+
+    flux::DeviceBuffer<float> source{session.getStream(), session.getMemoryPool()};
+    flux::DeviceBuffer<float> buffer{session.getStream(), current};
+    buffer = std::move(source);
+    buffer.resize(16, cudaStreamPerThread);
+    flux::cudaCheck(cudaStreamSynchronize(buffer.getStream()));
+    CUmemoryPool owner{};
+    flux::cuCheck(cuPointerGetAttribute(
+        &owner, CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE, flux::devicePointer(buffer.data())
+    ));
+    EXPECT_EQ(owner, session.getMemoryPool());
+}
 
 TEST(OptixDeviceSessionTests, LeavesNoCurrentContextWhenCallerHadNone) {
     if (!flux::test::hasCudaMemoryPoolSupport())

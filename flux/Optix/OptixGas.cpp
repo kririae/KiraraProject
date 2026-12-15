@@ -9,7 +9,8 @@
 
 namespace flux {
 std::vector<OptixGas> buildGas(
-    OptixDeviceContext deviceContext, cudaStream_t stream, std::span<OptixBuildInput const> inputs
+    OptixDeviceContext deviceContext, cudaStream_t stream, cudaMemPool_t pool,
+    std::span<OptixBuildInput const> inputs
 ) {
     std::vector<OptixGas> result;
     if (inputs.empty())
@@ -31,17 +32,17 @@ std::vector<OptixGas> buildGas(
     };
 
     // Build every GAS, emitting its compacted size.
-    DeviceBuffer<std::uint64_t> compactedSizes(stream);
+    DeviceBuffer<std::uint64_t> compactedSizes(stream, pool);
     compactedSizes.resize(inputs.size());
     std::vector<OptixGas> built;
     built.reserve(inputs.size());
     for (std::size_t index = 0; index < inputs.size(); ++index) {
-        auto &gas = built.emplace_back(stream);
+        auto &gas = built.emplace_back(stream, pool);
         auto const &input = inputs[index];
         OptixAccelBufferSizes sizes{};
         optixCheck(optixAccelComputeMemoryUsage(deviceContext, &options, &input, 1, &sizes));
 
-        DeviceBuffer<std::byte> temporary(stream);
+        DeviceBuffer<std::byte> temporary(stream, pool);
         temporary.resize(sizes.tempSizeInBytes);
         gas.storage.resize(sizes.outputSizeInBytes);
 
@@ -74,7 +75,7 @@ std::vector<OptixGas> buildGas(
     result.reserve(inputs.size());
     for (std::size_t index = 0; index < built.size(); ++index) {
         auto &gas = built[index];
-        auto &compacted = result.emplace_back(stream);
+        auto &compacted = result.emplace_back(stream, pool);
         if (compactedBytes[index] > 0 && compactedBytes[index] < gas.storage.size()) {
             compacted.storage.resize(static_cast<std::size_t>(compactedBytes[index]));
             optixCheck(optixAccelCompact(

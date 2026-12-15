@@ -4,6 +4,7 @@
 #include <optix_stubs.h>
 
 #include <algorithm>
+#include <limits>
 #include <mutex>
 #include <string_view>
 
@@ -65,6 +66,14 @@ OptixDeviceSession::OptixDeviceSession(int deviceOrdinal) : OptixDeviceSession(E
     );
     estimatedResidentThreads_ = estimateResidentThreads(deviceProperties);
     cudaCheck(cudaStreamCreateWithFlags(&stream_, cudaStreamNonBlocking));
+
+    cudaMemPoolProps props{};
+    props.allocType = cudaMemAllocationTypePinned;
+    props.location = {cudaMemLocationTypeDevice, deviceOrdinal};
+    cudaCheck(cudaMemPoolCreate(&memoryPool_, &props));
+    std::uint64_t threshold{std::numeric_limits<std::uint64_t>::max()};
+    cudaCheck(cudaMemPoolSetAttribute(memoryPool_, cudaMemPoolAttrReleaseThreshold, &threshold));
+
     detail::RayQueryExtensionSupport const extensionSupport = initOptixOnce();
 
     OptixDeviceContextOptions options{};
@@ -118,6 +127,8 @@ OptixDeviceSession::~OptixDeviceSession() {
             cudaCheck<false>(cudaStreamSynchronize(stream_));
         if (context_)
             optixCheck<false>(optixDeviceContextDestroy(context_));
+        if (memoryPool_)
+            cudaCheck<false>(cudaMemPoolDestroy(memoryPool_));
         if (stream_)
             cudaCheck<false>(cudaStreamDestroy(stream_));
     }

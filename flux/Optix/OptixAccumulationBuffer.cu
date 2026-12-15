@@ -40,11 +40,14 @@ OptixAccumulationBuffer::pImpl::pImpl(
     AdaptiveSamplingSpec adaptiveSpec
 )
     : session(deviceSession), cudaContextGuard(std::in_place, deviceSession.getPrimaryContext()),
-      storage(std::in_place, deviceSession.getStream()), classAColor{deviceSession.getStream()},
-      classBColor{deviceSession.getStream()}, activeMask{deviceSession.getStream()},
-      votes{deviceSession.getStream()}, activePixels{deviceSession.getStream()},
-      activeCounter{deviceSession.getStream()}, targetSamples{target},
-      adaptiveSampling{adaptiveSpec} {
+      storage(std::in_place, deviceSession.getStream(), deviceSession.getMemoryPool()),
+      classAColor{deviceSession.getStream(), deviceSession.getMemoryPool()},
+      classBColor{deviceSession.getStream(), deviceSession.getMemoryPool()},
+      activeMask{deviceSession.getStream(), deviceSession.getMemoryPool()},
+      votes{deviceSession.getStream(), deviceSession.getMemoryPool()},
+      activePixels{deviceSession.getStream(), deviceSession.getMemoryPool()},
+      activeCounter{deviceSession.getStream(), deviceSession.getMemoryPool()},
+      targetSamples{target}, adaptiveSampling{adaptiveSpec} {
     detail::checkFilmSpec(spec);
     detail::checkAdaptiveSamplingSpec(adaptiveSampling);
 

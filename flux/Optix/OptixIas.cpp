@@ -65,7 +65,7 @@ void OptixIas::build(OptixDeviceContext deviceContext, std::span<InstanceDesc co
     OptixAccelBufferSizes sizes{};
     optixCheck(optixAccelComputeMemoryUsage(deviceContext, &options, &input, 1, &sizes));
 
-    DeviceBuffer<std::byte> temporary(getStream());
+    DeviceBuffer<std::byte> temporary(getStream(), pool_);
     temporary.resize(sizes.tempSizeInBytes);
     ias_.resize(sizes.outputSizeInBytes);
     iasBounds_.resize(1);

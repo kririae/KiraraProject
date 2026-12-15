@@ -26,7 +26,7 @@ public:
     /// \param edfModules Emission shaders in slot order after the surface shaders.
     /// \pre \p megaKernelModule, each of \p bsdfModules, and each of \p edfModules are not null.
     OptixProgram(
-        OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
+        OptixDeviceContext deviceContext, DeletionQueue &deletionQueue, cudaMemPool_t pool,
         std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
         std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
         std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
@@ -50,7 +50,7 @@ private:
 
     OptixProgram(
         EmptyState, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-        std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
+        cudaMemPool_t pool, std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
         std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
         std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
     ) noexcept;

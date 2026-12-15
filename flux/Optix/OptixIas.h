@@ -37,8 +37,8 @@ public:
         };
     };
 
-    explicit OptixIas(DeletionQueue &deletionQueue) noexcept
-        : CudaStreamMixin(deletionQueue.getStream()), deletionQueue_(deletionQueue) {}
+    OptixIas(DeletionQueue &deletionQueue, cudaMemPool_t pool) noexcept
+        : CudaStreamMixin(deletionQueue.getStream()), deletionQueue_(deletionQueue), pool_(pool) {}
 
     /// \brief Rebuilds the IAS from \p instances.
     ///
@@ -61,9 +61,10 @@ private:
     void clear() noexcept;
 
     DeletionQueue &deletionQueue_;
-    DeviceBuffer<OptixInstance> instances_{getStream()};
-    DeviceBuffer<std::byte> ias_{getStream()};
-    DeviceBuffer<OptixAabb> iasBounds_{getStream()};
+    cudaMemPool_t pool_;
+    DeviceBuffer<OptixInstance> instances_{getStream(), pool_};
+    DeviceBuffer<std::byte> ias_{getStream(), pool_};
+    DeviceBuffer<OptixAabb> iasBounds_{getStream(), pool_};
     OptixAabb iasBoundsStaging_{};
     OptixTraversableHandle handle_{};
 };

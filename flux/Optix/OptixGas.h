@@ -15,7 +15,7 @@ namespace flux {
 /// A triangle GAS does not read its build inputs after the build, so it may
 /// outlive the buffers it was built from.
 struct OptixGas {
-    explicit OptixGas(cudaStream_t stream) noexcept : storage(stream) {}
+    OptixGas(cudaStream_t stream, cudaMemPool_t pool) noexcept : storage(stream, pool) {}
 
     /// Traversable handle of the compacted GAS.
     OptixTraversableHandle handle{};
@@ -29,6 +29,7 @@ struct OptixGas {
 /// \throw kira::Anyhow If an input is not a triangle input, exceeds the device
 ///        limit, or OptiX or CUDA fails.
 [[nodiscard]] std::vector<OptixGas> buildGas(
-    OptixDeviceContext deviceContext, cudaStream_t stream, std::span<OptixBuildInput const> inputs
+    OptixDeviceContext deviceContext, cudaStream_t stream, cudaMemPool_t pool,
+    std::span<OptixBuildInput const> inputs
 );
 } // namespace flux

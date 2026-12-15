@@ -243,8 +243,12 @@ TEST(ShadingTests, EvaluatesAndSamplesDiffuseOnDevice) {
         {}, {0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, 1.0F}, true, 0.5F, {0.5F, 0.5F}
     );
 
-    flux::DeviceBuffer<flux::BSDFEvaluation> evaluation(cudaStreamPerThread);
-    flux::DeviceBuffer<flux::BSDFSample> sample(cudaStreamPerThread);
+    flux::DeviceBuffer<flux::BSDFEvaluation> evaluation(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
+    flux::DeviceBuffer<flux::BSDFSample> sample(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     evaluation.resize(1);
     sample.resize(1);
     flux::launchLinearKernel(
@@ -287,7 +291,9 @@ TEST(ShadingTests, MatchesPrincipledExecutionOnDevice) {
         flux::Vec3f{0.4F, 0.1F, 0.911043F}.normalize(), true, 0.45F, {0.3F, 0.7F}
     );
 
-    flux::DeviceBuffer<flux::BSDFResult> result(cudaStreamPerThread);
+    flux::DeviceBuffer<flux::BSDFResult> result(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     result.resize(1);
     flux::launchLinearKernel(
         1,

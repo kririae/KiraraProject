@@ -15,7 +15,7 @@ void OptixGeometryPool::add(std::span<Ref<TriangleMesh const> const> meshes) {
     std::vector<Entry> entries;
     entries.reserve(meshes.size());
     for (auto const &mesh : meshes) {
-        auto &entry = entries.emplace_back(getStream());
+        auto &entry = entries.emplace_back(getStream(), pool_);
 
         auto const &data = mesh->getData();
         entry.vertices.copyFromHost(data.vertices, deletionQueue_);
@@ -62,7 +62,7 @@ void OptixGeometryPool::add(std::span<Ref<TriangleMesh const> const> meshes) {
         input.triangleArray.numSbtRecords = 1;
         inputs.push_back(input);
     }
-    auto gases = buildGas(deviceContext_, getStream(), inputs);
+    auto gases = buildGas(deviceContext_, getStream(), pool_, inputs);
 
     entries_.reserve(entries_.size() + entries.size());
     for (std::size_t i = 0; i < entries.size(); ++i) {

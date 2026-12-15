@@ -32,7 +32,9 @@ TEST(KernelUtilsTests, AppliesFunctorToEveryLinearIndex) {
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
     constexpr std::size_t elementCount = 257;
-    flux::DeviceBuffer<std::size_t> output(cudaStreamPerThread);
+    flux::DeviceBuffer<std::size_t> output(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     output.resize(elementCount);
 
     flux::launchLinearKernel<64>(

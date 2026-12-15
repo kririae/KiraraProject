@@ -16,8 +16,8 @@ class Context;
 /// \brief Owns the light table and selection distributions used by OptiX.
 class OptixLightSampler final : private Noncopyable, private CudaStreamMixin {
 public:
-    explicit OptixLightSampler(DeletionQueue &deletionQueue) noexcept
-        : CudaStreamMixin(deletionQueue.getStream()), deletionQueue_(deletionQueue) {}
+    OptixLightSampler(DeletionQueue &deletionQueue, cudaMemPool_t pool) noexcept
+        : CudaStreamMixin(deletionQueue.getStream()), deletionQueue_(deletionQueue), pool_(pool) {}
 
     /// \brief Brings the sampler up to date with the lights of \p context.
     ///
@@ -68,28 +68,29 @@ private:
     );
 
     DeletionQueue &deletionQueue_;
+    cudaMemPool_t pool_;
 
     // Host light tables of the last sync.
     LightTableData table_;
 
     // Per-light data.
-    DeviceBuffer<PointLight::Impl> points_{getStream()};
-    DeviceBuffer<float> primVolumeScales_{getStream()};
-    DeviceBuffer<EnvMapLight::Impl> envMap_{getStream()};
+    DeviceBuffer<PointLight::Impl> points_{getStream(), pool_};
+    DeviceBuffer<float> primVolumeScales_{getStream(), pool_};
+    DeviceBuffer<EnvMapLight::Impl> envMap_{getStream(), pool_};
 
     // After each successful sync, set iff the active environment map has an image texture, and
     // then built for its key.
     std::optional<EnvMapDistribution> envMapDistribution_;
 
     // The selection distribution.
-    DeviceBuffer<LightHandle> handles_{getStream()};
-    DeviceBuffer<float> cdf_{getStream()};
-    DeviceBuffer<AliasBin> bins_{getStream()};
-    DeviceBuffer<std::uint32_t> primSlots_{getStream()};
-    DeviceBuffer<float> rootCDF_{getStream()};
-    DeviceBuffer<AliasBin> rootBins_{getStream()};
-    DeviceBuffer<LightTreeNode> treeNodes_{getStream()};
-    DeviceBuffer<std::uint32_t> treeParents_{getStream()};
-    DeviceBuffer<std::uint32_t> treeLeaves_{getStream()};
+    DeviceBuffer<LightHandle> handles_{getStream(), pool_};
+    DeviceBuffer<float> cdf_{getStream(), pool_};
+    DeviceBuffer<AliasBin> bins_{getStream(), pool_};
+    DeviceBuffer<std::uint32_t> primSlots_{getStream(), pool_};
+    DeviceBuffer<float> rootCDF_{getStream(), pool_};
+    DeviceBuffer<AliasBin> rootBins_{getStream(), pool_};
+    DeviceBuffer<LightTreeNode> treeNodes_{getStream(), pool_};
+    DeviceBuffer<std::uint32_t> treeParents_{getStream(), pool_};
+    DeviceBuffer<std::uint32_t> treeLeaves_{getStream(), pool_};
 };
 } // namespace flux

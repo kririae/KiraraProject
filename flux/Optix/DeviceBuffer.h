@@ -41,11 +41,12 @@ public:
     using value_type = T;
 
     /// \brief Constructs an empty buffer bound to \p stream.
-    /// \param stream Stream that will order the buffer's lifetime.
-    explicit DeviceBuffer(cudaStream_t stream) noexcept : CudaStreamMixin(stream) {}
+    /// \pre The borrowed \p pool outlives the buffer and supplies storage across stream changes.
+    DeviceBuffer(cudaStream_t stream, cudaMemPool_t pool) noexcept
+        : CudaStreamMixin(stream), pool_(pool) {}
 
     /// \brief Takes ownership of \p other without synchronizing its stream.
-    DeviceBuffer(DeviceBuffer &&other) noexcept : CudaStreamMixin(other.getStream()) {
+    DeviceBuffer(DeviceBuffer &&other) noexcept : DeviceBuffer(other.getStream(), other.pool_) {
         swap(*this, other);
     }
 
@@ -230,6 +231,7 @@ public:
     friend void swap(DeviceBuffer &lhs, DeviceBuffer &rhs) noexcept {
         using std::swap;
         swap(static_cast<CudaStreamMixin &>(lhs), static_cast<CudaStreamMixin &>(rhs));
+        swap(lhs.pool_, rhs.pool_);
         swap(lhs.data_, rhs.data_);
         swap(lhs.size_, rhs.size_);
     }
@@ -267,10 +269,10 @@ private:
         return cudaSuccess;
     }
 
-    [[nodiscard]] static T *allocate(std::size_t count, cudaStream_t stream) {
+    [[nodiscard]] T *allocate(std::size_t count, cudaStream_t stream) const {
         void *storage = nullptr;
-        cudaCheck(cudaMallocAsync(&storage, count * sizeof(T), stream));
-        KIRA_FORCE_ASSERT(storage != nullptr, "cudaMallocAsync returned null storage");
+        cudaCheck(cudaMallocFromPoolAsync(&storage, count * sizeof(T), pool_, stream));
+        KIRA_FORCE_ASSERT(storage != nullptr, "cudaMallocFromPoolAsync returned null storage");
         return static_cast<T *>(storage);
     }
 
@@ -291,6 +293,7 @@ private:
         return (data_ == nullptr) == (size_ == 0);
     }
 
+    cudaMemPool_t pool_;
     T *data_{};
     std::size_t size_{};
 };

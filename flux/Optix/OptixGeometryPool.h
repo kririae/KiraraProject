@@ -24,9 +24,11 @@ namespace flux {
 /// synchronization.
 class OptixGeometryPool final : private Noncopyable, private CudaStreamMixin {
 public:
-    OptixGeometryPool(OptixDeviceContext deviceContext, DeletionQueue &deletionQueue) noexcept
+    OptixGeometryPool(
+        OptixDeviceContext deviceContext, DeletionQueue &deletionQueue, cudaMemPool_t pool
+    ) noexcept
         : CudaStreamMixin(deletionQueue.getStream()), deviceContext_(deviceContext),
-          deletionQueue_(deletionQueue) {}
+          deletionQueue_(deletionQueue), pool_(pool) {}
 
     /// \brief Uploads \p meshes and builds their GASes in one batch.
     /// \pre No mesh of \p meshes is present, and their IDs are distinct.
@@ -56,10 +58,10 @@ public:
 private:
     /// Device storage of one mesh.
     struct Entry {
-        explicit Entry(cudaStream_t stream)
-            : vertices(stream), triangles(stream), normals(stream), normalIndices(stream),
-              texCoords(stream), texCoordIndices(stream), triangleAreaBins(stream),
-              triangleAreaPDF(stream), gas(stream) {}
+        Entry(cudaStream_t stream, cudaMemPool_t pool)
+            : vertices(stream, pool), triangles(stream, pool), normals(stream, pool),
+              normalIndices(stream, pool), texCoords(stream, pool), texCoordIndices(stream, pool),
+              triangleAreaBins(stream, pool), triangleAreaPDF(stream, pool), gas(stream, pool) {}
 
         DeviceBuffer<Vec3f> vertices;
         DeviceBuffer<Vec3u> triangles;
@@ -75,6 +77,7 @@ private:
 
     OptixDeviceContext deviceContext_;
     DeletionQueue &deletionQueue_;
+    cudaMemPool_t pool_;
     std::unordered_map<std::size_t, Entry> entries_;
 };
 } // namespace flux

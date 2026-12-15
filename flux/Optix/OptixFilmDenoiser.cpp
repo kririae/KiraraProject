@@ -37,8 +37,9 @@ private:
     struct EmptyState {};
 
     pImpl(EmptyState, OptixDeviceSession const &borrowedSession, Vec2u resolution) noexcept
-        : session(borrowedSession), resolution(resolution), state(borrowedSession.getStream()),
-          scratch(borrowedSession.getStream()) {}
+        : session(borrowedSession), resolution(resolution),
+          state(borrowedSession.getStream(), borrowedSession.getMemoryPool()),
+          scratch(borrowedSession.getStream(), borrowedSession.getMemoryPool()) {}
 };
 
 OptixFilmDenoiser::pImpl::pImpl(OptixDeviceSession const &deviceSession, Vec2u denoiserResolution)

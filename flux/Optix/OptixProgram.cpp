@@ -16,13 +16,13 @@
 
 namespace flux {
 OptixProgram::OptixProgram(
-    OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
+    OptixDeviceContext deviceContext, DeletionQueue &deletionQueue, cudaMemPool_t pool,
     std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
     std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
     std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
 )
     : OptixProgram(
-          EmptyState{}, deviceContext, deletionQueue, std::move(megaKernelModule),
+          EmptyState{}, deviceContext, deletionQueue, pool, std::move(megaKernelModule),
           std::move(bsdfModules), std::move(edfModules)
       ) {
     if (!deviceContext_)
@@ -32,14 +32,14 @@ OptixProgram::OptixProgram(
 }
 
 OptixProgram::OptixProgram(
-    EmptyState, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
+    EmptyState, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue, cudaMemPool_t pool,
     std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
     std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
     std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
 ) noexcept
     : deviceContext_(deviceContext), megaKernelModule_(std::move(megaKernelModule)),
       bsdfModules_(std::move(bsdfModules)), edfModules_(std::move(edfModules)),
-      sbt_(deletionQueue) {}
+      sbt_(deletionQueue, pool) {}
 
 OptixProgram::~OptixProgram() {
     if (pipeline_)

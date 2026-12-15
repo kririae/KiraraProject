@@ -26,9 +26,15 @@ TEST(FilmTests, AtomicallyAccumulatesConcurrentSamples) {
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
     constexpr std::size_t sampleCount = 257;
-    flux::DeviceBuffer<flux::Vec3f> normal(cudaStreamPerThread);
-    flux::DeviceBuffer<flux::Vec3f> albedo(cudaStreamPerThread);
-    flux::DeviceBuffer<flux::Spectrum> color(cudaStreamPerThread);
+    flux::DeviceBuffer<flux::Vec3f> normal(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
+    flux::DeviceBuffer<flux::Vec3f> albedo(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
+    flux::DeviceBuffer<flux::Spectrum> color(
+        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
+    );
     normal.resize(1);
     albedo.resize(1);
     color.resize(1);

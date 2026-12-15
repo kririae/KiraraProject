@@ -21,8 +21,8 @@ class OptixSbt final : private Noncopyable {
 public:
     /// \brief Creates an empty shader binding table.
     /// \param deletionQueue All copies run on its stream.
-    explicit OptixSbt(DeletionQueue &deletionQueue) noexcept
-        : deletionQueue_(deletionQueue), records_(deletionQueue.getStream()) {}
+    OptixSbt(DeletionQueue &deletionQueue, cudaMemPool_t pool) noexcept
+        : deletionQueue_(deletionQueue), records_(deletionQueue.getStream(), pool) {}
 
     /// \brief Packs callable records in pipeline slot order.
     void build(OptixMegaKernelModule const &module, std::span<OptixProgramGroup const> callables);

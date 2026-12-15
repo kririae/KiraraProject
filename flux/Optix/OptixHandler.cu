@@ -171,13 +171,13 @@ struct OptixHandler::pImpl final {
     Sampler::Impl sampler{};
     std::uint64_t sampleOffset{};
     PathIntegrator::Impl integrator;
-    DeviceBuffer<OptixLaunchParams> launchParams{getStream()};
+    DeviceBuffer<OptixLaunchParams> launchParams{getStream(), session.getMemoryPool()};
 
     /// Next unclaimed chunk index or compacted active-path slot.
     ///
     /// Zeroed before each launch.
-    DeviceBuffer<std::uint32_t> chunkCounter{getStream()};
-    DeviceBuffer<std::byte> compactionScratch{getStream()};
+    DeviceBuffer<std::uint32_t> chunkCounter{getStream(), session.getMemoryPool()};
+    DeviceBuffer<std::byte> compactionScratch{getStream(), session.getMemoryPool()};
     CudaStreamTimer timer{getStream()};
 
     /// Threads to launch as a multiple of the estimated resident thread count.
@@ -194,7 +194,7 @@ OptixHandler::pImpl::pImpl(
 )
     : context(requireContext(std::move(hostContext))), session(borrowedSession),
       cudaContextGuard(std::in_place, session.getPrimaryContext()),
-      optixContext(*context, session.get(), deletionQueue, megaKernelIr) {
+      optixContext(*context, session.get(), deletionQueue, session.getMemoryPool(), megaKernelIr) {
     chunkCounter.resize(1);
     sync();
     cudaContextGuard.reset();

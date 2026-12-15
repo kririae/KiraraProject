@@ -40,11 +40,12 @@ public:
 private:
     /// \brief Creates an empty OptiX scene for \p context.
     ///
-    /// The host \c Context, OptiX device context, and deletion queue are borrowed from the owning
-    /// handler and must outlive this object. All work runs on the stream of the deletion queue.
+    /// The host \c Context, OptiX device context, pool, and deletion queue are borrowed from the
+    /// owning handler and must outlive this object. All work runs on the stream of the deletion
+    /// queue.
     OptixContext(
         Context &context, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-        std::span<char const> megaKernelIr
+        cudaMemPool_t memoryPool, std::span<char const> megaKernelIr
     );
 
     /// \brief Brings the OptiX scene up to date with the host \c Context.
