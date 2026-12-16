@@ -346,6 +346,7 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
         // Retiring every lane takes a full table. Any other exit exhausts the camera
         // cursor, so a short output also bounds all subsequent waves.
         auto const count{output.getCount()};
+        deletionQueue.deleteFinished();
         if (count < capacity)
             params.nextCameraPath = nullptr;
         return count;
