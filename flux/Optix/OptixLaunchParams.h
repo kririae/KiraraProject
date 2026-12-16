@@ -93,14 +93,20 @@ struct OptixLaunchParams {
     bool hasEnvMap;
 
     /// Cleared output for incoming paths and hits awaiting Shader BSDF evaluation.
-    /// Each camera claim must cover one path. Reserve a slot per launch lane.
+    /// Reserve a slot per launch lane. Multi-path camera chunks require a slot per active path.
     /// To drain all work in a launch, reserve a slot for each input path.
     /// An empty view keeps the entire path on the lane.
     OptixPathTable::Impl suspendedPaths{};
 
+    /// Optional sort key per appended slot, with the same capacity as \c suspendedPaths.
+    std::uint32_t *outputKeys{};
+
     /// Unshaded Shader BSDF hits from a completed launch of this batch with the same sampler.
     /// A consumer leaves camera work unbound. Any suspension output must be a separate table.
     OptixPathTable::Impl pathsToResume{};
+
+    /// Maps each successful input ticket to a slot in \c pathsToResume. Null uses append order.
+    std::uint32_t const *inputOrder{};
 
     /// Zeroed claim counter for \c pathsToResume, or null for no input.
     /// Failed claims can advance the counter beyond the 32-bit slot range.

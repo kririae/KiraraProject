@@ -87,6 +87,11 @@ public:
     /// \pre \p waves is positive.
     void setLaunchWaves(double waves);
 
+    /// \brief Enables or disables regrouping surface hits by shader on later renders.
+    ///
+    /// Disabled by default. The temporary path tables scale with the active paths in a batch.
+    void setWavefrontEnabled(bool enabled) noexcept;
+
     /// \brief Returns whether an exception has escaped \c sync or \c render.
     ///
     /// Once true, it stays true.

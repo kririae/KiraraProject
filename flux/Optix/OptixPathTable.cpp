@@ -10,6 +10,12 @@ OptixPathTable::OptixPathTable(cudaStream_t stream, cudaMemPool_t pool, std::uin
 
 void OptixPathTable::clear() { count_.zero(); }
 
+std::uint32_t OptixPathTable::getCount() {
+    std::uint32_t count{};
+    count_.copyToHost({&count, 1});
+    return count;
+}
+
 OptixPathTable::Impl OptixPathTable::getImpl() noexcept {
     return {
         .packets = packets_.data(),

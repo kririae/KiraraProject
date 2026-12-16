@@ -591,6 +591,53 @@ TEST(OptixShaderTests, AFloorLitByATwoTexelShaderEmitterMatchesOneLitByItsTwoCon
     }
 }
 
+TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixelsAcrossChunkBoundaries) {
+    if (!flux::test::hasCudaMemoryPoolSupport())
+        GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
+
+    auto const context{flux::Context::create()};
+    flux::test::setActiveDefaults(*context);
+    kira::Properties integrator;
+    integrator.set("chunk_size", 3U);
+    context->setActiveIntegrator(context->create<flux::PathIntegrator>(integrator));
+
+    auto const addHalf = [&](float left, float right, flux::ShaderInstance const &shader,
+                             flux::Spectrum const &color) {
+        auto const mesh{context->create<flux::TriangleMesh>(emitterRectangleData(left, right))};
+        auto const primitive{context->create<flux::Primitive>(mesh)};
+        primitive->setBSDF(context->create<flux::ShaderBSDF>(shader.spec, shader.words));
+        primitive->setEDF(makeConstantEDF(*context, color));
+    };
+    auto const generator{flux::MtlxShaderGenerator{FLUX_MATERIALX_DIR}};
+    auto const metal{generator.generate(fullReflectanceConductorDocument(0.5F), "M", {})};
+    ASSERT_TRUE(metal.instance);
+    constexpr flux::Spectrum red{1.0F, 0.0F, 0.0F};
+    constexpr flux::Spectrum green{0.0F, 1.0F, 0.0F};
+    addHalf(-0.5F, 0.0F, generateSmoothDiffuse(), red);
+    addHalf(0.0F, 0.5F, *metal.instance, green);
+
+    // Looking along +Z puts the green half at screen left.
+    auto const camera{flux::Camera::create()};
+    camera->setPosition({0.0F, 0.0F, -1.0F});
+    camera->setLookAt({0.0F, 0.0F, 0.0F});
+    camera->setVerticalFieldOfView(30.0F);
+    flux::OptixDeviceSession const session{0};
+    flux::OptixHandler handler{session, context};
+    handler.setWavefrontEnabled(true);
+    for (double const waves : {2.0, 1e-9}) {
+        handler.setLaunchWaves(waves);
+        flux::OptixAccumulationBuffer buffer{
+            session, flux::FilmSpec{{2, 2}, flux::FilmChannels::Color}
+        };
+        handler.render(*camera, buffer, 4);
+        flux::Film film{buffer.getSpec()};
+        buffer.download(film);
+        auto const colors{film.getChannel<flux::ColorChannel>()};
+        for (std::size_t pixel{}; pixel < colors.size(); ++pixel)
+            EXPECT_EQ(colors[pixel], pixel % 2 == 0 ? green : red) << pixel;
+    }
+}
+
 TEST(OptixShaderTests, ASmoothMaterialXDiffuseReflectsTheEnvironmentTimesItsColor) {
     if (!flux::test::hasCudaMemoryPoolSupport())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";

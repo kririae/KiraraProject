@@ -65,15 +65,22 @@ public:
 
     /// \brief Publishes the current path and its unshaded hit and returns the lane's new phase.
     ///
-    /// Each lane starts with one output slot. Only the first capacity - width
-    /// reservations let a lane claim another path after publishing.
+    /// A full batch fits even if every path suspends. In a smaller table each lane
+    /// keeps one slot in reserve and can refill only while there are spare slots.
     /// \pre The lane owns the path. The cleared table has at least one slot per launch lane.
     [[nodiscard]] KIRA_DEVICE Phase
     suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
-        auto const &output{optixLaunchParams.suspendedPaths};
+        auto const &params{optixLaunchParams};
+        auto const &output{params.suspendedPaths};
         auto const ticket{output.append(pathIndex_, path, hit)};
+        if (params.outputKeys) {
+            auto const &primitive{params.scene.table.getPrimitive(hit.primitiveIndex)};
+            params.outputKeys[ticket] = params.scene.getShaderBSDFSlot(primitive.getBSDFIndex());
+        }
+
         auto const spare{output.capacity - optixGetLaunchDimensions().x};
-        phase_ = ticket < spare ? Phase::Idle : Phase::Retired;
+        bool const canRefill{output.capacity >= params.activePathCount || ticket < spare};
+        phase_ = canRefill ? Phase::Idle : Phase::Retired;
         return phase_;
     }
 
@@ -91,8 +98,9 @@ public:
         if (ticket >= *input.count)
             return false;
 
-        outPath =
-            input.load(static_cast<std::uint32_t>(ticket), params.sampler.type, pathIndex_, outHit);
+        auto const index{static_cast<std::uint32_t>(ticket)};
+        auto const slot{params.inputOrder ? params.inputOrder[index] : index};
+        outPath = input.load(slot, params.sampler.type, pathIndex_, outHit);
         phase_ = Phase::Running;
         return true;
     }
@@ -125,7 +133,8 @@ shouldSuspend(flux::OptixContext::Impl::Hit const &hit) noexcept {
     if (!output.count || output.capacity < optixGetLaunchDimensions().x)
         return false;
     // A retiring lane cannot leave an unfinished camera chunk behind.
-    if (!params.activePixels && params.chunkSize != 1U)
+    if (params.nextChunk && !params.activePixels && params.chunkSize != 1U &&
+        output.capacity < params.activePathCount)
         return false;
 
     auto const &table{params.scene.table};

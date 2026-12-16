@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_select.cuh>
 #include <cuda/iterator>
 #include <limits>
@@ -26,6 +27,7 @@
 #include "flux/Optix/OptixHandler.h"
 #include "flux/Optix/OptixLaunchParams.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
+#include "flux/Optix/OptixPathTable.h"
 #include "flux/Optix/OptixProgram.h"
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Sampling/Sampler.h"
@@ -42,6 +44,14 @@ namespace {
         throw std::invalid_argument("OptixHandler: context must not be null");
     return context;
 }
+
+struct InitializeSlots {
+    std::uint32_t *slots;
+
+    KIRA_DEVICE void operator()(std::size_t index) const noexcept {
+        slots[index] = static_cast<std::uint32_t>(index);
+    }
+};
 
 struct CombineAdaptiveColor {
     Spectrum *colors;
@@ -129,6 +139,8 @@ struct OptixHandler::pImpl final {
     RenderStats
     render(Camera const &camera, OptixAccumulationBuffer::pImpl &buffer, std::uint32_t samples);
 
+    void renderWavefront(OptixLaunchParams params);
+
     /// \brief Evaluates convergence, updates the active mask and compacted list of \p buffer, and
     /// returns the remaining active pixel count.
     ///
@@ -182,6 +194,8 @@ struct OptixHandler::pImpl final {
 
     /// Threads to launch as a multiple of the estimated resident thread count.
     double launchWaves{2.0};
+
+    bool wavefrontEnabled{};
 
     /// Whether an exception has escaped \c sync or \c render. It is set once and never cleared.
     /// The scene may then be partly updated, so the handler does no later work.
@@ -301,6 +315,75 @@ std::uint64_t OptixHandler::pImpl::evaluateAdaptiveConvergence(
     return activeCount;
 }
 
+void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
+    auto const stream{getStream()};
+    auto const pool{session.getMemoryPool()};
+    auto const &program{optixContext.getPathProgram()};
+
+    auto const launch = [&](OptixPathTable &output, std::uint32_t workItems) {
+        params.suspendedPaths = output.getImpl();
+        launchParams.copyFromHost({&params, 1}, deletionQueue);
+        program.launch(
+            stream, devicePointer(launchParams.data()), sizeof(params), getLaunchSize(workItems)
+        );
+        return output.getCount();
+    };
+
+    // (1) Camera paths
+    OptixPathTable first{stream, pool, params.activePathCount};
+    DeviceBuffer<std::uint32_t> keys{stream, pool};
+    keys.resize(params.activePathCount);
+    params.outputKeys = keys.data();
+    auto pending{launch(first, params.chunkCount)};
+    if (pending == 0)
+        return;
+
+    // (2) Each resumed path finishes or publishes one new hit. The first count
+    // bounds every subsequent queue and sort.
+    OptixPathTable second{stream, pool, pending};
+    DeviceBuffer<unsigned long long> nextInputSlot{stream, pool};
+    DeviceBuffer<std::uint32_t> slots{stream, pool};
+    DeviceBuffer<std::uint32_t> order{stream, pool};
+    DeviceBuffer<std::uint32_t> sortedKeys{stream, pool};
+    DeviceBuffer<std::byte> scratch{stream, pool};
+    nextInputSlot.resize(1);
+    slots.resize(pending);
+    order.resize(pending);
+    sortedKeys.resize(pending);
+    launchLinearKernel(pending, InitializeSlots{slots.data()}, stream);
+
+    auto const sort = [&](void *storage, std::size_t &bytes) {
+        cudaCheck(
+            cub::DeviceRadixSort::SortPairs(
+                storage, bytes, keys.data(), sortedKeys.data(), slots.data(), order.data(), pending,
+                0, static_cast<int>(params.scene.shaderBSDFSlotBits), stream
+            )
+        );
+    };
+
+    // (3) Resume in shader order
+    params.nextChunk = nullptr;
+    params.nextInputSlot = nextInputSlot.data();
+    params.inputOrder = order.data();
+    auto *input{&first};
+    auto *output{&second};
+    while (pending != 0) {
+        std::size_t bytes{};
+        sort(nullptr, bytes);
+        auto const required{std::max<std::size_t>(bytes, 1)};
+        if (scratch.size() < required)
+            scratch.resize(required);
+        auto available{scratch.size()};
+        sort(scratch.data(), available);
+
+        nextInputSlot.zero();
+        params.pathsToResume = input->getImpl();
+        pending = launch(*output, pending);
+        input->clear();
+        std::swap(input, output);
+    }
+}
+
 RenderStats OptixHandler::pImpl::render(
     Camera const &camera, OptixAccumulationBuffer::pImpl &buffer, std::uint32_t samples
 ) {
@@ -376,10 +459,18 @@ RenderStats OptixHandler::pImpl::render(
         .shaderReorder = moduleSpec.shaderReorder,
         .hasEnvMap = moduleSpec.hasEnvMap,
     };
-    if (film.hasRenderOutputs()) {
+    bool const regroup{
+        wavefrontEnabled && film.hasChannel<ColorChannel>() && scene.shaderBSDFSlotBits != 0 &&
+        (moduleSpec.bsdfTypes & bsdfTypeBit(BSDFType::Shader)) != 0
+    };
+    if (regroup)
+        renderWavefront(params);
+
+    bool const traceLocally{!regroup && film.hasPathOutputs()};
+    if (traceLocally || guides) {
         launchParams.copyFromHost({&params, 1}, deletionQueue);
         auto const deviceParams = devicePointer(launchParams.data());
-        if (film.hasPathOutputs())
+        if (traceLocally)
             optixContext.getPathProgram().launch(
                 getStream(), deviceParams, sizeof(params), getLaunchSize(chunkCount)
             );
@@ -433,6 +524,10 @@ void OptixHandler::setLaunchWaves(double waves) {
     if (!(waves > 0.0))
         throw kira::Anyhow("OptixHandler: launch waves must be positive, got {}", waves);
     pImpl_->launchWaves = waves;
+}
+
+void OptixHandler::setWavefrontEnabled(bool enabled) noexcept {
+    pImpl_->wavefrontEnabled = enabled;
 }
 
 bool OptixHandler::hasFailed() const noexcept { return pImpl_->failed; }

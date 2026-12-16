@@ -25,6 +25,9 @@ public:
     /// \brief Resets the append count on the table's stream without touching the slots.
     void clear();
 
+    /// \brief Waits for pending appends on the table's stream and returns their count.
+    [[nodiscard]] std::uint32_t getCount();
+
     /// \brief Returns a writable view of the table.
     [[nodiscard]] Impl getImpl() noexcept;
 
