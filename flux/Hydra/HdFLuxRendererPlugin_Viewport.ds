@@ -122,13 +122,18 @@
     }
 
     parm {
-        name    "xn__fluxshaderReorder_p3a"
-        label   "Shader Execution Reordering"
-        type    toggle
+        name    "xn__fluxpathScheduling_c5a"
+        label   "Path Scheduling"
+        type    string
         size    1
-        default { 0 }
+        default { "wavefront" }
         parmtag { "uiscope" "viewport" }
-        parmtag { "usdvaluetype" "bool" }
+        parmtag { "usdvaluetype" "token" }
+        menu {
+            "megakernel" "Megakernel"
+            "ser"        "Megakernel + SER"
+            "wavefront"  "Wavefront"
+        }
     }
 
     parm {

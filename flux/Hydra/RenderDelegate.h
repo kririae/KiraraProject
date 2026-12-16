@@ -101,8 +101,8 @@ private:
 
     std::optional<unsigned int> settingsVersion_;
     HdFLuxSampleSchedule schedule_;
+    pxr::TfToken pathScheduling_;
     flux::PathIntegrator::Impl defaultIntegrator_;
-    bool defaultShaderReorder_;
     flux::LightSamplerType defaultLightSampler_;
     flux::SamplerType defaultSampler_;
     std::uint64_t defaultSampleOffset_;

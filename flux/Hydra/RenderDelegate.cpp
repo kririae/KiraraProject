@@ -46,10 +46,13 @@ TF_DEFINE_PRIVATE_TOKENS(
     Tokens,
     (mtlx)
     (independent)
+    (megakernel)
     (power)
     (q02m3)
+    (ser)
     (sobol)
     (tree)
+    (wavefront)
     (z02m3)
 );
 // clang-format on
@@ -177,7 +180,6 @@ HdFLuxRenderDelegate::HdFLuxRenderDelegate(
       renderer_(std::make_unique<HdFLuxRenderer>(*renderParam_, renderThread_)),
       schedule_(HdFLuxDefaultConvergedSamplesPerPixel, HdFLuxDefaultInteractiveSamplesPerLaunch),
       defaultIntegrator_(renderParam_->GetContext()->getActiveIntegrator()->getImpl()),
-      defaultShaderReorder_(renderParam_->GetContext()->getActiveIntegrator()->usesShaderReorder()),
       defaultLightSampler_(
           renderParam_->GetContext()->getActiveIntegrator()->getLightSamplerType()
       ),
@@ -287,6 +289,16 @@ void HdFLuxRenderDelegate::CommitResources(pxr::HdChangeTracker *) try {
     auto const context = renderParam_->GetContext();
     if (auto const version = GetRenderSettingsVersion(); settingsVersion_ != version) {
         settingsVersion_ = version;
+        auto const scheduling = getChoiceSetting(
+            *this, HdFLuxRenderSettingsTokens->pathScheduling,
+            {Tokens->megakernel, Tokens->ser, Tokens->wavefront}, Tokens->wavefront
+        );
+        if (scheduling != pathScheduling_) {
+            renderThread_.StopRender();
+            pathScheduling_ = scheduling;
+            renderParam_->GetHandler().setWavefrontEnabled(scheduling == Tokens->wavefront);
+        }
+
         syncIntegrator(*context);
         syncSampler(*context);
         schedule_ = makeSchedule(*this);
@@ -323,8 +335,7 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
     auto const filterGlossy = getNonNegativeFloatSetting(
         *this, HdFLuxRenderSettingsTokens->filterGlossy, defaultIntegrator_.filterGlossy
     );
-    auto const shaderReorder =
-        GetRenderSetting<bool>(HdFLuxRenderSettingsTokens->shaderReorder, defaultShaderReorder_);
+    bool const shaderReorder{pathScheduling_ == Tokens->ser};
     auto const lightSampler = getChoiceSetting(
         *this, HdFLuxRenderSettingsTokens->lightSampler, {Tokens->power, Tokens->tree},
         toToken(defaultLightSampler_)
@@ -402,9 +413,9 @@ pxr::HdRenderSettingDescriptorList HdFLuxRenderDelegate::GetRenderSettingDescrip
         {.name = "Light Sampler",
          .key = HdFLuxRenderSettingsTokens->lightSampler,
          .defaultValue = pxr::VtValue(toToken(defaultLightSampler_))},
-        {.name = "Shader Execution Reordering",
-         .key = HdFLuxRenderSettingsTokens->shaderReorder,
-         .defaultValue = pxr::VtValue(defaultShaderReorder_)},
+        {.name = "Path Scheduling",
+         .key = HdFLuxRenderSettingsTokens->pathScheduling,
+         .defaultValue = pxr::VtValue(Tokens->wavefront)},
         {.name = "Denoise (Biased)",
          .key = HdFLuxRenderSettingsTokens->denoise,
          .defaultValue = pxr::VtValue(HdFLuxDefaultDenoise)},

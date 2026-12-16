@@ -57,6 +57,8 @@
 
 #include "flux/Hydra/RenderParam.h"
 #include "flux/Hydra/RenderSettings.h"
+#include "flux/Integrator/PathIntegrator.h"
+#include "flux/Scene/Context.h"
 #include "flux/Tests/TestUtils.h"
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -1046,6 +1048,25 @@ TEST_F(RenderTests, LeavesTheBackgroundWhenTheDomeLightIsRemoved) {
     executeToConvergence();
 
     EXPECT_EQ(centerChannel(buffer_, 0), 0.0F);
+}
+
+TEST_F(RenderTests, UsesShaderReorderingOnlyForTheSERSetting) {
+    auto const &key{HdFLuxRenderSettingsTokens->pathScheduling};
+    auto const context{param().GetContext()};
+    EXPECT_EQ(delegate_->GetRenderSetting(key), VtValue{TfToken{"wavefront"}});
+    EXPECT_FALSE(context->getActiveIntegrator()->usesShaderReorder());
+
+    delegate_->SetRenderSetting(key, VtValue{TfToken{"ser"}});
+    syncIndex();
+    EXPECT_TRUE(context->getActiveIntegrator()->usesShaderReorder());
+
+    delegate_->SetRenderSetting(key, VtValue{std::string{"wavefront"}});
+    syncIndex();
+    EXPECT_FALSE(context->getActiveIntegrator()->usesShaderReorder());
+
+    delegate_->SetRenderSetting(key, VtValue{TfToken{"megakernel"}});
+    syncIndex();
+    EXPECT_FALSE(context->getActiveIntegrator()->usesShaderReorder());
 }
 
 TEST_F(RenderTests, RendersTheNextFrameWithAMaxDepthChangedAfterTheImageWasRendered) {

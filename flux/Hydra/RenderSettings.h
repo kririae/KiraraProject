@@ -16,10 +16,10 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((maxDepth, "flux:maxDepth"))                                                                  \
     ((minSamples, "flux:minSamples"))                                                              \
     ((noiseThreshold, "flux:noiseThreshold"))                                                      \
+    ((pathScheduling, "flux:pathScheduling"))                                                      \
     ((rrDepth, "flux:rrDepth"))                                                                    \
     ((sampleOffset, "flux:sampleOffset"))                                                          \
-    ((sampler, "flux:sampler"))                                                                    \
-    ((shaderReorder, "flux:shaderReorder"))
+    ((sampler, "flux:sampler"))
 // clang-format on
 
 TF_DECLARE_PUBLIC_TOKENS(HdFLuxRenderSettingsTokens, HDFLUX_RENDER_SETTINGS_TOKENS);
