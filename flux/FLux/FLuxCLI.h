@@ -22,6 +22,7 @@ struct FLuxCLIOptions {
     std::optional<std::filesystem::path> logFilePath;
     std::optional<std::uint32_t> samplesPerPixel;
     std::optional<double> launchWaves;
+    std::optional<std::uint32_t> wavefrontCapacity;
     std::optional<std::uint32_t> chunkSize;
     AdaptiveSamplingSpec adaptiveSampling{};
     RenderBackend backend{RenderBackend::Optix};

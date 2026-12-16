@@ -137,6 +137,19 @@
     }
 
     parm {
+        name    "xn__fluxwavefrontCapacity_79a"
+        label   "Wavefront Capacity (Paths)"
+        type    int
+        size    1
+        default { 4194304 }
+        range   { 1! 16777216 }
+        disablewhen "{ xn__fluxpathScheduling_c5a != wavefront }"
+        help    "Maximum suspended paths per table. Smaller values reduce GPU memory use and can increase the number of launches."
+        parmtag { "uiscope" "viewport" }
+        parmtag { "usdvaluetype" "int" }
+    }
+
+    parm {
         name    "xn__fluxdenoise_xta"
         label   "Denoise (Biased)"
         type    toggle

@@ -102,6 +102,7 @@ private:
     std::optional<unsigned int> settingsVersion_;
     HdFLuxSampleSchedule schedule_;
     pxr::TfToken pathScheduling_;
+    std::uint32_t wavefrontCapacity_{};
     flux::PathIntegrator::Impl defaultIntegrator_;
     flux::LightSamplerType defaultLightSampler_;
     flux::SamplerType defaultSampler_;

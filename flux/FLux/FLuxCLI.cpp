@@ -27,6 +27,9 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
     program.add_argument("--wavefront")
         .flag()
         .help("group OptiX surface hits by shader when multiple shader slots are available");
+    program.add_argument("--wavefront-capacity")
+        .scan<'u', std::uint32_t>()
+        .help("maximum suspended paths per table with --wavefront");
     program.add_argument("--launch-waves")
         .scan<'g', double>()
         .help(
@@ -93,6 +96,14 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
     options.useWavefront = program.get<bool>("--wavefront");
     if (options.useWavefront && options.backend != RenderBackend::Optix)
         throw kira::Anyhow("--wavefront requires the OptiX backend");
+
+    if (auto capacity{program.present<std::uint32_t>("--wavefront-capacity")}) {
+        if (!options.useWavefront)
+            throw kira::Anyhow("--wavefront-capacity requires --wavefront");
+        if (*capacity == 0)
+            throw kira::Anyhow("--wavefront-capacity must be greater than zero");
+        options.wavefrontCapacity = capacity;
+    }
 
     if (auto level = program.present<std::string>("--log-level")) {
         if (*level == "trace")

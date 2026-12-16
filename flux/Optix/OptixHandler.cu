@@ -195,6 +195,7 @@ struct OptixHandler::pImpl final {
     double launchWaves{2.0};
 
     bool wavefrontEnabled{};
+    std::uint32_t wavefrontCapacity{defaultWavefrontCapacity};
 
     /// Whether an exception has escaped \c sync or \c render. It is set once and never cleared.
     /// The scene may then be partly updated, so the handler does no later work.
@@ -319,9 +320,7 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
     auto const pool{session.getMemoryPool()};
     auto const &program{optixContext.getPathProgram()};
 
-    // Limit the two packet arrays to 1 GiB in total.
-    constexpr std::uint32_t maxCapacity{1U << 22U};
-    auto const capacity{std::min(params.activePathCount, maxCapacity)};
+    auto const capacity{std::min(params.activePathCount, wavefrontCapacity)};
     DeviceBuffer<unsigned long long> nextCameraPath{stream, pool};
     if (capacity < params.activePathCount) {
         // A lane can retire after any hit. Claim one path at a time so retirement
@@ -551,6 +550,12 @@ void OptixHandler::setLaunchWaves(double waves) {
 
 void OptixHandler::setWavefrontEnabled(bool enabled) noexcept {
     pImpl_->wavefrontEnabled = enabled;
+}
+
+void OptixHandler::setWavefrontCapacity(std::uint32_t capacity) {
+    if (capacity == 0)
+        throw std::invalid_argument("OptixHandler: wavefront capacity must be positive");
+    pImpl_->wavefrontCapacity = capacity;
 }
 
 bool OptixHandler::hasFailed() const noexcept { return pImpl_->failed; }

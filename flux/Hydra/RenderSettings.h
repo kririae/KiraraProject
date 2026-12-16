@@ -19,7 +19,8 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((pathScheduling, "flux:pathScheduling"))                                                      \
     ((rrDepth, "flux:rrDepth"))                                                                    \
     ((sampleOffset, "flux:sampleOffset"))                                                          \
-    ((sampler, "flux:sampler"))
+    ((sampler, "flux:sampler"))                                                                    \
+    ((wavefrontCapacity, "flux:wavefrontCapacity"))
 // clang-format on
 
 TF_DECLARE_PUBLIC_TOKENS(HdFLuxRenderSettingsTokens, HDFLUX_RENDER_SETTINGS_TOKENS);

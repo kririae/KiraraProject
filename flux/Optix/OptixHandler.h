@@ -93,6 +93,14 @@ public:
     /// the same tables across launches.
     void setWavefrontEnabled(bool enabled) noexcept;
 
+    static constexpr std::uint32_t defaultWavefrontCapacity{1U << 22U};
+
+    /// \brief Limits each wavefront table to \p capacity suspended paths on later renders.
+    ///
+    /// The batch can contain more paths. The limit does not enable regrouping.
+    /// \pre \p capacity is positive.
+    void setWavefrontCapacity(std::uint32_t capacity);
+
     /// \brief Returns whether an exception has escaped \c sync or \c render.
     ///
     /// Once true, it stays true.

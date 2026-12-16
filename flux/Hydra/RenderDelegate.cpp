@@ -27,6 +27,7 @@
 #include "flux/Hydra/RenderPass.h"
 #include "flux/Hydra/RenderSettings.h"
 #include "flux/Hydra/Renderer.h"
+#include "flux/Optix/OptixHandler.h"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Context.h"
 #include "kira/Compiler.h"
@@ -76,12 +77,13 @@ pxr::TfToken toToken(flux::LightSamplerType type) {
 }
 
 std::uint32_t getUnsignedSetting(
-    pxr::HdRenderDelegate const &delegate, pxr::TfToken const &key, std::uint32_t defaultValue
+    pxr::HdRenderDelegate const &delegate, pxr::TfToken const &key, std::uint32_t defaultValue,
+    std::uint32_t minimum = 0
 ) {
     auto const value = delegate.GetRenderSetting<int>(key, static_cast<int>(defaultValue));
-    if (value < 0) {
-        TF_WARN("%s is %d, using 0", key.GetText(), value);
-        return 0;
+    if (value < static_cast<int>(minimum)) {
+        TF_WARN("%s is %d, using %u", key.GetText(), value, minimum);
+        return minimum;
     }
     return static_cast<std::uint32_t>(value);
 }
@@ -293,10 +295,18 @@ void HdFLuxRenderDelegate::CommitResources(pxr::HdChangeTracker *) try {
             *this, HdFLuxRenderSettingsTokens->pathScheduling,
             {Tokens->megakernel, Tokens->ser, Tokens->wavefront}, Tokens->wavefront
         );
-        if (scheduling != pathScheduling_) {
+        auto const capacity{getUnsignedSetting(
+            *this, HdFLuxRenderSettingsTokens->wavefrontCapacity,
+            flux::OptixHandler::defaultWavefrontCapacity, 1
+        )};
+        bool const wavefront{scheduling == Tokens->wavefront};
+        if (scheduling != pathScheduling_ || (wavefront && capacity != wavefrontCapacity_)) {
             renderThread_.StopRender();
+            auto &handler{renderParam_->GetHandler()};
+            handler.setWavefrontEnabled(wavefront);
+            handler.setWavefrontCapacity(capacity);
             pathScheduling_ = scheduling;
-            renderParam_->GetHandler().setWavefrontEnabled(scheduling == Tokens->wavefront);
+            wavefrontCapacity_ = capacity;
         }
 
         syncIntegrator(*context);
@@ -416,6 +426,10 @@ pxr::HdRenderSettingDescriptorList HdFLuxRenderDelegate::GetRenderSettingDescrip
         {.name = "Path Scheduling",
          .key = HdFLuxRenderSettingsTokens->pathScheduling,
          .defaultValue = pxr::VtValue(Tokens->wavefront)},
+        {.name = "Wavefront Capacity (Paths)",
+         .key = HdFLuxRenderSettingsTokens->wavefrontCapacity,
+         .defaultValue =
+             pxr::VtValue(static_cast<int>(flux::OptixHandler::defaultWavefrontCapacity))},
         {.name = "Denoise (Biased)",
          .key = HdFLuxRenderSettingsTokens->denoise,
          .defaultValue = pxr::VtValue(HdFLuxDefaultDenoise)},
