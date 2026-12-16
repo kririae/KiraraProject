@@ -26,6 +26,7 @@ struct FLuxCLIOptions {
     AdaptiveSamplingSpec adaptiveSampling{};
     RenderBackend backend{RenderBackend::Optix};
     bool useRayQuery{};
+    bool useWavefront{};
     spdlog::level::level_enum logLevel{spdlog::level::warn};
 };
 

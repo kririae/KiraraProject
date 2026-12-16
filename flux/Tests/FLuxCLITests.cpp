@@ -37,6 +37,7 @@ TEST(FLuxCLITests, UsesStableDefaults) {
     EXPECT_EQ(options.adaptiveSampling, flux::AdaptiveSamplingSpec{});
     EXPECT_EQ(options.backend, flux::RenderBackend::Optix);
     EXPECT_FALSE(options.useRayQuery);
+    EXPECT_FALSE(options.useWavefront);
     EXPECT_EQ(options.logLevel, spdlog::level::warn);
 }
 
@@ -73,6 +74,16 @@ TEST(FLuxCLITests, AcceptsRayQueriesOnlyWithOptix) {
     EXPECT_TRUE(parse({"flux", "scene.toml", "--ray-query"}).useRayQuery);
     EXPECT_THROW(
         (void)parse({"flux", "scene.toml", "--ray-query", "--backend", "embree"}), kira::Anyhow
+    );
+}
+
+TEST(FLuxCLITests, AcceptsWavefrontWithEitherOptixTraversal) {
+    EXPECT_TRUE(parse({"flux", "scene.toml", "--wavefront"}).useWavefront);
+    auto const options{parse({"flux", "scene.toml", "--ray-query", "--wavefront"})};
+    EXPECT_TRUE(options.useRayQuery);
+    EXPECT_TRUE(options.useWavefront);
+    EXPECT_THROW(
+        (void)parse({"flux", "scene.toml", "--wavefront", "--backend", "embree"}), kira::Anyhow
     );
 }
 

@@ -24,6 +24,9 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
     program.add_argument("--ray-query")
         .flag()
         .help("use inline ray queries for OptiX path and shadow rays (default: optixTraverse)");
+    program.add_argument("--wavefront")
+        .flag()
+        .help("group OptiX surface hits by shader when multiple shader slots are available");
     program.add_argument("--launch-waves")
         .scan<'g', double>()
         .help(
@@ -32,7 +35,7 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
         );
     program.add_argument("--chunk-size")
         .scan<'u', std::uint32_t>()
-        .help("consecutive paths an OptiX thread renders in order");
+        .help("maximum number of consecutive camera paths an OptiX thread claims at once");
     program.add_argument("--noise-threshold")
         .scan<'g', float>()
         .help("adaptive sampling noise threshold. Zero disables adaptive sampling.");
@@ -86,6 +89,10 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
     options.useRayQuery = program.get<bool>("--ray-query");
     if (options.useRayQuery && options.backend != RenderBackend::Optix)
         throw kira::Anyhow("--ray-query requires the OptiX backend");
+
+    options.useWavefront = program.get<bool>("--wavefront");
+    if (options.useWavefront && options.backend != RenderBackend::Optix)
+        throw kira::Anyhow("--wavefront requires the OptiX backend");
 
     if (auto level = program.present<std::string>("--log-level")) {
         if (*level == "trace")

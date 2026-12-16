@@ -110,6 +110,7 @@ int run(int argc, char **argv) {
                                     : flux::getOptixMegaKernelIr()
             };
             flux::OptixHandler handler{session, scene.context, ir};
+            handler.setWavefrontEnabled(options.useWavefront);
             if (options.launchWaves)
                 handler.setLaunchWaves(*options.launchWaves);
             flux::OptixAccumulationBuffer buffer{
