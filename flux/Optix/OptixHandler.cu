@@ -319,29 +319,49 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
     auto const pool{session.getMemoryPool()};
     auto const &program{optixContext.getPathProgram()};
 
+    // Limit the two packet arrays to 1 GiB in total.
+    constexpr std::uint32_t maxCapacity{1U << 22U};
+    auto const capacity{std::min(params.activePathCount, maxCapacity)};
+    DeviceBuffer<unsigned long long> nextCameraPath{stream, pool};
+    if (capacity < params.activePathCount) {
+        // A lane can retire after any hit. Claim one path at a time so retirement
+        // cannot discard the rest of a camera chunk.
+        nextCameraPath.resize(1);
+        nextCameraPath.zero();
+        params.nextCameraPath = nextCameraPath.data();
+        params.nextChunk = nullptr;
+    }
+
     auto const launch = [&](OptixPathTable &output, std::uint32_t workItems) {
         auto const width{getLaunchSize(workItems)};
-        bool const drain{params.nextInputSlot && width == workItems};
+        bool const drain{params.nextInputSlot && !params.nextCameraPath && width == workItems};
         params.suspendedPaths = drain ? OptixPathTable::Impl{} : output.getImpl();
         if (drain)
             params.outputKeys = nullptr;
 
         launchParams.copyFromHost({&params, 1}, deletionQueue);
         program.launch(stream, devicePointer(launchParams.data()), sizeof(params), width);
-        return drain ? 0U : output.getCount();
+        if (drain)
+            return 0U;
+
+        // Retiring every lane takes a full table. Any other exit exhausts the camera
+        // cursor, so a short output also bounds all subsequent waves.
+        auto const count{output.getCount()};
+        if (count < capacity)
+            params.nextCameraPath = nullptr;
+        return count;
     };
 
     // (1) Camera paths
-    OptixPathTable first{stream, pool, params.activePathCount};
+    OptixPathTable first{stream, pool, capacity};
     DeviceBuffer<std::uint32_t> keys{stream, pool};
-    keys.resize(params.activePathCount);
+    keys.resize(capacity);
     params.outputKeys = keys.data();
-    auto pending{launch(first, params.chunkCount)};
+    auto pending{launch(first, params.nextCameraPath ? capacity : params.chunkCount)};
     if (pending == 0)
         return;
 
-    // (2) Each resumed path finishes or publishes one new hit. The first count
-    // bounds every subsequent queue and sort.
+    // (2) Storage for the remaining waves
     OptixPathTable second{stream, pool, pending};
     DeviceBuffer<unsigned long long> nextInputSlot{stream, pool};
     DeviceBuffer<std::uint32_t> slots{stream, pool};

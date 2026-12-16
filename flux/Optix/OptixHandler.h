@@ -89,7 +89,8 @@ public:
 
     /// \brief Enables or disables regrouping surface hits by shader on later renders.
     ///
-    /// Disabled by default. The temporary path tables scale with the active paths in a batch.
+    /// Disabled by default. A batch that exceeds the path table capacity streams through
+    /// the same tables across launches.
     void setWavefrontEnabled(bool enabled) noexcept;
 
     /// \brief Returns whether an exception has escaped \c sync or \c render.

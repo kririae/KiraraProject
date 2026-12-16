@@ -624,7 +624,7 @@ TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixelsAcrossChunkBoundaries) 
     flux::OptixDeviceSession const session{0};
     flux::OptixHandler handler{session, context};
     handler.setWavefrontEnabled(true);
-    for (double const waves : {2.0, 1e-9}) {
+    for (double const waves : {1e-9, 2.0}) {
         handler.setLaunchWaves(waves);
         flux::OptixAccumulationBuffer buffer{
             session, flux::FilmSpec{{2, 2}, flux::FilmChannels::Color}
@@ -636,6 +636,20 @@ TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixelsAcrossChunkBoundaries) 
         for (std::size_t pixel{}; pixel < colors.size(); ++pixel)
             EXPECT_EQ(colors[pixel], pixel % 2 == 0 ? green : red) << pixel;
     }
+
+    // Terminate each hit in shading so a lane must claim new camera work after
+    // exhausting a full table. A ray on the seam gets one unit from either half.
+    integrator.set("max_depth", 1U);
+    context->setActiveIntegrator(context->create<flux::PathIntegrator>(integrator));
+    handler.sync();
+    flux::OptixAccumulationBuffer buffer{
+        session, flux::FilmSpec{{2, 2}, flux::FilmChannels::Color}
+    };
+    handler.render(*camera, buffer, 1U << 21U);
+    flux::Film film{buffer.getSpec()};
+    buffer.download(film);
+    for (auto const &color : film.getChannel<flux::ColorChannel>())
+        EXPECT_EQ(color.x() + color.y(), 1.0F);
 }
 
 TEST(OptixShaderTests, ASmoothMaterialXDiffuseReflectsTheEnvironmentTimesItsColor) {
