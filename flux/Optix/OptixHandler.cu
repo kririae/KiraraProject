@@ -186,9 +186,7 @@ struct OptixHandler::pImpl final {
     PathIntegrator::Impl integrator;
     DeviceBuffer<OptixLaunchParams> launchParams{getStream(), session.getMemoryPool()};
 
-    /// Next unclaimed chunk index or compacted active-path slot.
-    ///
-    /// Zeroed before each launch.
+    /// \brief Counts camera claim attempts after the initial lane assignment.
     DeviceBuffer<std::uint32_t> chunkCounter{getStream(), session.getMemoryPool()};
     DeviceBuffer<std::byte> compactionScratch{getStream(), session.getMemoryPool()};
     CudaStreamTimer timer{getStream()};
@@ -322,12 +320,15 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
     auto const &program{optixContext.getPathProgram()};
 
     auto const launch = [&](OptixPathTable &output, std::uint32_t workItems) {
-        params.suspendedPaths = output.getImpl();
+        auto const width{getLaunchSize(workItems)};
+        bool const drain{params.nextInputSlot && width == workItems};
+        params.suspendedPaths = drain ? OptixPathTable::Impl{} : output.getImpl();
+        if (drain)
+            params.outputKeys = nullptr;
+
         launchParams.copyFromHost({&params, 1}, deletionQueue);
-        program.launch(
-            stream, devicePointer(launchParams.data()), sizeof(params), getLaunchSize(workItems)
-        );
-        return output.getCount();
+        program.launch(stream, devicePointer(launchParams.data()), sizeof(params), width);
+        return drain ? 0U : output.getCount();
     };
 
     // (1) Camera paths
