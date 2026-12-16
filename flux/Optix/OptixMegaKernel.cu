@@ -26,6 +26,15 @@ struct ShadowQuery {
     unsigned int mask;
 };
 
+[[nodiscard]] KIRA_DEVICE std::uint32_t
+getSortKey(flux::OptixContext::Impl::Hit const &hit) noexcept {
+    auto const &scene{optixLaunchParams.scene};
+    auto const bsdfIndex{scene.table.getPrimitive(hit.primitiveIndex).getBSDFIndex()};
+    return scene.table.getBSDF(bsdfIndex).type == flux::BSDFType::Shader
+               ? scene.getShaderBSDFSlot(bsdfIndex) + 1U
+               : 0U;
+}
+
 /// \brief Tracks which path a raygen lane owns.
 ///
 /// A lane owns its path until it publishes the unshaded hit or commits the radiance.
@@ -73,10 +82,8 @@ public:
         auto const &params{optixLaunchParams};
         auto const &output{params.suspendedPaths};
         auto const ticket{output.append(pathIndex_, path, hit)};
-        if (params.outputKeys) {
-            auto const &primitive{params.scene.table.getPrimitive(hit.primitiveIndex)};
-            params.outputKeys[ticket] = params.scene.getShaderBSDFSlot(primitive.getBSDFIndex());
-        }
+        if (params.outputKeys)
+            params.outputKeys[ticket] = getSortKey(hit);
 
         auto const spare{output.capacity - optixGetLaunchDimensions().x};
         bool const canRefill{output.capacity >= params.activePathCount || ticket < spare};
@@ -137,10 +144,7 @@ shouldSuspend(flux::OptixContext::Impl::Hit const &hit) noexcept {
         output.capacity < params.activePathCount)
         return false;
 
-    auto const &table{params.scene.table};
-    auto const &primitive{table.getPrimitive(hit.primitiveIndex)};
-    return primitive.hasBSDF() &&
-           table.getBSDF(primitive.getBSDFIndex()).type == flux::BSDFType::Shader;
+    return params.scene.table.getPrimitive(hit.primitiveIndex).hasBSDF();
 }
 
 /// \brief Shades the vertex \p hit of path \p index and returns its shadow request.
@@ -268,10 +272,21 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
         flux::OptixContext::Impl::Hit hit;
         bool hitSurface{params.scene.intersect(ray, hit, params.shaderReorder, hadRay ? 255U : 0U)};
 
-        // (3) Suspension
+        // (3) Suspension or miss
         if (hitSurface && shouldSuspend(hit)) {
             if (scheduler.suspend(path, hit) == PathScheduler::Phase::Retired)
                 return;
+        } else if (hadRay && !hitSurface) {
+            if (params.hasEnvMap)
+                params.integrator.onMiss<OptixEvaluator>(path, params.scene);
+            else
+                params.integrator.onMiss(path);
+
+            // A miss has no pending shadow contribution. Its lane can resume immediately.
+            if (params.nextInputSlot) {
+                accumulateRadiance(scheduler.getPathIndex(), path.radiance);
+                scheduler.releasePath();
+            }
         }
 
         // (4) Resumption
@@ -284,14 +299,8 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
 
         // (5) Shading
         ShadowQuery query{};
-        if (scheduler.hasPath()) {
-            if (hitSurface)
-                query = shade(path, hit, scheduler.getPathIndex());
-            else if (params.hasEnvMap)
-                params.integrator.onMiss<OptixEvaluator>(path, params.scene);
-            else
-                params.integrator.onMiss(path);
-        }
+        if (scheduler.hasPath() && hitSurface)
+            query = shade(path, hit, scheduler.getPathIndex());
 
         // (6) A zero mask keeps a lane that can refill at the same traversal site as its peers.
         auto const visible{params.scene.isVisible(query.ray, query.mask)};

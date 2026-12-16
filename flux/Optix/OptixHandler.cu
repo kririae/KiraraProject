@@ -3,6 +3,7 @@
 #include <optix_stubs.h>
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -352,11 +353,12 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
     sortedKeys.resize(pending);
     launchLinearKernel(pending, InitializeSlots{slots.data()}, stream);
 
+    auto const keyBits{std::bit_width(program.getBSDFModules().size())};
     auto const sort = [&](void *storage, std::size_t &bytes) {
         cudaCheck(
             cub::DeviceRadixSort::SortPairs(
                 storage, bytes, keys.data(), sortedKeys.data(), slots.data(), order.data(), pending,
-                0, static_cast<int>(params.scene.shaderBSDFSlotBits), stream
+                0, keyBits, stream
             )
         );
     };

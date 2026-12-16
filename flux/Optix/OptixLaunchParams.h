@@ -92,16 +92,17 @@ struct OptixLaunchParams {
     /// Whether the scene has an active environment map.
     bool hasEnvMap;
 
-    /// Cleared output for incoming paths and hits awaiting Shader BSDF evaluation.
+    /// Cleared output for incoming paths and hits awaiting shading.
     /// Reserve a slot per launch lane. Multi-path camera chunks require a slot per active path.
     /// To drain all work in a launch, reserve a slot for each input path.
     /// An empty view keeps the entire path on the lane.
     OptixPathTable::Impl suspendedPaths{};
 
     /// Optional sort key per appended slot, with the same capacity as \c suspendedPaths.
+    /// Zero groups built-in BSDFs. A shader gets its callable slot plus one.
     std::uint32_t *outputKeys{};
 
-    /// Unshaded Shader BSDF hits from a completed launch of this batch with the same sampler.
+    /// Unshaded surface hits from a completed launch of this batch with the same sampler.
     /// A consumer leaves camera work unbound. Any suspension output must be a separate table.
     OptixPathTable::Impl pathsToResume{};
 
