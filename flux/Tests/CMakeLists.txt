@@ -302,11 +302,7 @@ krr_add_test(
     SOURCES DeletionQueueTests.cpp
     HARD_DEPENDENCIES flux)
 
-add_library(flux_compute_pipeline_test_ir OBJECT OptixComputePipelineTests.cu)
-set_target_properties(flux_compute_pipeline_test_ir PROPERTIES CUDA_OPTIX_COMPILATION ON)
-target_include_directories(flux_compute_pipeline_test_ir PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../..)
-target_link_libraries(flux_compute_pipeline_test_ir PRIVATE kira::Vecteur OptiX::OptiX)
-target_compile_options(flux_compute_pipeline_test_ir PRIVATE --use_fast_math)
+flux_add_optix_ir(flux_compute_pipeline_test_ir OptixComputePipelineTests.cu)
 
 add_library(flux_optix_compute_pipeline_test_ir STATIC OptixComputePipelineTestIr.cpp)
 krr_embed(
@@ -327,11 +323,7 @@ krr_add_test(
     SOURCES OptixComputePipelineTests.cpp
     HARD_DEPENDENCIES flux flux_optix_compute_pipeline_test_ir)
 
-add_library(flux_ray_query_test_ir OBJECT OptixRayQueryTests.cu)
-set_target_properties(flux_ray_query_test_ir PROPERTIES CUDA_OPTIX_COMPILATION ON)
-target_include_directories(flux_ray_query_test_ir PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../..)
-target_link_libraries(flux_ray_query_test_ir PRIVATE kira::Vecteur OptiX::OptiX)
-target_compile_options(flux_ray_query_test_ir PRIVATE --use_fast_math)
+flux_add_optix_ir(flux_ray_query_test_ir OptixRayQueryTests.cu)
 
 krr_add_test(
     flux Optix RayQueryTests

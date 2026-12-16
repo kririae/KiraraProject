@@ -2,7 +2,7 @@
 # Language and CUDA runtime
 # ----------------------------------------------------------
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND "$ENV{CUDAARCHS}" STREQUAL "")
-    set(CMAKE_CUDA_ARCHITECTURES 75)
+    set(CMAKE_CUDA_ARCHITECTURES all-major)
 endif()
 
 enable_language(CUDA)
@@ -238,12 +238,18 @@ endfunction()
 # ----------------------------------------------------------
 # OptiX IR
 # ----------------------------------------------------------
-function(flux_embed_kernel target kernel source)
+# Each OptiX module takes a single IR image. Keep its minimum target independent
+# of the architectures that NVCC packs into the CUDA kernels.
+function(flux_add_optix_ir target source)
     add_library(${target} OBJECT ${source})
-    set_target_properties(${target} PROPERTIES CUDA_OPTIX_COMPILATION ON)
-    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    set_target_properties(${target} PROPERTIES CUDA_OPTIX_COMPILATION ON CUDA_ARCHITECTURES OFF)
+    target_include_directories(${target} PRIVATE ${KRR_ROOT_DIR})
     target_link_libraries(${target} PRIVATE kira::Vecteur OptiX::OptiX)
-    target_compile_options(${target} PRIVATE --use_fast_math)
+    target_compile_options(${target} PRIVATE --gpu-architecture=compute_75 --use_fast_math)
+endfunction()
+
+function(flux_embed_kernel target kernel source)
+    flux_add_optix_ir(${target} ${source})
     krr_embed(
         flux flux::optix${kernel}IrFiles
         OUTPUT flux/Optix/Optix${kernel}IrFiles.inc
