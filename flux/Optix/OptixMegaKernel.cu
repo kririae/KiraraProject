@@ -35,6 +35,11 @@ getSortKey(flux::OptixContext::Impl::Hit const &hit) noexcept {
                : 0U;
 }
 
+[[nodiscard]] KIRA_DEVICE bool hasShaderBSDFs() noexcept {
+    return (optixLaunchParams.bsdfDispatcher.types & flux::bsdfTypeBit(flux::BSDFType::Shader)) !=
+           0;
+}
+
 /// \brief Tracks which path a raygen lane owns.
 ///
 /// A lane owns its path until it publishes the unshaded hit or commits the radiance.
@@ -47,7 +52,26 @@ public:
     /// A lane that already owns a path keeps it and returns false.
     [[nodiscard]] KIRA_DEVICE bool tryClaimCameraPath() noexcept {
         auto const &params{optixLaunchParams};
-        if (!params.nextChunk || hasPath() || phase_ == Phase::Retired)
+        if (hasPath() || phase_ == Phase::Retired)
+            return false;
+
+        if (hasShaderBSDFs() && params.nextCameraPath) {
+            // Retiring all lanes takes a full table. Until every input hit has an owner,
+            // the claimed hits alone cannot fill it.
+            if (canResume())
+                return false;
+
+            auto const ticket{atomicAdd(params.nextCameraPath, 1ULL)};
+            if (ticket >= params.activePathCount)
+                return false;
+
+            auto const slot{static_cast<std::uint32_t>(ticket)};
+            pathIndex_ = params.activePixels ? params.getActivePathIndex(slot) : slot;
+            phase_ = Phase::Running;
+            return true;
+        }
+
+        if (!params.nextChunk)
             return false;
 
         auto const chunkSize{std::min(params.chunkSize, params.pathCount)};
@@ -91,19 +115,25 @@ public:
         return phase_;
     }
 
+    [[nodiscard]] KIRA_DEVICE bool canResume() const noexcept {
+        return hasShaderBSDFs() && optixLaunchParams.nextInputSlot && !inputExhausted_;
+    }
+
     /// \brief Claims an unshaded hit for a free lane and restores its path.
     /// Returns false without changing either output when no input remains.
     /// \pre The lane is neither running nor retired.
     [[nodiscard]] KIRA_DEVICE bool
     tryResume(flux::PathState &outPath, flux::OptixContext::Impl::Hit &outHit) noexcept {
         auto const &params{optixLaunchParams};
-        if (!params.nextInputSlot)
+        if (!canResume())
             return false;
 
         auto const &input{params.pathsToResume};
         auto const ticket{atomicAdd(params.nextInputSlot, 1ULL)};
-        if (ticket >= *input.count)
+        if (ticket >= *input.count) {
+            inputExhausted_ = true;
             return false;
+        }
 
         auto const index{static_cast<std::uint32_t>(ticket)};
         auto const slot{params.inputOrder ? params.inputOrder[index] : index};
@@ -123,13 +153,9 @@ public:
 
 private:
     Phase phase_{Phase::Initial};
+    bool inputExhausted_{};
     std::uint32_t pathIndex_{};
 };
-
-[[nodiscard]] KIRA_DEVICE bool hasShaderBSDFs() noexcept {
-    return (optixLaunchParams.bsdfDispatcher.types & flux::bsdfTypeBit(flux::BSDFType::Shader)) !=
-           0;
-}
 
 [[nodiscard]] KIRA_DEVICE __forceinline__ bool
 shouldSuspend(flux::OptixContext::Impl::Hit const &hit) noexcept {
@@ -262,7 +288,7 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
 
         // (2) Intersection
         bool const hadRay{scheduler.hasPath()};
-        if (!hadRay && (!hasShaderBSDFs() || !params.nextInputSlot))
+        if (!hadRay && !scheduler.canResume())
             return;
 
         // Lanes that can resume must reach the same traversal site as lanes tracing a ray.
@@ -291,9 +317,8 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
 
         // (4) Resumption
         if (!scheduler.hasPath()) {
-            hitSurface = hasShaderBSDFs() && scheduler.tryResume(path, hit);
-            // A lane that just suspended a path can still claim camera work next time.
-            if (!hadRay && !hitSurface)
+            hitSurface = scheduler.tryResume(path, hit);
+            if (!hadRay && !hitSurface && !params.nextCameraPath)
                 return;
         }
 

@@ -57,7 +57,7 @@ struct OptixLaunchParams {
     /// Planned samples per pixel for the accumulation, or 0 if unknown.
     std::uint64_t targetSamples;
 
-    /// Camera claim counter after the initial assignment, or null for no camera work.
+    /// Camera chunk counter after the initial assignment, or null for no chunks.
     std::uint32_t *nextChunk;
 
     /// Per-pixel Class A color buffer, or null when adaptive sampling does not run.
@@ -103,7 +103,7 @@ struct OptixLaunchParams {
     std::uint32_t *outputKeys{};
 
     /// Unshaded surface hits from a completed launch of this batch with the same sampler.
-    /// A consumer leaves camera work unbound. Any suspension output must be a separate table.
+    /// A consumer leaves camera chunks unbound. Any suspension output must be a separate table.
     OptixPathTable::Impl pathsToResume{};
 
     /// Maps each successful input ticket to a slot in \c pathsToResume. Null uses append order.
@@ -112,6 +112,11 @@ struct OptixLaunchParams {
     /// Zeroed claim counter for \c pathsToResume, or null for no input.
     /// Failed claims can advance the counter beyond the 32-bit slot range.
     unsigned long long *nextInputSlot{};
+
+    /// Shared active-path cursor for a batch spanning several camera launches.
+    /// After the input runs out, lanes claim one path at a time until this counter reaches
+    /// \c activePathCount. Null for chunk launches and launches that only resume hits.
+    unsigned long long *nextCameraPath{};
 
 public:
     /// \brief Maps a compacted active-path slot to its full launch path index.
