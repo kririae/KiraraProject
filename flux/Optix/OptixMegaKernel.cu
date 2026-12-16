@@ -32,11 +32,13 @@ struct ShadowQuery {
 /// A retired lane cannot claim another path.
 class PathScheduler {
 public:
+    enum class Phase { Initial, Running, Idle, Retired };
+
     /// \brief Returns true only when the lane acquires a new camera path.
     /// A lane that already owns a path keeps it and returns false.
     [[nodiscard]] KIRA_DEVICE bool tryClaimCameraPath() noexcept {
         auto const &params{optixLaunchParams};
-        if (!params.nextChunk || hasPath() || isRetired())
+        if (!params.nextChunk || hasPath() || phase_ == Phase::Retired)
             return false;
 
         auto const chunkSize{std::min(params.chunkSize, params.pathCount)};
@@ -61,6 +63,20 @@ public:
         return true;
     }
 
+    /// \brief Publishes the current path and its unshaded hit and returns the lane's new phase.
+    ///
+    /// Each lane starts with one output slot. Only the first capacity - width
+    /// reservations let a lane claim another path after publishing.
+    /// \pre The lane owns the path. The cleared table has at least one slot per launch lane.
+    [[nodiscard]] KIRA_DEVICE Phase
+    suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
+        auto const &output{optixLaunchParams.suspendedPaths};
+        auto const ticket{output.append(pathIndex_, path, hit)};
+        auto const spare{output.capacity - optixGetLaunchDimensions().x};
+        phase_ = ticket < spare ? Phase::Idle : Phase::Retired;
+        return phase_;
+    }
+
     /// \brief Claims an unshaded hit for a free lane and restores its path.
     /// Returns false without changing either output when no input remains.
     /// \pre The lane is neither running nor retired.
@@ -83,8 +99,6 @@ public:
 
     [[nodiscard]] KIRA_DEVICE bool hasPath() const noexcept { return phase_ == Phase::Running; }
 
-    [[nodiscard]] KIRA_DEVICE bool isRetired() const noexcept { return phase_ == Phase::Retired; }
-
     /// \brief Returns the full launch index of the current path.
     /// \pre hasPath()
     [[nodiscard]] KIRA_DEVICE std::uint32_t getPathIndex() const noexcept { return pathIndex_; }
@@ -92,20 +106,7 @@ public:
     /// \pre The lane has committed the current path's radiance.
     KIRA_DEVICE void releasePath() noexcept { phase_ = Phase::Idle; }
 
-    /// \brief Relinquishes the path stored at \p outputSlot.
-    ///
-    /// Each lane starts with one output slot. Only the first capacity - width
-    /// reservations let a lane claim another path after publishing.
-    /// \pre The cleared table has at least one slot per launch lane.
-    KIRA_DEVICE void
-    onPathSuspended(std::uint32_t outputSlot, std::uint32_t outputCapacity) noexcept {
-        auto const spare{outputCapacity - optixGetLaunchDimensions().x};
-        phase_ = outputSlot < spare ? Phase::Idle : Phase::Retired;
-    }
-
 private:
-    enum class Phase { Initial, Running, Idle, Retired };
-
     Phase phase_{Phase::Initial};
     std::uint32_t pathIndex_{};
 };
@@ -260,10 +261,7 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
 
         // (3) Suspension
         if (hitSurface && shouldSuspend(hit)) {
-            auto const &suspendedPaths{params.suspendedPaths};
-            auto const ticket{suspendedPaths.append(scheduler.getPathIndex(), path, hit)};
-            scheduler.onPathSuspended(ticket, suspendedPaths.capacity);
-            if (scheduler.isRetired())
+            if (scheduler.suspend(path, hit) == PathScheduler::Phase::Retired)
                 return;
         }
 
