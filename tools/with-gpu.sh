@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs a command while it holds the lock of one GPU, so that GPU jobs never overlap.
-# The GPU is CUDA_VISIBLE_DEVICES, or 0. The command waits for the lock, and holds it until it and its children exit.
-# On Windows, the command runs without the lock.
+# The GPU is CUDA_VISIBLE_DEVICES, or 0. On Unix, the command waits for the lock, exports
+# KRR_GPU_LOCK_HELD=$gpu, and holds the lock until it and its children exit.
+# On Windows, the command runs without the lock and leaves KRR_GPU_LOCK_HELD unset.
 # Usage: tools/with-gpu.sh <command> [<argument>...]
 #        tools/with-gpu.sh --who
 set -euo pipefail
@@ -46,4 +47,5 @@ if ! flock --nonblock 9; then
     flock 9
 fi
 printf 'pid %s in %s since %s: %s\n' "$$" "$PWD" "$(date '+%F %T')" "$*" >"$lock"
+export KRR_GPU_LOCK_HELD=$gpu
 exec "$@"
