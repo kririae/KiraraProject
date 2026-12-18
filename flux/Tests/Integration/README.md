@@ -58,3 +58,45 @@ error limits. Keep generated images and logs in the build directory.
 
 To run a case on OptiX alone, list its ID in `flux_optix_only_cases` in
 `Tests/CMakeLists.txt`.
+
+## Performance benchmarks
+
+`PerfCases.toml` defines the OptiX performance cases and the paired ABBA timing
+policy. Runs and pinned anchor builds live in a persistent local store outside
+`build/`, defaulting to `${XDG_STATE_HOME:-~/.local/state}/flux-dashboard`
+(override with `FLUX_DASHBOARD_STORE` or `--store`).
+
+Pin a relocatable anchor build with `cmake --install --component flux`, then
+compare a candidate build against it with paired ABBA blocks:
+
+```sh
+uv run --frozen --project flux/Tests/Integration python flux/Tests/Integration/bench.py \
+    pin --build-dir build/flux --name main-baseline
+uv run --frozen --project flux/Tests/Integration python flux/Tests/Integration/bench.py \
+    abba --candidate-build build/flux --ensure-references
+```
+
+`bench.py` acquires `tools/with-gpu.sh` automatically on OptiX runs, runs a cold
+compile probe into isolated session caches, cools the GPU between interleaved
+`(A, B, B, A)` blocks, uses `--warmup` and `--trials` when supported, and polls
+`nvidia-smi` during active blocks. More registers, stack or spills in the
+candidate than in the anchor give a `WARN`. `bench.py` exits `0` on `PASS` or
+`WARN`, `1` on `FAIL`, `2` on invalid preconditions, and `3` on `NOISY`.
+Use `bench.py snapshot` for a single-binary archived pass on the `perf`
+or `correctness` suite.
+
+## Dashboard
+
+`bench.py` regenerates `<store>/index.html` after each published run. You can
+also rebuild it from immutable run records using only the Python standard
+library:
+
+```sh
+python3 flux/Tests/Integration/report.py --store ~/.local/state/flux-dashboard
+```
+
+Open `<store>/index.html` directly over `file://` in a browser with no server.
+The page sorts failures first, plots candidate history with environment-change
+splits, and expands any row into an image inspector with zoom, pan, blink,
+wipe, fixed-scale difference legends, and a copyable `tev` command for archived
+EXRs.

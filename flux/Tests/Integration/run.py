@@ -3,7 +3,6 @@
 import argparse
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tomllib
@@ -11,6 +10,7 @@ import tomllib
 import numpy as np
 
 from compare import compare, read_image, write_image
+from log_parser import parse_flux_log
 from reference import FIXTURES, load_cases, read_reference
 
 
@@ -45,13 +45,10 @@ def run(case: dict, backend: str, binary: Path, output: Path) -> None:
     else:
         expected = reference
     metrics, error = compare(image, expected)
-    match = re.search(
-        r"render time \(ms\) *: *([0-9.]+)\n\tthroughput \(Mpaths/s\) *: *([0-9.]+)",
-        log_path.read_text(),
-    )
-    if match:
-        metrics["elapsed_ms"] = float(match[1])
-        metrics["mpaths_per_second"] = float(match[2])
+    stats = parse_flux_log(log_path.read_text()).get("render_stats")
+    if stats is not None:
+        metrics["elapsed_ms"] = stats["elapsed_ms"]
+        metrics["mpaths_per_second"] = stats["mpaths_per_second"]
     write_image(directory / "diff.exr", error)
     (directory / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
     print(f"{case['id']}/{backend}: MAE {metrics['mae']:.6g}, RMSE {metrics['rmse']:.6g}", flush=True)
