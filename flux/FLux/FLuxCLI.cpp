@@ -39,6 +39,12 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
     program.add_argument("--chunk-size")
         .scan<'u', std::uint32_t>()
         .help("maximum number of consecutive camera paths an OptiX thread claims at once");
+    program.add_argument("--warmup")
+        .scan<'u', std::uint32_t>()
+        .help("discarded warm-up renders before timed trials, default: 0");
+    program.add_argument("--trials")
+        .scan<'u', std::uint32_t>()
+        .help("timed renders to run and log, default: 1");
     program.add_argument("--noise-threshold")
         .scan<'g', float>()
         .help("adaptive sampling noise threshold. Zero disables adaptive sampling.");
@@ -63,6 +69,15 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
     }
 
     options.chunkSize = program.present<std::uint32_t>("--chunk-size");
+
+    if (auto warmup = program.present<std::uint32_t>("--warmup"))
+        options.warmupRuns = *warmup;
+
+    if (auto trials = program.present<std::uint32_t>("--trials")) {
+        if (*trials == 0)
+            throw kira::Anyhow("--trials must be at least 1");
+        options.trialCount = *trials;
+    }
 
     if (auto threshold = program.present<float>("--noise-threshold")) {
         auto const candidate = AdaptiveSamplingSpec{.noiseThreshold = *threshold};
