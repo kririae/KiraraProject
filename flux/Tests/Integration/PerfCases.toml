@@ -1,0 +1,61 @@
+# Paths are relative to Fixtures. Thresholds apply to OptiX performance runs.
+[policy]
+warmup_scene = "Cbox/SobolCbox.toml"
+warmup_seconds = 0.0
+abba_blocks = 4
+slot_warmup = 1
+slot_trials = 3
+cooldown_target_c = 66
+cooldown_max_seconds = 15.0
+warn_pct = 2.0
+fail_pct = 3.0
+max_spread_pct = 3.0
+adaptive_path_warn_pct = 2.0
+relmse_epsilon = 1e-4
+
+[[case]]
+id = "sobol_cbox_perf"
+scene = "Cbox/SobolCbox.toml"
+reference_case = "sobol_cbox"
+spp = 256
+wavefront = true
+
+[[case]]
+id = "principled_cbox_perf"
+scene = "Cbox/PrincipledCbox.toml"
+reference_case = "principled_cbox"
+spp = 1024
+timing_spp = 256
+wavefront = true
+
+[[case]]
+id = "veach_mis_perf"
+scene = "VeachMIS/VeachMIS.toml"
+reference_case = "veach_mis"
+spp = 2048
+timing_spp = 256
+wavefront = true
+
+[[case]]
+id = "mtlx_cbox_perf"
+scene = "Cbox/MtlxCbox.toml"
+reference_case = "mtlx_cbox"
+spp = 1024
+timing_spp = 256
+wavefront = true
+
+[[case]]
+id = "sobol_transmission_adaptive"
+scene = "Principled/SobolTransmission.toml"
+spp = 1024
+noise_threshold = 0.015
+min_samples = 16
+check_paths = true
+wavefront = true
+
+[[case]]
+id = "mega_stress_perf"
+scene = "MegaStress/MegaStress.toml"
+spp = 512
+timing_spp = 128
+wavefront = true
