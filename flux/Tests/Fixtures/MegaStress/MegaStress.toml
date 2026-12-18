@@ -1,0 +1,120 @@
+# Stress scene covering every OptiX megakernel specialization axis in one render:
+# Sobol sampler, light tree, Diffuse + Principled + MaterialX Shader BSDFs,
+# built-in Constant + MaterialX Shader EDFs, shader execution reordering,
+# environment map, and chunk_size = 1.
+[camera]
+position = [0.0, 1.0, 6.2]
+look_at = [0.0, 1.0, 0.0]
+ref_up = [0.0, 1.0, 0.0]
+fov = 22.0
+
+[film]
+resolution = [512, 512]
+num_samples = 512
+
+[integrator]
+type = "path"
+max_depth = 8
+rr_depth = 2
+light_sampler = "tree"
+shader_reorder = true
+chunk_size = 1
+
+[sampler]
+type = "sobol"
+
+[envmap]
+scale = [0.25, 0.30, 0.35]
+
+[[bsdf]]
+name = "grey"
+type = "diffuse"
+R = [0.725, 0.71, 0.68]
+
+[[bsdf]]
+name = "red"
+type = "diffuse"
+R = [0.63, 0.065, 0.05]
+
+[[bsdf]]
+name = "green"
+type = "diffuse"
+R = [0.14, 0.45, 0.091]
+
+[[bsdf]]
+name = "glass"
+type = "principled"
+base_color = [0.95, 0.98, 1.0]
+roughness = 0.05
+spec_trans = 1.0
+eta = 1.5
+
+[[bsdf]]
+name = "coated_gold"
+type = "principled"
+base_color = [0.92, 0.68, 0.36]
+roughness = 0.18
+metallic = 0.9
+clearcoat = 0.6
+clearcoat_roughness = 0.05
+
+[[material]]
+name = "checkered_floor"
+type = "materialx"
+file = "MegaStress.mtlx"
+material = "checkered_floor"
+
+[[material]]
+name = "mtlx_panel_light"
+type = "materialx"
+file = "MegaStress.mtlx"
+material = "mtlx_panel_light"
+
+[[primitive]]
+type = "trimesh"
+path = "../Cbox/geometry/light.ply"
+transform = [1.0, 0.0, 0.0, -0.38, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+light = { type = "area", emission = [16.0, 11.5, 6.5] }
+
+[[primitive]]
+type = "trimesh"
+path = "../Cbox/geometry/light.ply"
+transform = [1.0, 0.0, 0.0, 0.38, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+material = "mtlx_panel_light"
+
+[[primitive]]
+type = "trimesh"
+path = "../Cbox/geometry/floor.ply"
+material = "checkered_floor"
+
+[[primitive]]
+type = "trimesh"
+path = "../Cbox/geometry/back.ply"
+bsdf = "grey"
+
+[[primitive]]
+type = "trimesh"
+path = "../Cbox/geometry/ceiling.ply"
+bsdf = "grey"
+
+[[primitive]]
+type = "trimesh"
+path = "../Cbox/geometry/left.ply"
+bsdf = "red"
+
+[[primitive]]
+type = "trimesh"
+path = "../Cbox/geometry/right.ply"
+bsdf = "green"
+
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/UnitSphere.ply"
+transform = [0.38, 0.0, 0.0, -0.42, 0.0, 0.38, 0.0, 0.3805, 0.0, 0.0, 0.38, 0.22]
+bsdf = "glass"
+
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/UnitSphere.ply"
+transform = [0.44, 0.0, 0.0, 0.40, 0.0, 0.44, 0.0, 0.4405, 0.0, 0.0, 0.44, -0.24]
+bsdf = "coated_gold"
