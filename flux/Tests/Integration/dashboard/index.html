@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FLux Benchmarks</title>
+<style>
+/* __CSS__ */
+</style>
+</head>
+<body>
+<div id="headbar"><header id="head" class="wrap"><span class="title">FLux Benchmarks</span></header></div>
+<div id="warnbar" hidden><div id="warninner" class="wrap"></div></div>
+<div id="summarybar"><section id="summary" class="wrap"></section></div>
+<div id="triagebar" hidden>
+  <div id="triage" class="wrap">
+    <input id="search" type="search" placeholder="Filter cases (/)" autocomplete="off" spellcheck="false">
+    <div id="filters"></div>
+    <label id="hidewrap"><input id="hide" type="checkbox"> Only issues &amp; changes</label>
+    <span id="showing"></span>
+  </div>
+</div>
+<div id="tablewrap" class="wrap" hidden>
+<table class="cases" id="casestable">
+<colgroup>
+  <col style="width:56px"><col><col style="width:74px"><col style="width:116px">
+  <col style="width:142px"><col style="width:146px"><col style="width:114px"><col class="col-trend" style="width:66px">
+</colgroup>
+<thead>
+<tr>
+  <th class="c" data-sort="verdict">Status</th>
+  <th class="l" data-sort="id">Case</th>
+  <th data-sort="delta" id="deltahead" title="Throughput change vs anchor (+ = faster, - = slower)">&Delta;%</th>
+  <th data-sort="spread" title="Min to max ABBA block throughput delta interval">Interval</th>
+  <th data-sort="candMpaths" id="tphead" title="Anchor to candidate throughput in Mpaths/s (render time in ms below)">Throughput (Mpaths/s)</th>
+  <th data-sort="regs" title="OptiX raygen registers and continuation stack (bytes)">Compiler</th>
+  <th data-sort="imgRank" title="Reference error (RMSE/MAE) or RMSE vs anchor">Image</th>
+  <th class="col-trend" title="Recent throughput delta across runs (up = faster, +/-5% min scale)">Trend</th>
+</tr>
+</thead>
+<tbody id="rows"></tbody>
+</table>
+<div id="nomatch" hidden></div>
+</div>
+<div id="help" hidden>
+<h3>Shortcuts</h3>
+<table>
+<tr><td>J / K, &darr; / &uarr;</td><td>Next / previous case</td></tr>
+<tr><td>Enter</td><td>Expand or collapse case</td></tr>
+<tr><td>Escape</td><td>Close panel or clear filter</td></tr>
+<tr><td>/</td><td>Filter cases</td></tr>
+<tr><td>?</td><td>Toggle shortcuts</td></tr>
+<tr><td>1 2 3 4</td><td>Candidate, reference, abs diff, bias</td></tr>
+<tr><td>V (hold)</td><td>Peek reference</td></tr>
+<tr><td>Space</td><td>Toggle candidate / reference</td></tr>
+<tr><td>W</td><td>Wipe split</td></tr>
+<tr><td>+ / &minus;, wheel</td><td>Zoom</td></tr>
+<tr><td>Drag</td><td>Pan</td></tr>
+<tr><td>0</td><td>1:1 pixels</td></tr>
+<tr><td>F</td><td>Fit</td></tr>
+<tr><td>R</td><td>Reset view</td></tr>
+</table>
+<div id="helppolicywrap" hidden><h3>Run policy</h3><table id="helppolicy"></table></div>
+</div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+/* __JS__ */
+</script>
+</body>
+</html>
