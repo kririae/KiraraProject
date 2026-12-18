@@ -24,6 +24,8 @@ struct FLuxCLIOptions {
     std::optional<double> launchWaves;
     std::optional<std::uint32_t> wavefrontCapacity;
     std::optional<std::uint32_t> chunkSize;
+    std::uint32_t warmupRuns{0};
+    std::uint32_t trialCount{1};
     AdaptiveSamplingSpec adaptiveSampling{};
     RenderBackend backend{RenderBackend::Optix};
     bool useRayQuery{};

@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include "flux/Core/Logging.h"
 #include "flux/Core/RenderStats.h"
@@ -72,6 +73,26 @@ template <typename Handler, typename Buffer>
     return result;
 }
 
+/// \brief Runs \p warmupRuns discarded renders, then \p trialCount timed renders, leaving the last
+/// trial in \p buffer.
+template <typename Handler, typename Buffer>
+[[nodiscard]] std::vector<flux::RenderStats> renderTrials(
+    Handler &handler, Buffer &buffer, flux::Camera const &camera, std::uint32_t target,
+    std::uint32_t maxBatchSize, std::uint32_t warmupRuns, std::uint32_t trialCount
+) {
+    for (std::uint32_t i = 0; i < warmupRuns; ++i) {
+        buffer.clear();
+        (void)renderUntil(handler, buffer, camera, target, maxBatchSize);
+    }
+    std::vector<flux::RenderStats> trials;
+    trials.reserve(trialCount);
+    for (std::uint32_t i = 0; i < trialCount; ++i) {
+        buffer.clear();
+        trials.push_back(renderUntil(handler, buffer, camera, target, maxBatchSize));
+    }
+    return trials;
+}
+
 int run(int argc, char **argv) {
     auto const options = flux::parseFLuxCLI(argc, argv);
     flux::configureLogging(options);
@@ -98,7 +119,7 @@ int run(int argc, char **argv) {
             options.adaptiveSampling.noiseThreshold, options.adaptiveSampling.minSamples
         );
 
-    auto const stats = [&] {
+    auto const trialStats = [&] {
         if (options.backend == flux::RenderBackend::Optix) {
             flux::OptixDeviceSession const session{0};
             flux::LogDebug(
@@ -122,8 +143,10 @@ int run(int argc, char **argv) {
             auto const launchBatchSize = static_cast<std::uint32_t>(std::clamp<std::uint64_t>(
                 std::numeric_limits<std::uint32_t>::max() / pixelCount, 1, 32
             ));
-            auto const result =
-                renderUntil(handler, buffer, *scene.camera, scene.samplesPerPixel, launchBatchSize);
+            auto result = renderTrials(
+                handler, buffer, *scene.camera, scene.samplesPerPixel, launchBatchSize,
+                options.warmupRuns, options.trialCount
+            );
             if (scene.samplesPerPixel != 0)
                 buffer.download(film);
             return result;
@@ -133,9 +156,9 @@ int run(int argc, char **argv) {
         flux::EmbreeAccumulationBuffer buffer{
             scene.film, scene.samplesPerPixel, options.adaptiveSampling
         };
-        auto const result = renderUntil(
+        auto result = renderTrials(
             handler, buffer, *scene.camera, scene.samplesPerPixel,
-            std::numeric_limits<std::uint32_t>::max()
+            std::numeric_limits<std::uint32_t>::max(), options.warmupRuns, options.trialCount
         );
         if (scene.samplesPerPixel != 0)
             buffer.download(film);
@@ -148,7 +171,8 @@ int run(int argc, char **argv) {
     flux::writeImage<flux::ColorChannel>(outputPath, film);
 
     flux::LogInfo("wrote '{}'", outputPath.string());
-    stats.log();
+    for (auto const &stats : trialStats)
+        stats.log();
     kira::LogFlush<"flux">();
     return 0;
 }
