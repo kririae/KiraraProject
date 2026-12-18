@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <image name="checker_image" type="color3">
+    <input name="file" type="filename" value="../Shared/Textures/Checker.png" />
+    <input name="filtertype" type="string" value="closest" />
+  </image>
+  <multiply name="checker_scaled" type="color3">
+    <input name="in1" type="color3" nodename="checker_image" />
+    <input name="in2" type="color3" value="0.58, 0.56, 0.50" />
+  </multiply>
+  <add name="checker_albedo" type="color3">
+    <input name="in1" type="color3" nodename="checker_scaled" />
+    <input name="in2" type="color3" value="0.16, 0.18, 0.22" />
+  </add>
+  <open_pbr_surface name="checkered_floor_surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="checker_albedo" />
+    <input name="base_diffuse_roughness" type="float" value="0.15" />
+    <input name="specular_weight" type="float" value="1.0" />
+    <input name="specular_roughness" type="float" value="0.18" />
+    <input name="specular_ior" type="float" value="1.5" />
+    <input name="coat_weight" type="float" value="0.35" />
+    <input name="coat_roughness" type="float" value="0.06" />
+  </open_pbr_surface>
+  <surfacematerial name="checkered_floor" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="checkered_floor_surface" />
+  </surfacematerial>
+
+  <uniform_edf name="panel_edf" type="EDF">
+    <input name="color" type="color3" value="10.0, 13.0, 18.0" />
+  </uniform_edf>
+  <surface name="panel_light_surface" type="surfaceshader">
+    <input name="edf" type="EDF" nodename="panel_edf" />
+  </surface>
+  <surfacematerial name="mtlx_panel_light" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="panel_light_surface" />
+  </surfacematerial>
+</materialx>
