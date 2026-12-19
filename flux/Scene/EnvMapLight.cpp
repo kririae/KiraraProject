@@ -10,6 +10,7 @@
 
 #include "flux/Core/Logging.h"
 #include "flux/Scene/TXContext.h"
+#include "flux/Shading/Texture.h"
 
 namespace flux {
 namespace {
@@ -45,6 +46,9 @@ void clampScale(Spectrum &scale) {
 EnvMapLight::EnvMapLight(TXContext &tx, kira::Properties const &props)
     : Light(tx, LightType::EnvMap),
       texture_(Texture::resolve(tx, props, "texture", Spectrum{1.0F, 1.0F, 1.0F})) {
+    if (auto const image = texture_.dynamicCast<ImageTexture const>();
+        image && !image->getTiles().empty())
+        throw std::invalid_argument("EnvMapLight: texture must not be a UDIM image");
     if (props.is_type_of<float>("scale"))
         scale_ = Spectrum{props.use<float>("scale")};
     else
@@ -58,6 +62,9 @@ void EnvMapLight::setTexture(Ref<Texture const> texture) {
         throw std::invalid_argument("EnvMapLight: texture must not be null");
     if (!getContext() || texture->getContext() != getContext())
         throw std::invalid_argument("EnvMapLight: texture belongs to another context");
+    if (auto const image = texture.dynamicCast<ImageTexture const>();
+        image && !image->getTiles().empty())
+        throw std::invalid_argument("EnvMapLight: texture must not be a UDIM image");
     setIfDifferent(texture_, texture, DirtyBits::Texture);
 }
 

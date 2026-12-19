@@ -8,7 +8,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -45,4 +48,27 @@ HdFLuxArFileSystem::open(flux::ResolvedPath const &resolvedPath) const {
 
 std::string HdFLuxArFileSystem::getExtension(flux::ResolvedPath const &resolvedPath) const {
     return ArGetResolver().GetExtension(resolvedPath.getPathString());
+}
+
+std::vector<flux::UdimTilePath>
+HdFLuxArFileSystem::resolveUdimTiles(flux::ResolvedPath const &pattern) const {
+    auto const parts = flux::splitUdimPattern(pattern.getPathString());
+    if (!parts)
+        return {};
+
+    // Probes the 10x10 Mari tile range (1001..1100), matching OpenUSD's UsdShadeUdimUtils.
+    constexpr std::uint32_t maxProbeTileId{1100U};
+    auto &resolver = ArGetResolver();
+    auto tiles = std::vector<flux::UdimTilePath>{};
+    for (auto tileId = flux::udimMinTileId; tileId <= maxProbeTileId; ++tileId) {
+        auto candidate = std::string{};
+        candidate.reserve(parts->prefix.size() + 4 + parts->suffix.size());
+        candidate.append(parts->prefix);
+        candidate.append(std::to_string(tileId));
+        candidate.append(parts->suffix);
+        auto const resolved = resolver.Resolve(candidate);
+        if (!resolved.empty())
+            tiles.push_back({tileId, flux::ResolvedPath{resolved.GetPathString()}});
+    }
+    return tiles;
 }

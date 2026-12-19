@@ -12,6 +12,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "flux/Core/FileSystem.h"
@@ -49,6 +50,25 @@ public:
     [[nodiscard]] std::string getExtension(ResolvedPath const &resolvedPath) const override {
         auto const extension = u8string(u8path(resolvedPath.getPathString()).extension());
         return extension.empty() ? extension : extension.substr(1);
+    }
+
+    [[nodiscard]] std::vector<UdimTilePath>
+    resolveUdimTiles(ResolvedPath const &pattern) const override {
+        auto const parts = splitUdimPattern(pattern.getPathString());
+        if (!parts)
+            return {};
+        auto const expectedSize = parts->prefix.size() + 4 + parts->suffix.size();
+        auto tiles = std::vector<UdimTilePath>{};
+        for (auto const &[key, stored] : files_) {
+            (void)stored;
+            if (key.size() != expectedSize || !key.starts_with(parts->prefix) ||
+                !key.ends_with(parts->suffix))
+                continue;
+            if (auto const tileId =
+                    parseUdimTileId(std::string_view{key}.substr(parts->prefix.size(), 4)))
+                tiles.push_back({*tileId, ResolvedPath{key}});
+        }
+        return tiles;
     }
 
     [[nodiscard]] int getOpenCount() const { return openCount_; }

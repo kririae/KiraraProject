@@ -33,3 +33,26 @@ TEST(ArFileSystemTests, ReadsOnlyTheBytesBeforeTheEnd) {
     EXPECT_EQ(file->read(buffer, content.size()), 0U);
     EXPECT_EQ(file->read(buffer, 1000), 0U);
 }
+
+TEST(ArFileSystemTests, ResolvesUdimTilesInMariRangeAndRejectsRepeatedTokens) {
+    auto const directory = std::filesystem::path{HDFLUX_TEST_OUTPUT_DIR} / "udim";
+    std::filesystem::create_directories(directory);
+    std::ofstream{directory / "tile.1001.bin"}.put('a');
+    std::ofstream{directory / "tile.1012.bin"}.put('b');
+    std::ofstream{directory / "tile.1101.bin"}.put('c');
+    std::ofstream{directory / "tile.1001.<UDIM>.bin"}.put('d');
+
+    auto const fileSystem = HdFLuxArFileSystem{};
+    auto const tiles = fileSystem.resolveUdimTiles(
+        flux::ResolvedPath{flux::u8string(directory / "tile.<UDIM>.bin")}
+    );
+    ASSERT_EQ(tiles.size(), 2U);
+    EXPECT_EQ(tiles[0].tileId, 1001U);
+    EXPECT_EQ(tiles[1].tileId, 1012U);
+
+    EXPECT_TRUE(fileSystem
+                    .resolveUdimTiles(
+                        flux::ResolvedPath{flux::u8string(directory / "tile.<UDIM>.<UDIM>.bin")}
+                    )
+                    .empty());
+}
