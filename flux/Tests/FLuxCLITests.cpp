@@ -34,6 +34,8 @@ TEST(FLuxCLITests, UsesStableDefaults) {
     EXPECT_FALSE(options.outputPath);
     EXPECT_FALSE(options.logFilePath);
     EXPECT_FALSE(options.samplesPerPixel);
+    EXPECT_EQ(options.warmupRuns, 0U);
+    EXPECT_EQ(options.trialCount, 1U);
     EXPECT_EQ(options.adaptiveSampling, flux::AdaptiveSamplingSpec{});
     EXPECT_EQ(options.backend, flux::RenderBackend::Optix);
     EXPECT_FALSE(options.useRayQuery);
@@ -151,4 +153,14 @@ TEST(FLuxCLITests, ConfiguresLevelAndFile) {
 
 TEST(FLuxCLITests, ParsesAZeroSampleOverride) {
     EXPECT_EQ(parse({"flux", "scene.toml", "--spp", "0"}).samplesPerPixel, 0);
+}
+
+TEST(FLuxCLITests, ParsesWarmupAndTrials) {
+    auto const options = parse({"flux", "scene.toml", "--warmup", "2", "--trials", "5"});
+    EXPECT_EQ(options.warmupRuns, 2U);
+    EXPECT_EQ(options.trialCount, 5U);
+}
+
+TEST(FLuxCLITests, RejectsZeroTrials) {
+    EXPECT_THROW((void)parse({"flux", "scene.toml", "--trials", "0"}), kira::Anyhow);
 }
