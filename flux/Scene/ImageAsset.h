@@ -49,7 +49,7 @@ struct ImageAssetSpec {
 ///
 /// A well-formed image is flat and 2D, with one to four channels, and its data
 /// window is its display window at the origin. An image of a color space other than
-/// \c linearRec709 has three or four channels.
+/// \c linearRec709 has one, three, or four channels.
 ///
 /// The color components are \c linearRec709. They are converted from the color space of the spec
 /// when the image is read, before filtering and before the mip levels. An 8-bit image of

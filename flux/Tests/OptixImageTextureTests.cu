@@ -474,6 +474,61 @@ TEST_F(OptixImageTextureTests, DecodesUNorm8SRGB) {
     EXPECT_FLOAT_EQ(value.w(), 1.0F);
 }
 
+TEST_F(OptixImageTextureTests, DecodesFiltersAndBuildsMipsForSingleChannelUNorm8SRGB) {
+    auto const imagePath = path("optix-gray-srgb-2x2.tif");
+    auto const componentNames = std::array<std::string_view, 1>{"Y"};
+    auto const pixels = std::array{0.0F, 0.0F, 128.0F / 255.0F, 1.0F};
+    flux::test::writeFloatImage(
+        imagePath, pixels, {2, 2}, componentNames, flux::ImageComponentType::UNorm8
+    );
+    build(imagePath, "srgb", "linear");
+
+    auto const &asset = context->getObjects<flux::ImageTexture>().front()->getImageAsset();
+    EXPECT_EQ(asset->getComponentCount(), 1);
+    EXPECT_EQ(asset->getComponentType(), flux::ImageComponentType::UNorm8);
+
+    constexpr auto linearMidGray = 0.2158605F;
+    auto const pointValue = sample({0.25F, 0.25F}, true);
+    EXPECT_NEAR(pointValue.x(), linearMidGray, 2.5e-4F);
+    EXPECT_FLOAT_EQ(pointValue.y(), pointValue.x());
+    EXPECT_FLOAT_EQ(pointValue.z(), pointValue.x());
+    EXPECT_FLOAT_EQ(pointValue.w(), 1.0F);
+
+    constexpr auto expectedMean = (linearMidGray + 1.0F) * 0.25F;
+    auto const filteredValue = sample({0.5F, 0.5F});
+    EXPECT_NEAR(filteredValue.x(), expectedMean, 2.0e-3F);
+
+    auto const mipValue = sample({0.1F, 0.1F}, false, {1.0F, 0.0F}, {0.0F, 1.0F});
+    EXPECT_NEAR(mipValue.x(), expectedMean, 3.0e-3F);
+}
+
+TEST_F(OptixImageTextureTests, ConvertsSingleChannelUNorm8NonSRGBColorSpace) {
+    auto const imagePath = path("optix-gray-g22-unorm8.tif");
+    auto const componentNames = std::array<std::string_view, 1>{"Y"};
+    auto const pixels = std::array{128.0F / 255.0F};
+    flux::test::writeFloatImage(
+        imagePath, pixels, {1, 1}, componentNames, flux::ImageComponentType::UNorm8
+    );
+    build(
+        flux::ImageTextureSpec{
+            .image = {
+                .resolvedPath = flux::ResolvedPath{flux::u8string(imagePath)},
+                .colorSpace = "g22_rec709",
+            }
+        }
+    );
+
+    auto const &asset = context->getObjects<flux::ImageTexture>().front()->getImageAsset();
+    EXPECT_EQ(asset->getComponentType(), flux::ImageComponentType::Float16);
+
+    // (128 / 255)^2.2 = 0.2195197...
+    auto const value = sample({0.5F, 0.5F}, true);
+    EXPECT_NEAR(value.x(), 0.2195197F, 1.0e-3F);
+    EXPECT_FLOAT_EQ(value.y(), value.x());
+    EXPECT_FLOAT_EQ(value.z(), value.x());
+    EXPECT_FLOAT_EQ(value.w(), 1.0F);
+}
+
 TEST_F(OptixImageTextureTests, KeepsTheRangeOfAnUNorm8ImageThatItConverts) {
     auto const imagePath = path("optix-acescg-unorm8.tif");
     auto const pixels = std::array{1.0F, 0.0F, 0.0F};

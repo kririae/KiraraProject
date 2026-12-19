@@ -266,8 +266,8 @@ ImageAsset::pImpl::pImpl(
     authoredLevelCount = countAuthoredMipLevels(oiioFilename, file.get());
 
     auto const converts = !isLinearRec709(colorSpace);
-    if (converts && spec.nchannels < 3)
-        throw BadImage("an image of another color space must have RGB or RGBA channels");
+    if (converts && spec.nchannels == 2)
+        throw BadImage("a two-channel image must be lin_rec709");
 
     auto width = spec.width;
     auto height = spec.height;
