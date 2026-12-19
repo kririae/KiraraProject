@@ -107,6 +107,7 @@ add_library(
     Optix/OptixGeometryPool.cpp
     Optix/OptixHandler.cu
     Optix/OptixIas.cpp
+    Optix/OptixImageTexturePool.cpp
     Optix/OptixLightSampler.cu
     Optix/OptixMegaKernelIr.cpp
     Optix/OptixMegaKernelModule.cpp

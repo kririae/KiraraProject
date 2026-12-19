@@ -61,10 +61,10 @@ extern "C" __constant__ OptixLaunchParamsView optixLaunchParams;
 namespace flux {{
 static __device__ float4
 sampleImageTexture(OptixShadingContext const &context, unsigned int slot, float2 uv) {{
-    auto const &texture = optixLaunchParams.callable.imageTextures.getTexture(
-        optixLaunchParams.callable.textureIndices[context.textureOffset + slot]
+    return optixLaunchParams.callable.imageTextures.eval4f(
+        optixLaunchParams.callable.textureIndices[context.textureOffset + slot], uv, context.duvdx,
+        context.duvdy
     );
-    return texture.apply(texture.sample(uv, context.duvdx, context.duvdy));
 }}
 }}
 

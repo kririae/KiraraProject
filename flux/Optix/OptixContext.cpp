@@ -20,8 +20,7 @@
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixGeometryPool.h"
 #include "flux/Optix/OptixIas.h"
-#include "flux/Optix/OptixImagePool.h"
-#include "flux/Optix/OptixImageTexture.h"
+#include "flux/Optix/OptixImageTexturePool.h"
 #include "flux/Optix/OptixLightSampler.h"
 #include "flux/Optix/OptixMegaKernelIr.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
@@ -29,7 +28,6 @@
 #include "flux/Optix/OptixSbt.h"
 #include "flux/Optix/OptixShaderBinding.h"
 #include "flux/Optix/OptixShaderPool.h"
-#include "flux/Optix/OptixTextureObject.h"
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/Geometry.h"
@@ -155,20 +153,8 @@ public:
     DeviceBuffer<EDF::Impl> edfs{getStream(), memoryPool};
 
 public:
-    // Textures. Images are memoized by ImageAsset ID. Texture objects and the table are rebuilt
-    // on every sync.
-
-    /// Makes the pool hold exactly the images of the live image textures, then places each
-    /// texture at its index.
-    void syncTextures();
-
-    OptixImagePool imagePool{deletionQueue};
-
-    /// Texture objects of the table. Declared after the pool, so they are destroyed before the
-    /// arrays they sample.
-    std::vector<CudaTextureObject> textureObjects;
-
-    DeviceBuffer<OptixImageTexture> imageTextures{getStream(), memoryPool};
+    // Textures.
+    OptixImageTexturePool imageTexturePool{deletionQueue, memoryPool};
 
 public:
     // Shaders. Modules are memoized by ShaderAsset ID. The rest is rebuilt on every sync.
@@ -237,7 +223,7 @@ OptixMegaKernelModuleSpec const &OptixContext::getMegaKernelModuleSpec() const n
 
 OptixCallableLaunchParams OptixContext::getCallableLaunchParams() const noexcept {
     return {
-        .imageTextures = {.textures = pImpl_->imageTextures.data()},
+        .imageTextures = pImpl_->imageTexturePool.getImpl(),
         .words = pImpl_->shaderWords.data(),
         .textureIndices = pImpl_->shaderTextureIndices.data(),
     };
@@ -266,10 +252,10 @@ void OptixContext::pImpl::sync() {
     syncGeometry();
     buildTables();
     syncShaders(compileStats);
-    syncTextures();
+    imageTexturePool.sync(context);
     syncPrograms(compileStats);
     buildIas();
-    lightSampler.sync(context, {.textures = imageTextures.data()}, ias.getSceneRadius());
+    lightSampler.sync(context, imageTexturePool.getImpl(), ias.getSceneRadius());
     if (compileStats.linkTime)
         compileStats.log();
 }
@@ -410,62 +396,6 @@ void OptixContext::pImpl::syncShaders(CompileStats &stats) {
         shaderBSDFSlotIds.size() > 1
             ? static_cast<unsigned int>(std::bit_width(shaderBSDFSlotIds.size() - 1))
             : 0U;
-}
-
-void OptixContext::pImpl::syncTextures() {
-    // Queued launches may still sample the old texture objects.
-    if (!textureObjects.empty())
-        deletionQueue.deleteLater(
-            std::make_shared<std::vector<CudaTextureObject>>(std::move(textureObjects))
-        );
-
-    // Find the images that live textures sample and the pool lacks, and the pool's images that no
-    // live texture samples.
-    auto const textures = context.getObjects<ImageTexture>();
-    std::unordered_set<std::size_t> live;
-    kira::SmallVector<Ref<ImageAsset const>> added;
-    for (auto const &texture : textures) {
-        auto const &asset = texture->getImageAsset();
-        if (live.insert(asset->getId()).second && !imagePool.contains(asset->getId()))
-            added.push_back(asset);
-    }
-    std::vector<std::size_t> removed;
-    for (auto const id : imagePool.getIds())
-        if (!live.contains(id))
-            removed.push_back(id);
-    imagePool.remove(removed);
-    imagePool.add({added.data(), added.size()});
-
-    // Create the texture objects of each live texture, and place it at its index.
-    textureObjects.reserve(2 * textures.size());
-    std::vector<OptixImageTexture> hostImageTextures(context.getIndexLimit<ImageTexture>());
-    for (auto const &texture : textures) {
-        auto const image = imagePool.getImpl(texture->getImageAsset()->getId());
-        auto const &addressModes = texture->getAddressModes();
-        auto const filtered =
-            textureObjects
-                .emplace_back(createTextureObject(image, addressModes, texture->getFilterMode()))
-                .get();
-        auto point = filtered;
-        if (texture->getFilterMode() != ImageTextureFilterMode::Point)
-            point = textureObjects
-                        .emplace_back(
-                            createTextureObject(image, addressModes, ImageTextureFilterMode::Point)
-                        )
-                        .get();
-        auto const &scale = texture->getScale();
-        auto const &bias = texture->getBias();
-        hostImageTextures[context.getIndex<ImageTexture>(texture->getContextId())] = {
-            .texture = filtered,
-            .pointTexture = point,
-            .componentMapping = texture->getComponentMapping(),
-            .componentCount = image.componentCount,
-            .scale = {scale.x(), scale.y(), scale.z(), scale.w()},
-            .bias = {bias.x(), bias.y(), bias.z(), bias.w()},
-        };
-    }
-
-    imageTextures.copyFromHost({hostImageTextures.data(), hostImageTextures.size()}, deletionQueue);
 }
 
 void OptixContext::pImpl::syncPrograms(CompileStats &stats) {
