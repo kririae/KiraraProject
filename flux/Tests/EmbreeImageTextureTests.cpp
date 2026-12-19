@@ -329,6 +329,36 @@ TEST_F(EmbreeImageTextureTests, DecodesUNorm8SRGB) {
     EXPECT_FLOAT_EQ(value.w(), 1.0F);
 }
 
+TEST_F(EmbreeImageTextureTests, DecodesFiltersAndBuildsMipsForSingleChannelUNorm8SRGB) {
+    auto const imagePath = path("gray-srgb-filter-2x2.tif");
+    auto const componentNames = std::array<std::string_view, 1>{"Y"};
+    auto const pixels = std::array{0.0F, 0.0F, 128.0F / 255.0F, 1.0F};
+    flux::test::writeFloatImage(
+        imagePath, pixels, {2, 2}, componentNames, flux::ImageComponentType::UNorm8
+    );
+    build(imagePath, "srgb", "linear");
+
+    constexpr auto linearMidGray = 0.2158605F;
+    constexpr auto expectedMean = (linearMidGray + 1.0F) * 0.25F;
+    auto const pointValue = pool.getImpl().evalPoint4f(0, {0.25F, 0.25F});
+    EXPECT_NEAR(pointValue.x(), linearMidGray, 2.5e-4F);
+    EXPECT_FLOAT_EQ(pointValue.y(), pointValue.x());
+    EXPECT_FLOAT_EQ(pointValue.z(), pointValue.x());
+    EXPECT_FLOAT_EQ(pointValue.w(), 1.0F);
+
+    auto const filteredValue = sample({0.5F, 0.5F});
+    EXPECT_NEAR(filteredValue.x(), expectedMean, 2.0e-3F);
+    EXPECT_FLOAT_EQ(filteredValue.y(), filteredValue.x());
+    EXPECT_FLOAT_EQ(filteredValue.z(), filteredValue.x());
+    EXPECT_FLOAT_EQ(filteredValue.w(), 1.0F);
+
+    auto const mipValue = sample({0.1F, 0.1F}, {1.0F, 0.0F}, {0.0F, 1.0F});
+    EXPECT_NEAR(mipValue.x(), expectedMean, 2.0e-3F);
+    EXPECT_FLOAT_EQ(mipValue.y(), mipValue.x());
+    EXPECT_FLOAT_EQ(mipValue.z(), mipValue.x());
+    EXPECT_FLOAT_EQ(mipValue.w(), 1.0F);
+}
+
 TEST_F(EmbreeImageTextureTests, WrapsCoordinates) {
     build(std::filesystem::path{FLUX_TEST_FIXTURES_DIR} / "Texture2x2.ppm", "srgb");
 
