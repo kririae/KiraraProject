@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -501,4 +502,64 @@ TEST_F(EmbreeImageTextureTests, SamplesANameThatIsNotAFileAsTheSameImageReadFrom
     EXPECT_EQ(
         pool.getImpl().eval4f(0, {0.75F, 0.5F}, {}, {}), (flux::Vec4f{0.75F, 0.75F, 0.75F, 1.0F})
     );
+}
+
+TEST_F(EmbreeImageTextureTests, SamplesSparseUdimTiles) {
+    auto const dir = path("embree-udim-mixed");
+    std::filesystem::create_directories(dir);
+    auto const rgb = std::array<std::string_view, 3>{"R", "G", "B"};
+    auto const gray = std::array<std::string_view, 1>{"Y"};
+    flux::test::writeFloatImage(dir / "m.1001.exr", std::array{0.25F, 0.5F, 0.75F}, {1, 1}, rgb);
+    flux::test::writeFloatImage(
+        dir / "m.1012.exr", std::array{0.25F, 0.5F, 0.75F, 1.0F}, {2, 2}, gray,
+        flux::ImageComponentType::Float32, 6
+    );
+    build(dir / "m.<UDIM>.exr", "linear", "point");
+
+    EXPECT_EQ(sample({0.5F, 0.5F}), (flux::Vec4f{0.25F, 0.5F, 0.75F, 1.0F}));
+    EXPECT_EQ(pool.getImpl().evalPoint4f(0, {0.5F, 0.5F}), (flux::Vec4f{0.25F, 0.5F, 0.75F, 1.0F}));
+    // Tile 1002 is absent in this sparse set.
+    EXPECT_EQ(sample({1.5F, 0.5F}), flux::Vec4f{});
+    // Tile 1012 (u in [1, 2), v in [1, 2)) is 1-channel rotated 90 degrees.
+    EXPECT_EQ(sample({1.25F, 1.25F}), (flux::Vec4f{1.0F, 1.0F, 1.0F, 1.0F}));
+}
+
+TEST_F(EmbreeImageTextureTests, RejectsOutOfBoundsUdimCoordinates) {
+    auto const dir = path("embree-udim-oob");
+    std::filesystem::create_directories(dir);
+    auto const rgb = std::array<std::string_view, 3>{"R", "G", "B"};
+    // Tile 1011 (slot 10) catches missing column checks at u = 10.1, and tile 1065 (slot 64)
+    // catches missing row checks when 429496736 * 10 wraps mod 2^32 to 64.
+    flux::test::writeFloatImage(dir / "tile.1001.exr", std::array{1.0F, 0.0F, 0.0F}, {1, 1}, rgb);
+    flux::test::writeFloatImage(dir / "tile.1011.exr", std::array{0.0F, 1.0F, 0.0F}, {1, 1}, rgb);
+    flux::test::writeFloatImage(dir / "tile.1065.exr", std::array{0.0F, 0.0F, 1.0F}, {1, 1}, rgb);
+    build(dir / "tile.<UDIM>.exr", "linear", "point");
+
+    constexpr auto nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr auto inf = std::numeric_limits<float>::infinity();
+    EXPECT_EQ(sample({0.5F, 0.5F}), (flux::Vec4f{1.0F, 0.0F, 0.0F, 1.0F}));
+    EXPECT_EQ(sample({1.5F, 0.5F}), flux::Vec4f{});
+    EXPECT_EQ(sample({-0.1F, 0.5F}), flux::Vec4f{});
+    EXPECT_EQ(sample({10.1F, 0.5F}), flux::Vec4f{});
+    EXPECT_EQ(sample({0.5F, -0.1F}), flux::Vec4f{});
+    EXPECT_EQ(sample({0.5F, 900.5F}), flux::Vec4f{});
+    EXPECT_EQ(sample({0.5F, 429496736.5F}), flux::Vec4f{});
+    EXPECT_EQ(sample({nan, 0.5F}), flux::Vec4f{});
+    EXPECT_EQ(sample({0.5F, nan}), flux::Vec4f{});
+    EXPECT_EQ(sample({inf, 0.5F}), flux::Vec4f{});
+    EXPECT_EQ(sample({-inf, 0.5F}), flux::Vec4f{});
+}
+
+TEST_F(EmbreeImageTextureTests, ClampsUdimTilesAtTileEdges) {
+    auto const dir = path("embree-udim-clamp");
+    std::filesystem::create_directories(dir);
+    auto const gray = std::array<std::string_view, 1>{"Y"};
+    flux::test::writeFloatImage(
+        dir / "edge.1001.exr", std::array{0.0F, 1.0F, 0.0F, 1.0F}, {2, 2}, gray
+    );
+    build(dir / "edge.<UDIM>.exr", "linear", "linear", "wrap");
+
+    // Per-tile clamp keeps u = 0.0 at 0.0 (no wrap bleed from u = 1.0).
+    EXPECT_FLOAT_EQ(sample({0.0F, 0.5F}).x(), 0.0F);
+    EXPECT_FLOAT_EQ(sample({0.9999F, 0.5F}).x(), 1.0F);
 }

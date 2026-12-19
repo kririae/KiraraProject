@@ -12,11 +12,10 @@ struct OptixEvaluator {
     [[nodiscard]] KIRA_DEVICE static flux::Vec4f evalImageTexture(
         std::uint32_t index, flux::Vec2f uv, flux::Vec2f const &duvdx, flux::Vec2f const &duvdy
     ) noexcept {
-        auto const &texture = optixLaunchParams.callable.imageTextures.getTexture(index);
-        auto const value = texture.apply(texture.sample(
-            make_float2(uv.x(), uv.y()), make_float2(duvdx.x(), duvdx.y()),
+        auto const value = optixLaunchParams.callable.imageTextures.eval4f(
+            index, make_float2(uv.x(), uv.y()), make_float2(duvdx.x(), duvdx.y()),
             make_float2(duvdy.x(), duvdy.y())
-        ));
+        );
         return {value.x, value.y, value.z, value.w};
     }
 

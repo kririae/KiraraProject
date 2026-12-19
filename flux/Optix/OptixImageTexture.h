@@ -31,6 +31,14 @@ struct OptixImageTexture {
     /// Number of components stored in the CUDA array.
     unsigned char componentCount;
 
+    /// Number of flat UDIM slots in \c OptixImageTextureTable::udimTileIndices, or 0 for a single
+    /// image.
+    unsigned short udimSlotCount;
+
+    /// Starting index in \c OptixImageTextureTable::udimTileIndices when \c udimSlotCount is
+    /// non-zero.
+    unsigned int udimSlotOffset;
+
     float4 scale;
 
     float4 bias;
@@ -57,19 +65,27 @@ struct OptixImageTexture {
 
 /// \brief Image textures by image-texture index, as device programs read them.
 struct OptixImageTextureTable {
-    /// Textures by image-texture index. An unused index holds a default texture.
+    /// Primary textures by image-texture index, followed (when UDIM textures exist) by a zero
+    /// sentinel entry and per-tile UDIM entries.
     OptixImageTexture const *textures{};
 
-    /// \brief Returns the texture at image-texture \p index.
+    /// Flat UDIM slot table mapping \c udimSlotOffset + ty * 10 + tx to an index in \c textures.
+    /// Global slot 0 and absent tile slots point to the zero sentinel texture.
+    unsigned int const *udimTileIndices{};
+
+    /// \brief Evaluates image texture \p index with gradient filtering, resolving UDIM tiles.
     /// \pre \p index addresses an image texture of the scene.
-    [[nodiscard]] __device__ OptixImageTexture const &
-    getTexture(unsigned int index) const noexcept {
-        return textures[index];
-    }
+    [[nodiscard]] __device__ float4
+    eval4f(unsigned int index, float2 uv, float2 duvdx, float2 duvdy) const noexcept;
+
+    /// \brief Evaluates image texture \p index with point filtering, resolving UDIM tiles.
+    /// \pre \p index addresses an image texture of the scene.
+    [[nodiscard]] __device__ float4 evalPoint4f(unsigned int index, float2 uv) const noexcept;
 };
 
 static_assert(__is_standard_layout(OptixImageTexture));
 static_assert(__is_trivially_copyable(OptixImageTexture));
+static_assert(sizeof(OptixImageTexture) == 64);
 static_assert(__is_standard_layout(OptixImageTextureTable));
 static_assert(__is_trivially_copyable(OptixImageTextureTable));
 } // namespace flux

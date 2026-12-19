@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -18,6 +19,7 @@
 #include "flux/Optix/KernelUtils.cuh"
 #include "flux/Optix/OptixImagePool.h"
 #include "flux/Optix/OptixImageTexture.cuh"
+#include "flux/Optix/OptixImageTexturePool.h"
 #include "flux/Optix/OptixTextureObject.h"
 #include "flux/Scene/Context.h"
 #include "flux/Shading/Texture.h"
@@ -29,6 +31,7 @@
 namespace {
 struct SampleImageTexture {
     flux::OptixImageTextureTable table;
+    unsigned int textureIndex;
     flux::Vec2f const *uvs;
     flux::Vec4f *samples;
     flux::Vec2f duvdx;
@@ -36,14 +39,12 @@ struct SampleImageTexture {
     bool point;
 
     KIRA_DEVICE void operator()(std::size_t index) const noexcept {
-        auto const &texture = table.getTexture(0);
         auto const uv = make_float2(uvs[index].x(), uvs[index].y());
-        auto const value =
-            point ? texture.samplePoint(uv)
-                  : texture.sample(
-                        uv, make_float2(duvdx.x(), duvdx.y()), make_float2(duvdy.x(), duvdy.y())
-                    );
-        auto const applied = texture.apply(value);
+        auto const applied = point ? table.evalPoint4f(textureIndex, uv)
+                                   : table.eval4f(
+                                         textureIndex, uv, make_float2(duvdx.x(), duvdx.y()),
+                                         make_float2(duvdy.x(), duvdy.y())
+                                     );
         samples[index] = flux::Vec4f{applied.x, applied.y, applied.z, applied.w};
     }
 };
@@ -86,36 +87,13 @@ protected:
     }
 
     void upload() {
-        // Place the one texture at index zero, as the texture stage of OptixContext does.
-        auto const texture = context->getObjects<flux::ImageTexture>().front();
-        auto const assets = std::array{texture->getImageAsset()};
-        pool.add(assets);
-        place(*texture);
-    }
-
-    void place(flux::ImageTexture const &texture) {
-        auto const image = pool.getImpl(texture.getImageAsset()->getId());
-        filtered =
-            flux::createTextureObject(image, texture.getAddressModes(), texture.getFilterMode());
-        point = flux::createTextureObject(
-            image, texture.getAddressModes(), flux::ImageTextureFilterMode::Point
-        );
-        auto const &scale = texture.getScale();
-        auto const &bias = texture.getBias();
-        auto const entry = flux::OptixImageTexture{
-            .texture = filtered.get(),
-            .pointTexture = point.get(),
-            .componentMapping = texture.getComponentMapping(),
-            .componentCount = image.componentCount,
-            .scale = {scale.x(), scale.y(), scale.z(), scale.w()},
-            .bias = {bias.x(), bias.y(), bias.z(), bias.w()},
-        };
-        textures.copyFromHostAndWait({&entry, 1});
+        texturePool.sync(*context);
+        cudaStreamSynchronize(cudaStreamPerThread);
     }
 
     [[nodiscard]] std::vector<flux::Vec4f> sample(
         std::span<flux::Vec2f const> uvs, bool point = false, flux::Vec2f duvdx = {},
-        flux::Vec2f duvdy = {}
+        flux::Vec2f duvdy = {}, unsigned int textureIndex = 0U
     ) const {
         flux::DeviceBuffer<flux::Vec2f> deviceUVs(
             cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
@@ -128,7 +106,8 @@ protected:
         flux::launchLinearKernel(
             uvs.size(),
             SampleImageTexture{
-                .table = {.textures = textures.data()},
+                .table = texturePool.getImpl(),
+                .textureIndex = textureIndex,
                 .uvs = deviceUVs.data(),
                 .samples = deviceSamples.data(),
                 .duvdx = duvdx,
@@ -144,20 +123,16 @@ protected:
     }
 
     [[nodiscard]] flux::Vec4f sample(
-        flux::Vec2f uv, bool point = false, flux::Vec2f duvdx = {}, flux::Vec2f duvdy = {}
+        flux::Vec2f uv, bool point = false, flux::Vec2f duvdx = {}, flux::Vec2f duvdy = {},
+        unsigned int textureIndex = 0U
     ) const {
         auto const uvs = std::array{uv};
-        return sample(uvs, point, duvdx, duvdy).front();
+        return sample(uvs, point, duvdx, duvdy, textureIndex).front();
     }
 
     flux::Ref<flux::Context> context = flux::Context::create();
     flux::DeletionQueue deletionQueue{cudaStreamPerThread};
-    flux::OptixImagePool pool{deletionQueue};
-    flux::CudaTextureObject filtered;
-    flux::CudaTextureObject point;
-    flux::DeviceBuffer<flux::OptixImageTexture> textures{
-        cudaStreamPerThread, flux::test::getCurrentCudaMemoryPool()
-    };
+    flux::OptixImageTexturePool texturePool{deletionQueue, flux::test::getCurrentCudaMemoryPool()};
 };
 
 struct ImageStorageCase {
@@ -339,7 +314,23 @@ TEST_F(OptixImageTextureTests, KeepsPointFilteredView) {
 }
 
 TEST_F(OptixImageTextureTests, MoveKeepsTheHandleAndEmptiesTheSource) {
-    build(std::filesystem::path{FLUX_TEST_FIXTURES_DIR} / "Texture2x2.ppm");
+    kira::Properties props;
+    props.set("type", "image");
+    props.set(
+        "path", flux::u8string(std::filesystem::path{FLUX_TEST_FIXTURES_DIR} / "Texture2x2.ppm")
+    );
+    (void)context->create<flux::Texture>(props);
+    auto const texture = context->getObjects<flux::ImageTexture>().front();
+
+    flux::OptixImagePool imagePool{deletionQueue};
+    auto const assets = std::array{texture->getImageAsset()};
+    imagePool.add(assets);
+    auto const image = imagePool.getImpl(texture->getImageAsset()->getId());
+    auto filtered =
+        flux::createTextureObject(image, texture->getAddressModes(), texture->getFilterMode());
+    auto point = flux::createTextureObject(
+        image, texture->getAddressModes(), flux::ImageTextureFilterMode::Point
+    );
     auto const handle = filtered.get();
     ASSERT_NE(handle, cudaTextureObject_t{});
     ASSERT_NE(point.get(), cudaTextureObject_t{});
@@ -643,13 +634,15 @@ TEST_F(OptixImageTextureTests, AnImageWithAnUnreadableMipLevelSamplesAsZero) {
         .image = {.resolvedPath = flux::ResolvedPath{flux::u8string(goodPath)}}
     });
 
-    auto const assets = std::array{unreadable->getImageAsset(), good->getImageAsset()};
-    EXPECT_NO_THROW(pool.add(assets));
-
-    place(*unreadable);
-    EXPECT_EQ(sample({0.5F, 0.5F}, true), (flux::Vec4f{0.0F, 0.0F, 0.0F, 0.0F}));
-    place(*good);
-    EXPECT_EQ(sample({0.5F, 0.5F}, true), (flux::Vec4f{0.25F, 0.5F, 0.75F, 1.0F}));
+    EXPECT_NO_THROW(upload());
+    auto const unreadableIndex = context->getIndex<flux::ImageTexture>(unreadable->getContextId());
+    auto const goodIndex = context->getIndex<flux::ImageTexture>(good->getContextId());
+    EXPECT_EQ(
+        sample({0.5F, 0.5F}, true, {}, {}, unreadableIndex), (flux::Vec4f{0.0F, 0.0F, 0.0F, 0.0F})
+    );
+    EXPECT_EQ(
+        sample({0.5F, 0.5F}, true, {}, {}, goodIndex), (flux::Vec4f{0.25F, 0.5F, 0.75F, 1.0F})
+    );
 }
 
 TEST_F(OptixImageTextureTests, SamplesANameThatIsNotAFileAsTheSameImageReadFromAFile) {
@@ -692,4 +685,50 @@ TEST_F(OptixImageTextureTests, SamplesAsZeroAFileWhoseReadStopsInItsPixels) {
 
     EXPECT_EQ(sample({0.25F, 0.5F}, /* point = */ true), flux::Vec4f{});
     EXPECT_EQ(sample({0.75F, 0.5F}, /* point = */ true), flux::Vec4f{});
+}
+
+TEST_F(OptixImageTextureTests, SamplesSparseUdimTiles) {
+    auto const dir = path("optix-udim-sparse");
+    std::filesystem::create_directories(dir);
+    auto const rgb = std::array<std::string_view, 3>{"R", "G", "B"};
+    auto const gray = std::array<std::string_view, 1>{"Y"};
+    flux::test::writeFloatImage(dir / "m.1001.exr", std::array{0.25F, 0.5F, 0.75F}, {1, 1}, rgb);
+    flux::test::writeFloatImage(
+        dir / "m.1012.exr", std::array{0.25F, 0.5F, 0.75F, 1.0F}, {2, 2}, gray,
+        flux::ImageComponentType::Float32, 6
+    );
+    build(dir / "m.<UDIM>.exr", "linear", "point");
+
+    EXPECT_EQ(sample({0.5F, 0.5F}, false), (flux::Vec4f{0.25F, 0.5F, 0.75F, 1.0F}));
+    EXPECT_EQ(sample({1.5F, 0.5F}, false), flux::Vec4f{});
+    for (auto const point : {false, true}) {
+        SCOPED_TRACE(point ? "point" : "filtered");
+        EXPECT_EQ(sample({1.25F, 1.25F}, point), (flux::Vec4f{1.0F, 1.0F, 1.0F, 1.0F}));
+    }
+}
+
+TEST_F(OptixImageTextureTests, RejectsOutOfBoundsUdimCoordinates) {
+    auto const dir = path("optix-udim-oob");
+    std::filesystem::create_directories(dir);
+    auto const rgb = std::array<std::string_view, 3>{"R", "G", "B"};
+    // Tile 1011 (slot 10) catches missing column checks at u = 10.1, and tile 1065 (slot 64)
+    // catches missing row checks when 429496736 * 10 wraps mod 2^32 to 64.
+    flux::test::writeFloatImage(dir / "tile.1001.exr", std::array{1.0F, 0.0F, 0.0F}, {1, 1}, rgb);
+    flux::test::writeFloatImage(dir / "tile.1011.exr", std::array{0.0F, 1.0F, 0.0F}, {1, 1}, rgb);
+    flux::test::writeFloatImage(dir / "tile.1065.exr", std::array{0.0F, 0.0F, 1.0F}, {1, 1}, rgb);
+    build(dir / "tile.<UDIM>.exr", "linear", "point");
+
+    constexpr auto nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr auto inf = std::numeric_limits<float>::infinity();
+    EXPECT_EQ(sample({0.5F, 0.5F}, false), (flux::Vec4f{1.0F, 0.0F, 0.0F, 1.0F}));
+    EXPECT_EQ(sample({1.5F, 0.5F}, false), flux::Vec4f{});
+    EXPECT_EQ(sample({-0.1F, 0.5F}, false), flux::Vec4f{});
+    EXPECT_EQ(sample({10.1F, 0.5F}, false), flux::Vec4f{});
+    EXPECT_EQ(sample({0.5F, -0.1F}, false), flux::Vec4f{});
+    EXPECT_EQ(sample({0.5F, 900.5F}, false), flux::Vec4f{});
+    EXPECT_EQ(sample({0.5F, 429496736.5F}, false), flux::Vec4f{});
+    EXPECT_EQ(sample({nan, 0.5F}, false), flux::Vec4f{});
+    EXPECT_EQ(sample({0.5F, nan}, false), flux::Vec4f{});
+    EXPECT_EQ(sample({inf, 0.5F}, false), flux::Vec4f{});
+    EXPECT_EQ(sample({-inf, 0.5F}, false), flux::Vec4f{});
 }
