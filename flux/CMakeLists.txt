@@ -148,7 +148,7 @@ krr_embed(
     OUTPUT flux/Optix/OptixNvrtcHeaders.inc
     BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/..
     FILES Optix/OptixShaderCallable.h Optix/OptixCallableLaunchParams.h Optix/OptixImageTexture.cuh
-          Optix/OptixImageTexture.h Scene/ImageComponentMapping.h)
+          Optix/OptixImageTexture.h Scene/ImageComponentMapping.h Scene/Udim.h)
 
 target_include_directories(flux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(

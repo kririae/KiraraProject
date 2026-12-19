@@ -2,11 +2,15 @@
 
 #include <array>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <vector>
 
 #include "InMemoryFileSystem.h"
 #include "TestUtils.h"
+#include "flux/Core/FileSystem.h"
 #include "flux/Core/ResolvedPath.h"
 #include "flux/Scene/ImageAsset.h"
 
@@ -205,4 +209,128 @@ TEST_F(ImageAssetTests, ChoosesTheColorSpaceOfANameThatIsNotAFileFromItsHeader) 
     EXPECT_EQ(
         memoryPool.chooseColorSpace(flux::ResolvedPath{"memory/missing.tif"}), flux::linearRec709
     );
+}
+
+namespace {
+class CurrentPathGuard {
+public:
+    explicit CurrentPathGuard(std::filesystem::path const &next)
+        : previous_(std::filesystem::current_path()) {
+        std::filesystem::current_path(next);
+    }
+
+    ~CurrentPathGuard() {
+        auto error = std::error_code{};
+        std::filesystem::current_path(previous_, error);
+    }
+
+    CurrentPathGuard(CurrentPathGuard const &) = delete;
+    CurrentPathGuard &operator=(CurrentPathGuard const &) = delete;
+
+private:
+    std::filesystem::path previous_;
+};
+
+class UnvalidatedUdimFileSystem final : public flux::FileSystem {
+public:
+    explicit UnvalidatedUdimFileSystem(
+        flux::test::InMemoryFileSystem const &backing, std::vector<flux::UdimTilePath> tiles
+    )
+        : backing_(backing), tiles_(std::move(tiles)) {}
+
+    [[nodiscard]] std::unique_ptr<flux::RandomAccessFile>
+    open(flux::ResolvedPath const &resolvedPath) const override {
+        return backing_.open(resolvedPath);
+    }
+
+    [[nodiscard]] std::string getExtension(flux::ResolvedPath const &resolvedPath) const override {
+        return backing_.getExtension(resolvedPath);
+    }
+
+    [[nodiscard]] std::vector<flux::UdimTilePath>
+    resolveUdimTiles(flux::ResolvedPath const & /*pattern*/) const override {
+        return tiles_;
+    }
+
+private:
+    flux::test::InMemoryFileSystem const &backing_;
+    std::vector<flux::UdimTilePath> tiles_;
+};
+} // namespace
+
+TEST_F(ImageAssetTests, DiscoversLocalUdimTilesIncludingRelativeNamesAndRejectsRepeatedTokens) {
+    auto const dir = path("udim-discovery");
+    std::filesystem::create_directories(dir);
+    auto const pixels = std::array{0.25F, 0.5F, 0.75F};
+    flux::test::writeFloatImage(dir / "m.1012.exr", pixels, {1, 1});
+    flux::test::writeFloatImage(dir / "m.1001.exr", pixels, {1, 1});
+    flux::test::writeFloatImage(dir / "m.1001.<UDIM>.exr", pixels, {1, 1});
+
+    auto const tiles = pool.getOrCreateUdimTiles({
+        .resolvedPath = flux::ResolvedPath{flux::u8string(dir / "m.<UDIM>.exr")},
+    });
+    ASSERT_EQ(tiles.size(), 2U);
+    EXPECT_EQ(tiles[0].tileId, 1001U);
+    EXPECT_EQ(tiles[1].tileId, 1012U);
+
+    // Relative filename without a parent directory scans the working directory.
+    {
+        auto const guard = CurrentPathGuard{dir};
+        auto const relativeTiles = pool.getOrCreateUdimTiles({
+            .resolvedPath = flux::ResolvedPath{"m.<UDIM>.exr"},
+        });
+        ASSERT_EQ(relativeTiles.size(), 2U);
+        EXPECT_EQ(relativeTiles[0].tileId, 1001U);
+        EXPECT_EQ(relativeTiles[1].tileId, 1012U);
+    }
+
+    // Multiple <UDIM> tokens in one filename are rejected even if a matching file exists.
+    EXPECT_TRUE(pool
+                    .getOrCreateUdimTiles({
+                        .resolvedPath =
+                            flux::ResolvedPath{flux::u8string(dir / "m.<UDIM>.<UDIM>.exr")},
+                    })
+                    .empty());
+}
+
+TEST_F(ImageAssetTests, DiscoversVirtualFileSystemUdimTilesAndFiltersInvalidEntries) {
+    auto const tile1x1 = path("vfs-udim-1x1.exr");
+    auto const tile2x1 = path("vfs-udim-2x1.exr");
+    flux::test::writeFloatImage(tile1x1, std::array{0.25F, 0.5F, 0.75F}, {1, 1});
+    flux::test::writeFloatImage(
+        tile2x1, std::array{0.25F, 0.5F, 0.75F, 0.5F, 0.25F, 0.75F}, {2, 1}
+    );
+
+    auto backing = flux::test::InMemoryFileSystem{};
+    backing.addFile(flux::ResolvedPath{"memory/tex.1001.exr"}, tile1x1);
+    backing.addFile(flux::ResolvedPath{"memory/tex.1001-dup.exr"}, tile2x1);
+    backing.addFile(flux::ResolvedPath{"memory/tex.1002.exr"}, tile2x1);
+
+    auto memoryPool = flux::ImageAssetPool{&backing};
+    auto const discovered = memoryPool.getOrCreateUdimTiles({
+        .resolvedPath = flux::ResolvedPath{"memory/tex.<UDIM>.exr"},
+    });
+    ASSERT_EQ(discovered.size(), 2U);
+    EXPECT_EQ(discovered[0].tileId, 1001U);
+    EXPECT_EQ(discovered[1].tileId, 1002U);
+
+    auto unvalidated = UnvalidatedUdimFileSystem{
+        backing,
+        {
+            {1000U, flux::ResolvedPath{"memory/tex.1001.exr"}},
+            {1002U, flux::ResolvedPath{"memory/tex.1002.exr"}},
+            {1001U, flux::ResolvedPath{"memory/tex.1001.exr"}},
+            {1001U, flux::ResolvedPath{"memory/tex.1001-dup.exr"}},
+            {10000U, flux::ResolvedPath{"memory/tex.1002.exr"}},
+        },
+    };
+    auto filteredPool = flux::ImageAssetPool{&unvalidated};
+    auto const filtered = filteredPool.getOrCreateUdimTiles({
+        .resolvedPath = flux::ResolvedPath{"memory/tex.<UDIM>.exr"},
+    });
+    ASSERT_EQ(filtered.size(), 2U);
+    EXPECT_EQ(filtered[0].tileId, 1001U);
+    EXPECT_EQ(filtered[0].asset->getExtent(), (flux::Vec2u{1, 1}));
+    EXPECT_EQ(filtered[1].tileId, 1002U);
+    EXPECT_EQ(filtered[1].asset->getExtent(), (flux::Vec2u{2, 1}));
 }

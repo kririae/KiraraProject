@@ -102,6 +102,12 @@ private:
     std::size_t id_;
 };
 
+/// \brief One tile asset of a UDIM image set.
+struct ImageAssetTile {
+    std::uint32_t tileId{};
+    Ref<ImageAsset const> asset;
+};
+
 /// \brief Shares ImageAsset objects by canonical path and color space.
 class ImageAssetPool {
 public:
@@ -110,6 +116,12 @@ public:
 
     /// \brief Returns the shared asset for \p spec.
     [[nodiscard]] Ref<ImageAsset const> getOrCreate(ImageAssetSpec const &spec);
+
+    /// \brief Discovers and acquires every tile matching a \c <UDIM> pattern in \p spec.
+    ///
+    /// Tiles are returned sorted ascending by \c tileId. Local directory scanning runs first and
+    /// falls back to the virtual \c FileSystem when no local tiles match.
+    [[nodiscard]] std::vector<ImageAssetTile> getOrCreateUdimTiles(ImageAssetSpec const &spec);
 
     [[nodiscard]] std::string chooseColorSpace(ResolvedPath const &resolvedPath) const;
 

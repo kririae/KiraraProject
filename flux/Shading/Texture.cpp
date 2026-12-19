@@ -3,7 +3,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "flux/Core/FileSystem.h"
+#include "flux/Core/Logging.h"
 #include "flux/Core/ResolvedPath.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/ImageAsset.h"
@@ -35,6 +38,28 @@ parseAddressMode(kira::Properties const &props, std::string_view property) {
     if (value == "point")
         return ImageTextureFilterMode::Point;
     throw kira::Anyhow("ImageTexture: unsupported filter mode '{}'", value);
+}
+
+[[nodiscard]] ImageComponentMapping parseComponentMapping(std::string_view value) {
+    if (value.size() != 4)
+        throw kira::Anyhow("ImageTexture: component mapping must contain four selectors");
+    auto const parseSource = [](char source) {
+        switch (source) {
+        case 'x': return ImageComponentSource::X;
+        case 'y': return ImageComponentSource::Y;
+        case 'z': return ImageComponentSource::Z;
+        case 'w': return ImageComponentSource::W;
+        case '0': return ImageComponentSource::Zero;
+        case '1': return ImageComponentSource::One;
+        default: throw kira::Anyhow("ImageTexture: invalid component mapping '{}'", source);
+        }
+    };
+    return {
+        .r = parseSource(value[0]),
+        .g = parseSource(value[1]),
+        .b = parseSource(value[2]),
+        .a = parseSource(value[3]),
+    };
 }
 
 [[nodiscard]] ImageTextureSpec parseSpec(TXContext const &tx, kira::Properties const &props) {
@@ -119,45 +144,45 @@ Texture::Impl ConstantTexture::getImpl() const {
 }
 
 ImageTexture::ImageTexture(TXContext &tx, ImageTextureSpec const &spec)
-    : Texture(tx), imageAsset_(tx.getImageAssetPool().getOrCreate({
-                       .resolvedPath = spec.image.resolvedPath,
-                       .colorSpace = spec.image.colorSpace,
-                   })),
-      addressModes_(spec.addressModes), filterMode_(spec.filterMode),
-      componentMapping_(imageAsset_->getDefaultComponentMapping()) {}
+    : Texture(tx), addressModes_(spec.addressModes), filterMode_(spec.filterMode) {
+    auto &pool = tx.getImageAssetPool();
+    if (!isUdimPath(spec.image.resolvedPath)) {
+        imageAsset_ = pool.getOrCreate(spec.image);
+        return;
+    }
+
+    tiles_ = pool.getOrCreateUdimTiles(spec.image);
+    if (tiles_.empty()) {
+        LogWarn(
+            "ImageTexture: '{}' matched no UDIM tiles", spec.image.resolvedPath.getPathString()
+        );
+        imageAsset_ = pool.getOrCreate({});
+        return;
+    }
+
+    // UDIM tiles clamp both axes per tile, and imageAsset_ stays null while tiles_ is non-empty.
+    addressModes_ = {ImageTextureAddressMode::Clamp, ImageTextureAddressMode::Clamp};
+}
 
 ImageTexture::ImageTexture(TXContext &tx, kira::Properties const &props)
     : ImageTexture(tx, parseSpec(tx, props)) {
-    if (props.contains("component_mapping")) {
-        auto const value = props.use<std::string>("component_mapping");
-        auto const parseSource = [](char source) {
-            if (source == 'x')
-                return ImageComponentSource::X;
-            if (source == 'y')
-                return ImageComponentSource::Y;
-            if (source == 'z')
-                return ImageComponentSource::Z;
-            if (source == 'w')
-                return ImageComponentSource::W;
-            if (source == '0')
-                return ImageComponentSource::Zero;
-            if (source == '1')
-                return ImageComponentSource::One;
-            throw kira::Anyhow("ImageTexture: invalid component mapping '{}'", source);
-        };
-        if (value.size() != 4)
-            throw kira::Anyhow("ImageTexture: component mapping must contain four selectors");
-        componentMapping_ = {
-            .r = parseSource(value[0]),
-            .g = parseSource(value[1]),
-            .b = parseSource(value[2]),
-            .a = parseSource(value[3]),
-        };
-        if (!componentMapping_.isValid(imageAsset_->getComponentCount()))
-            throw kira::Anyhow("ImageTexture: component mapping references a missing component");
-    }
     scale_ = props.use_or<Vec4f>("scale", scale_);
     bias_ = props.use_or<Vec4f>("bias", bias_);
+    if (!props.contains("component_mapping"))
+        return;
+
+    auto const mapping = parseComponentMapping(props.use<std::string>("component_mapping"));
+    if (tiles_.empty()) {
+        if (!mapping.isValid(imageAsset_->getComponentCount()))
+            throw kira::Anyhow("ImageTexture: component mapping references a missing component");
+    } else {
+        for (auto const &tile : tiles_)
+            if (!mapping.isValid(tile.asset->getComponentCount()))
+                throw kira::Anyhow(
+                    "ImageTexture: component mapping references a missing component"
+                );
+    }
+    componentMappingOverride_ = mapping;
 }
 
 Texture::Impl ImageTexture::getImpl() const {

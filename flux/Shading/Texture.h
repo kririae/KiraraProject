@@ -4,8 +4,10 @@
 #include <concepts>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 #include "flux/Core/Math.h"
 #include "flux/Scene/ImageAsset.h"
@@ -160,18 +162,21 @@ struct ImageTextureSpec {
 /// \brief Image-based texture.
 ///
 /// Color components are converted before filtering and component mapping.
-/// Alpha keeps its stored value.
+/// Alpha keeps its stored value. A path containing \c <UDIM> discovers matching Mari tiles
+/// (1001..9999), clamps both axes per tile, and maps each tile independently.
 ///
 /// \par Properties
-/// - \c path: required name of the image. An empty name means no image.
+/// - \c path: required name of the image, or a \c <UDIM> pattern. An empty name means no image.
 /// - \c color_space: optional \c linear, \c srgb, or \c auto, defaults to \c linear. \c auto
-///   is the color space that \c ImageAssetPool::chooseColorSpace returns for the image.
+///   is the color space that \c ImageAssetPool::chooseColorSpace returns for each image or tile.
 /// - \c address_mode: optional \c wrap, \c clamp, \c mirror, or \c border, defaults to \c wrap.
+///   Ignored for \c <UDIM> textures, which always clamp per tile.
 /// - \c address_mode_u and \c address_mode_v: optional address mode of one axis, defaults to
 ///   \c address_mode.
 /// - \c filter_mode: optional \c linear or \c point, defaults to \c linear.
 /// - \c component_mapping: optional four selectors of \c x, \c y, \c z, \c w, \c 0, and \c 1,
-///   defaults to the default mapping of the image.
+///   defaults to the default mapping of the image or of each UDIM tile. An explicit mapping on a
+///   UDIM texture is validated against every discovered tile.
 /// - \c scale and \c bias: optional RGBA vectors, default to 1 and 0.
 class ImageTexture final : public Texture {
     friend class TXContext;
@@ -186,16 +191,32 @@ public:
         return indexedKind;
     }
 
+    /// \brief Single image asset, or null when \c getTiles is non-empty.
     [[nodiscard]] Ref<ImageAsset const> const &getImageAsset() const noexcept {
         return imageAsset_;
     }
+
+    /// \brief Discovered UDIM tiles sorted ascending by \c tileId, empty for single images or
+    /// unmatched UDIM patterns.
+    [[nodiscard]] std::span<ImageAssetTile const> getTiles() const noexcept { return tiles_; }
     [[nodiscard]] ImageTextureAddressModes const &getAddressModes() const noexcept {
         return addressModes_;
     }
     [[nodiscard]] ImageTextureFilterMode getFilterMode() const noexcept { return filterMode_; }
+
+    /// \brief Returns the component mapping of a single-image texture.
+    /// \pre \c getImageAsset is non-null.
     [[nodiscard]] ImageComponentMapping getComponentMapping() const noexcept {
-        return componentMapping_;
+        return getComponentMapping(*imageAsset_);
     }
+
+    /// \brief Returns the component mapping applied to \p asset (either the explicit override or
+    /// \p asset's default mapping).
+    [[nodiscard]] ImageComponentMapping
+    getComponentMapping(ImageAsset const &asset) const noexcept {
+        return componentMappingOverride_.value_or(asset.getDefaultComponentMapping());
+    }
+
     [[nodiscard]] Vec4f const &getScale() const noexcept { return scale_; }
     [[nodiscard]] Vec4f const &getBias() const noexcept { return bias_; }
     [[nodiscard]] Texture::Impl getImpl() const override;
@@ -205,9 +226,12 @@ private:
     ImageTexture(TXContext &tx, ImageTextureSpec const &spec);
 
     Ref<ImageAsset const> imageAsset_;
-    ImageTextureAddressModes addressModes_;
-    ImageTextureFilterMode filterMode_;
-    ImageComponentMapping componentMapping_;
+    std::vector<ImageAssetTile> tiles_;
+    ImageTextureAddressModes addressModes_{
+        ImageTextureAddressMode::Wrap, ImageTextureAddressMode::Wrap
+    };
+    ImageTextureFilterMode filterMode_{ImageTextureFilterMode::Linear};
+    std::optional<ImageComponentMapping> componentMappingOverride_;
     Vec4f scale_{1.0F};
     Vec4f bias_{0.0F};
 };

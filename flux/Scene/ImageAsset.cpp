@@ -28,6 +28,51 @@ namespace {
 /// ID of the next ImageAsset. Assets are created concurrently, so it is atomic.
 std::atomic_size_t nextImageAssetId{0};
 
+/// \brief Enumerates local files matching a single \c <UDIM> token in the filename, following
+/// OpenImageIO's \c TextureSystemImpl::inventory_udim pattern-matching convention.
+///
+/// Returns empty when \c <UDIM> appears in the parent path, appears more than once, or the
+/// directory cannot be read.
+[[nodiscard]] std::vector<UdimTilePath> scanLocalUdimDirectory(std::filesystem::path const &path) {
+    auto const parent = path.parent_path();
+    auto const filename = u8string(path.filename());
+    auto const parts = splitUdimPattern(filename);
+    if (!parts || u8string(parent).find(udimToken) != std::string::npos)
+        return {};
+
+    auto const scanDir = parent.empty() ? std::filesystem::path{"."} : parent;
+    auto error = std::error_code{};
+    if (!std::filesystem::is_directory(scanDir, error) || error)
+        return {};
+
+    auto iterator = std::filesystem::directory_iterator(scanDir, error);
+    if (error)
+        return {};
+
+    auto const expectedSize = parts->prefix.size() + 4 + parts->suffix.size();
+    auto tiles = std::vector<UdimTilePath>{};
+    for (auto const end = std::filesystem::directory_iterator{}; iterator != end;
+         iterator.increment(error)) {
+        if (error)
+            break;
+        auto const &entry = *iterator;
+        auto entryError = std::error_code{};
+        if (!entry.is_regular_file(entryError) || entryError)
+            continue;
+        auto const entryName = u8string(entry.path().filename());
+        if (entryName.size() != expectedSize || !entryName.starts_with(parts->prefix) ||
+            !entryName.ends_with(parts->suffix))
+            continue;
+        auto const tileId =
+            parseUdimTileId(std::string_view{entryName}.substr(parts->prefix.size(), 4));
+        if (!tileId)
+            continue;
+        auto const tilePath = parent.empty() ? entry.path().filename() : entry.path();
+        tiles.push_back({*tileId, ResolvedPath{u8string(tilePath)}});
+    }
+    return tiles;
+}
+
 /// Raised for a file that is not a well-formed image. The message is the reason.
 struct BadImage final : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -591,6 +636,44 @@ Ref<ImageAsset const> ImageAssetPool::getOrCreate(ImageAssetSpec const &spec) {
         }
         return makeEmpty();
     });
+}
+
+std::vector<ImageAssetTile> ImageAssetPool::getOrCreateUdimTiles(ImageAssetSpec const &spec) {
+    if (!splitUdimPattern(spec.resolvedPath.getPathString()))
+        return {};
+
+    auto discovered = scanLocalUdimDirectory(u8path(spec.resolvedPath.getPathString()));
+    if (discovered.empty() && pImpl_->fileSystem)
+        discovered = pImpl_->fileSystem->resolveUdimTiles(spec.resolvedPath);
+
+    std::erase_if(discovered, [&](UdimTilePath const &tile) {
+        if (tile.tileId >= udimMinTileId && tile.tileId <= udimMaxTileId)
+            return false;
+        LogWarn(
+            "ImageAssetPool: ignoring out-of-range UDIM tile {} for '{}'", tile.tileId,
+            spec.resolvedPath.getPathString()
+        );
+        return true;
+    });
+    std::ranges::stable_sort(discovered, {}, &UdimTilePath::tileId);
+
+    auto tiles = std::vector<ImageAssetTile>{};
+    tiles.reserve(discovered.size());
+    for (auto const &tile : discovered) {
+        if (!tiles.empty() && tiles.back().tileId == tile.tileId) {
+            LogWarn(
+                "ImageAssetPool: ignoring duplicate UDIM tile {} for '{}'", tile.tileId,
+                spec.resolvedPath.getPathString()
+            );
+            continue;
+        }
+        tiles.push_back({
+            .tileId = tile.tileId,
+            .asset =
+                getOrCreate({.resolvedPath = tile.resolvedPath, .colorSpace = spec.colorSpace}),
+        });
+    }
+    return tiles;
 }
 
 std::string ImageAssetPool::chooseColorSpace(ResolvedPath const &resolvedPath) const {
