@@ -9,7 +9,7 @@ void RenderStats::log() const {
     LogInfo(
         "render statistics\n"
         "\tcamera paths               : {:>8}\n"
-        "\trender time (ms)           : {:>8.1f}\n"
+        "\trender time (ms)           : {:>8.2f}\n"
         "\tthroughput (Mpaths/s)      : {:>8.1f}",
         paths, std::chrono::duration_cast<Milliseconds>(elapsed).count(),
         getPathsPerSecond() / 1.0e6
