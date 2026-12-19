@@ -1093,3 +1093,189 @@ TEST_F(RenderTests, ShowsTheDefaultTextureWhenTheDomeLightLosesItsFile) {
 
     EXPECT_EQ(centerChannel(buffer_, 1), 1.0F);
 }
+
+namespace {
+template <typename Value>
+HdDataSourceBaseHandle makeTypedParameter(Value const &value, TfToken const &typeName) {
+    return HdMaterialNodeParameterSchema::Builder()
+        .SetValue(HdRetainedTypedSampledDataSource<Value>::New(value))
+        .SetTypeName(HdRetainedTypedSampledDataSource<TfToken>::New(typeName))
+        .Build();
+}
+
+HdContainerDataSourceHandle makeUniversalUsdPreviewMaterial(
+    std::string const &texturePath, TfToken const &sourceColorSpace, GfVec2f const &translation
+) {
+    static TfToken const primvarName{"primvar"};
+    static TfToken const transformName{"transform"};
+    static TfToken const textureName{"texture"};
+    static TfToken const surfaceName{"surface"};
+
+    HdDataSourceBaseHandle const primvarConnection = makeConnection(primvarName, TfToken{"result"});
+    HdDataSourceBaseHandle const transformConnection =
+        makeConnection(transformName, TfToken{"result"});
+    HdDataSourceBaseHandle const textureConnection = makeConnection(textureName, TfToken{"rgb"});
+
+    std::vector<TfToken> names{primvarName, transformName, textureName, surfaceName};
+    std::vector<HdDataSourceBaseHandle> nodes{
+        HdMaterialNodeSchema::Builder()
+            .SetNodeIdentifier(
+                HdRetainedTypedSampledDataSource<TfToken>::New(TfToken{"UsdPrimvarReader_float2"})
+            )
+            .SetParameters(
+                HdRetainedContainerDataSource::New(
+                    TfToken{"varname"}, makeTypedParameter(TfToken{"st"}, TfToken{"token"})
+                )
+            )
+            .Build(),
+        HdMaterialNodeSchema::Builder()
+            .SetNodeIdentifier(
+                HdRetainedTypedSampledDataSource<TfToken>::New(TfToken{"UsdTransform2d"})
+            )
+            .SetParameters(
+                HdRetainedContainerDataSource::New(
+                    TfToken{"translation"}, makeTypedParameter(translation, TfToken{"float2"})
+                )
+            )
+            .SetInputConnections(
+                HdRetainedContainerDataSource::New(
+                    TfToken{"in"}, HdRetainedSmallVectorDataSource::New(1, &primvarConnection)
+                )
+            )
+            .Build(),
+        HdMaterialNodeSchema::Builder()
+            .SetNodeIdentifier(
+                HdRetainedTypedSampledDataSource<TfToken>::New(TfToken{"UsdUVTexture"})
+            )
+            .SetParameters(
+                HdRetainedContainerDataSource::New(
+                    TfToken{"file"},
+                    makeTypedParameter(SdfAssetPath{texturePath, texturePath}, TfToken{"asset"}),
+                    TfToken{"wrapS"}, makeTypedParameter(TfToken{"repeat"}, TfToken{"token"}),
+                    TfToken{"wrapT"}, makeTypedParameter(TfToken{"repeat"}, TfToken{"token"}),
+                    TfToken{"scale"},
+                    makeTypedParameter(GfVec4f{1.0F, 1.0F, 1.0F, 1.0F}, TfToken{"float4"}),
+                    TfToken{"sourceColorSpace"},
+                    makeTypedParameter(sourceColorSpace, TfToken{"token"})
+                )
+            )
+            .SetInputConnections(
+                HdRetainedContainerDataSource::New(
+                    TfToken{"st"}, HdRetainedSmallVectorDataSource::New(1, &transformConnection)
+                )
+            )
+            .Build(),
+        HdMaterialNodeSchema::Builder()
+            .SetNodeIdentifier(
+                HdRetainedTypedSampledDataSource<TfToken>::New(TfToken{"UsdPreviewSurface"})
+            )
+            .SetParameters(
+                HdRetainedContainerDataSource::New(
+                    TfToken{"diffuseColor"},
+                    makeTypedParameter(GfVec3f{0.0F, 0.0F, 0.0F}, TfToken{"color3f"})
+                )
+            )
+            .SetInputConnections(
+                HdRetainedContainerDataSource::New(
+                    TfToken{"emissiveColor"},
+                    HdRetainedSmallVectorDataSource::New(1, &textureConnection)
+                )
+            )
+            .Build(),
+    };
+
+    return HdRetainedContainerDataSource::New(
+        HdMaterialSchema::GetSchemaToken(),
+        HdRetainedContainerDataSource::New(
+            HdMaterialSchemaTokens->universalRenderContext,
+            HdMaterialNetworkSchema::Builder()
+                .SetNodes(
+                    HdRetainedContainerDataSource::New(names.size(), names.data(), nodes.data())
+                )
+                .SetTerminals(
+                    HdRetainedContainerDataSource::New(
+                        HdMaterialTerminalTokens->surface,
+                        makeConnection(surfaceName, TfToken{"surface"})
+                    )
+                )
+                .Build()
+        )
+    );
+}
+
+HdContainerDataSourceHandle withQuadTexCoords(HdContainerDataSourceHandle const &prim) {
+    VtVec2fArray const uvs{
+        GfVec2f{0.0F, 0.0F},
+        GfVec2f{1.0F, 0.0F},
+        GfVec2f{1.0F, 1.0F},
+        GfVec2f{0.0F, 1.0F},
+    };
+    return HdOverlayContainerDataSource::New(
+        HdRetainedContainerDataSource::New(
+            HdPrimvarsSchema::GetSchemaToken(),
+            HdRetainedContainerDataSource::New(
+                TfToken{"st"},
+                HdPrimvarSchema::Builder()
+                    .SetPrimvarValue(HdRetainedTypedSampledDataSource<VtVec2fArray>::New(uvs))
+                    .SetInterpolation(
+                        HdPrimvarSchema::BuildInterpolationDataSource(HdPrimvarSchemaTokens->vertex)
+                    )
+                    .SetRole(
+                        HdPrimvarSchema::BuildRoleDataSource(
+                            HdPrimvarSchemaTokens->textureCoordinate
+                        )
+                    )
+                    .Build()
+            )
+        ),
+        prim
+    );
+}
+} // namespace
+
+TEST_F(RenderTests, RendersAUniversalUsdPreviewSurfaceWithATransformedTextureAndColorSpace) {
+    // 4x1 UNorm8 image: left half (128/255, 0, 0), right half (0, 1, 0).
+    auto const imagePath = std::filesystem::path{HDFLUX_TEST_OUTPUT_DIR} / "usd-preview-4x1.tif";
+    constexpr auto mid = 128.0F / 255.0F;
+    auto const pixels =
+        std::array{mid, 0.0F, 0.0F, mid, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F};
+    flux::test::writeFloatImage(imagePath, pixels, {4, 1}, {}, flux::ImageComponentType::UNorm8);
+
+    // Center UV is (0.5, 0.5). Translating by (-0.25, 0) samples the left half (u = 0.25).
+    // With sourceColorSpace = "raw", 128/255 stays linear rather than sRGB-decoded.
+    scene_->AddPrims(
+        {{materialPath, HdPrimTypeTokens->material,
+          makeUniversalUsdPreviewMaterial(
+              imagePath.string(), TfToken{"raw"}, GfVec2f{-0.25F, 0.0F}
+          )},
+         {meshPath, HdPrimTypeTokens->mesh,
+          bindMaterial(withQuadTexCoords(makeMesh(makeQuad(0.0F))))}}
+    );
+    executeToConvergence();
+    EXPECT_NEAR(centerChannel(buffer_, 0), mid, 1.0e-3F);
+    EXPECT_EQ(centerChannel(buffer_, 1), 0.0F);
+
+    // Switching sourceColorSpace to "sRGB" decodes 128/255 to ~0.21586.
+    scene_->AddPrims(
+        {{materialPath, HdPrimTypeTokens->material,
+          makeUniversalUsdPreviewMaterial(
+              imagePath.string(), TfToken{"sRGB"}, GfVec2f{-0.25F, 0.0F}
+          )}}
+    );
+    scene_->DirtyPrims({{materialPath, HdMaterialSchema::GetDefaultLocator()}});
+    executeToConvergence();
+    EXPECT_NEAR(centerChannel(buffer_, 0), 0.21586F, 1.0e-3F);
+    EXPECT_EQ(centerChannel(buffer_, 1), 0.0F);
+
+    // Translating by (+0.25, 0) samples the right half (u = 0.75, green = 1.0).
+    scene_->AddPrims(
+        {{materialPath, HdPrimTypeTokens->material,
+          makeUniversalUsdPreviewMaterial(
+              imagePath.string(), TfToken{"raw"}, GfVec2f{0.25F, 0.0F}
+          )}}
+    );
+    scene_->DirtyPrims({{materialPath, HdMaterialSchema::GetDefaultLocator()}});
+    executeToConvergence();
+    EXPECT_EQ(centerChannel(buffer_, 0), 0.0F);
+    EXPECT_EQ(centerChannel(buffer_, 1), 1.0F);
+}

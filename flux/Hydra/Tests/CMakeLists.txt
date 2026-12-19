@@ -20,6 +20,7 @@ endfunction()
 add_hydra_test(AovMappingTests)
 add_hydra_test(ArFileSystemTests)
 add_hydra_test(CameraTests)
+add_hydra_test(MaterialXXmlTests)
 add_hydra_test(RenderBufferTests)
 add_hydra_test(RenderTests)
 add_hydra_test(SampleScheduleTests)
@@ -32,6 +33,14 @@ target_link_libraries(flux.Hydra.RenderTests PRIVATE Houdini::Dep::pxr_cameraUti
 target_compile_definitions(
     flux.Hydra.ArFileSystemTests
     PRIVATE HDFLUX_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/ArFileSystemTests")
+
+target_compile_definitions(
+    flux.Hydra.MaterialXXmlTests
+    PRIVATE FLUX_MATERIALX_DIR="${flux_materialx_root}")
+
+set_tests_properties(
+    flux.Hydra.MaterialXXmlTests
+    PROPERTIES ENVIRONMENT "PXR_MTLX_STDLIB_SEARCH_PATHS=${MATERIALX_STDLIB_DIR}")
 
 target_compile_definitions(
     flux.Hydra.RenderTests
