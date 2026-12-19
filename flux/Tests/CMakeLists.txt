@@ -56,6 +56,11 @@ option(KRR_FLUX_TEST_REFERENCES "Run image comparisons against generated Mitsuba
 find_program(FLUX_TEST_UV uv)
 if(FLUX_TEST_UV)
     set(flux_uv_python ${FLUX_TEST_UV} run --frozen --project ${CMAKE_CURRENT_SOURCE_DIR}/Integration python)
+    add_test(
+        NAME flux.Integration.ToolsTests
+        COMMAND ${flux_uv_python} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/Integration -p
+                test_integration_tools.py)
+    set_tests_properties(flux.Integration.ToolsTests PROPERTIES LABELS integration TIMEOUT 60)
     set(flux_render_output ${CMAKE_CURRENT_BINARY_DIR}/Integration)
     set(flux_analytic_cases white_sphere checker mtlx_checker magnification zero_samples)
     set(flux_optix_only_cases mtlx_cbox mtlx_checker)
