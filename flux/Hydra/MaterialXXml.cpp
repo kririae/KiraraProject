@@ -1,6 +1,7 @@
 #include "flux/Hydra/MaterialXXml.h"
 
 #include <MaterialXFormat/XmlIo.h>
+#include <pxr/base/tf/diagnostic.h>
 #include <pxr/imaging/hd/material.h>
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hdMtlx/hdMtlx.h>
@@ -39,12 +40,18 @@ HdFLuxToMaterialXXml(HdMaterialNetwork2 const &network, SdfPath const &materialP
     auto const document = HdMtlxCreateMtlxDocumentFromHdNetwork(
         resolved, resolved.nodes.at(terminalPath), terminalPath, materialPath, HdMtlxStdLibraries()
     );
-    if (!document)
+    if (!document) {
+        TF_WARN(
+            "%s: failed to build MaterialX document from Hydra network", materialPath.GetText()
+        );
         return std::nullopt;
+    }
 
     auto const surfaceMaterials = document->getMaterialNodes();
-    if (surfaceMaterials.empty())
+    if (surfaceMaterials.empty()) {
+        TF_WARN("%s: MaterialX document has no surface material node", materialPath.GetText());
         return std::nullopt;
+    }
 
     mx::XmlWriteOptions options;
     options.writeXIncludeEnable = false;
