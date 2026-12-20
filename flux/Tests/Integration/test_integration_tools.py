@@ -307,10 +307,35 @@ class BenchLogicTests(unittest.TestCase):
     def test_load_perf_catalog_and_precondition_rejections(self) -> None:
         policy, cases, _ = bench_gate.load_perf_catalog()
         self.assertGreaterEqual(policy["abba_blocks"], 2)
-        self.assertEqual(len(cases), 6)
+        self.assertTrue(policy["ray_query"])
+        self.assertTrue(all(c["ray_query"] for c in cases))
+
+        _, wf_only, _ = bench_gate.load_perf_catalog(mode_filter="wf")
+        self.assertTrue(wf_only)
+        self.assertTrue(all(c["wavefront"] and c["scheduling"] == "wf" for c in wf_only))
+
+        _, one_scene, _ = bench_gate.load_perf_catalog(case_ids=["mtlx_cbox"])
+        self.assertEqual([c["id"] for c in one_scene], ["mtlx_cbox@mk", "mtlx_cbox@wf"])
+
+        _, one_mode, _ = bench_gate.load_perf_catalog(case_ids=["mtlx_cbox@wf"])
+        self.assertEqual([c["id"] for c in one_mode], ["mtlx_cbox@wf"])
+
+        _, mixed, _ = bench_gate.load_perf_catalog(case_ids=["mega_stress", "mtlx_cbox@wf"])
+        self.assertEqual(
+            [c["id"] for c in mixed], ["mtlx_cbox@wf", "mega_stress@mk", "mega_stress@wf"]
+        )
+
+        _, combined, _ = bench_gate.load_perf_catalog(case_ids=["mtlx_cbox"], mode_filter="mk")
+        self.assertEqual([c["id"] for c in combined], ["mtlx_cbox@mk"])
 
         with self.assertRaises(bench_gate.PreconditionError):
             bench_gate.load_perf_catalog(blocks_override=1)
+
+        with self.assertRaises(bench_gate.PreconditionError):
+            bench_gate.load_perf_catalog(case_ids=["mtlx_cbox@wf"], mode_filter="mk")
+
+        with self.assertRaises(bench_gate.PreconditionError):
+            bench_gate.load_perf_catalog(case_ids=["sobol_cbox", "mtlx_cbox@wf"], mode_filter="mk")
 
         with self.assertRaises(bench_gate.PreconditionError):
             bench_gate.load_correctness_cases(case_ids=["no_such_case"])
@@ -361,6 +386,67 @@ class BenchLogicTests(unittest.TestCase):
             )
             with self.assertRaises(bench_gate.PreconditionError):
                 bench_gate.load_perf_catalog(extra_cases_path=bad_tspp)
+
+            invalid_cases = {
+                "modes_and_wf": '[[case]]\nid = "m1"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\nmodes = ["mk"]\nwavefront = true\n',
+                "empty_modes": '[[case]]\nid = "m5"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\nmodes = []\n',
+                "bad_mode": '[[case]]\nid = "m6"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\nmodes = ["ser"]\n',
+                "dup_modes": '[[case]]\nid = "m7"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\nmodes = ["mk", "mk"]\n',
+                "reserved_key": '[[case]]\nid = "m9"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\nscheduling = "wf"\n',
+                "wf_cap_on_mk": '[[case]]\nid = "m10"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\nmodes = ["mk", "wf"]\nwavefront_capacity = 100\n',
+                "bad_flat_wf": '[[case]]\nid = "m11"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\nwavefront = "false"\n',
+                "bad_rq_override": '[[case]]\nid = "m12"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\nmodes = ["mk"]\nray_query = "yes"\n',
+                "unhashable_id": '[[case]]\nid = ["bad"]\nscene = "Cbox/SobolCbox.toml"\nspp = 64\n',
+                "at_in_id": '[[case]]\nid = "foo@wf"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\n',
+                "dup_scene_id": '[[case]]\nid = "sobol_cbox"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\n',
+            }
+            for name, body in invalid_cases.items():
+                p = Path(td) / f"{name}.toml"
+                p.write_text(body, encoding="utf-8")
+                with self.subTest(case=name), self.assertRaises(bench_gate.PreconditionError):
+                    bench_gate.load_perf_catalog(extra_cases_path=p)
+
+            flat_ok = Path(td) / "flat_ok.toml"
+            flat_ok.write_text(
+                '[[case]]\nid = "legacy_flat"\nscene = "Cbox/SobolCbox.toml"\nspp = 64\n'
+                'wavefront = true\nray_query = false\n',
+                encoding="utf-8",
+            )
+            _, flat_cases, _ = bench_gate.load_perf_catalog(
+                extra_cases_path=flat_ok, case_ids=["legacy_flat"]
+            )
+            self.assertEqual(len(flat_cases), 1)
+            self.assertEqual(flat_cases[0]["id"], "legacy_flat")
+            self.assertEqual(flat_cases[0]["scene_id"], "legacy_flat")
+            self.assertEqual(flat_cases[0]["scheduling"], "wf")
+            self.assertFalse(flat_cases[0]["ray_query"])
+
+            cmd = bench_runtime.build_flux_command(
+                Path("/opt/flux"),
+                {"scene": "Cbox/SobolCbox.toml", "ray_query": True, "wavefront": True, "wavefront_capacity": 128},
+                backend="optix",
+                spp=16,
+                output_exr=Path("/tmp/out.exr"),
+                log_level="info",
+            )
+            self.assertIn("--ray-query", cmd)
+            self.assertIn("--wavefront", cmd)
+            self.assertIn("--wavefront-capacity", cmd)
+
+            self.assertEqual(
+                bench._optix_execution_fields({"wavefront": True, "ray_query": True}, "embree"),
+                {"scheduling": None, "ray_query": None},
+            )
+            with self.assertRaises(bench_gate.PreconditionError):
+                bench.cmd_pin(bench.build_parser().parse_args(["pin", "--build-dir", td, "--name", "bad@name"]))
+            with self.assertRaises(bench_gate.PreconditionError):
+                bench.cmd_snapshot(
+                    bench.build_parser().parse_args(["snapshot", "--build-dir", td, "--suite", "perf", "--backend", "embree"])
+                )
+            with self.assertRaises(bench_gate.PreconditionError):
+                bench.cmd_snapshot(
+                    bench.build_parser().parse_args(["snapshot", "--build-dir", td, "--suite", "correctness", "--mode", "wf"])
+                )
 
     def test_abba_drift_cancellation_median_mpaths_and_zero_paths(self) -> None:
         blocks = []
@@ -766,14 +852,14 @@ class ReportTests(unittest.TestCase):
             r_build["binary"]["path"] = "/tmp/my build/flux"
             r_build["binary"]["staged"] = True
             r_build["tag"] = "surface"
-            argv = report.build_rerun_command(r_build, ["sobol_cbox_perf", "mtlx_cbox_perf"], store)
+            argv = report.build_rerun_command(r_build, ["sobol_cbox@wf", "mtlx_cbox@mk"], store)
             self.assertGreaterEqual(len(argv), 3)
             parsed = bench.build_parser().parse_args(argv[2:])
             self.assertEqual(parsed.command, "abba")
             self.assertEqual(parsed.candidate_build, Path("/tmp/my build/flux"))
             self.assertIsNone(parsed.candidate_bin)
             self.assertEqual(parsed.anchor, "base")
-            self.assertEqual(parsed.case, ["sobol_cbox_perf", "mtlx_cbox_perf"])
+            self.assertEqual(parsed.case, ["sobol_cbox@wf", "mtlx_cbox@mk"])
             self.assertEqual(parsed.tag, "surface-rerun")
             self.assertEqual(parsed.store, store)
 
@@ -818,7 +904,7 @@ class ReportTests(unittest.TestCase):
             "overall_verdict": "PASS",
             "cases": [
                 {
-                    "id": "faster_case",
+                    "id": "sobol_transmission_adaptive@wf",
                     "verdict": "PASS",
                     "improved": True,
                     "reasons": [],
@@ -834,7 +920,7 @@ class ReportTests(unittest.TestCase):
                     "compiler": {"candidate": {"raygen_properties": {"register_count": 128}}},
                 },
                 {
-                    "id": "slower_case",
+                    "id": "sobol_transmission_adaptive@mk",
                     "verdict": "PASS",
                     "improved": False,
                     "reasons": [],
@@ -856,12 +942,15 @@ class ReportTests(unittest.TestCase):
         self.assertIn("MPATHS/S", lines[1])
         self.assertIn("CAND ms", lines[1])
         self.assertIn("DELTA", lines[1])
+        # Header columns align cleanly even for 30-character expanded case IDs.
+        self.assertEqual(lines[1].index("VERDICT"), lines[3].index("PASS"))
+        self.assertEqual(lines[1].index("VERDICT"), lines[4].index("IMPROVED"))
         # Slower case (-20.00% throughput) sorts before faster case (+25.00% throughput).
-        self.assertTrue(lines[3].startswith("slower_case"))
+        self.assertTrue(lines[3].startswith("sobol_transmission_adaptive@mk"))
         self.assertIn("-20.00%", lines[3])
         self.assertIn("80.0", lines[3])
         self.assertIn("125.0", lines[3])
-        self.assertTrue(lines[4].startswith("faster_case"))
+        self.assertTrue(lines[4].startswith("sobol_transmission_adaptive@wf"))
         self.assertIn("IMPROVED", lines[4])
         self.assertIn("+25.00%", lines[4])
         self.assertIn("125.0", lines[4])
