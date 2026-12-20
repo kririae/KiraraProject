@@ -15,6 +15,7 @@
 <div id="triagebar" hidden>
   <div id="triage" class="wrap">
     <input id="search" type="search" placeholder="Filter cases (/)" autocomplete="off" spellcheck="false">
+    <div id="modefilters"></div>
     <div id="filters"></div>
     <label id="hidewrap"><input id="hide" type="checkbox"> Only issues &amp; changes</label>
     <span id="showing"></span>
@@ -23,18 +24,20 @@
 <div id="tablewrap" class="wrap" hidden>
 <table class="cases" id="casestable">
 <colgroup>
-  <col style="width:56px"><col><col style="width:74px"><col style="width:116px">
-  <col style="width:142px"><col style="width:146px"><col style="width:114px"><col class="col-trend" style="width:66px">
+  <col style="width:52px"><col class="col-scene"><col class="col-mode" style="width:42px"><col style="width:68px"><col class="col-interval" style="width:108px">
+  <col style="width:138px"><col class="col-wfmk" style="width:54px"><col style="width:140px"><col style="width:132px"><col class="col-trend" style="width:56px">
 </colgroup>
 <thead>
 <tr>
   <th class="c" data-sort="verdict">Status</th>
-  <th class="l" data-sort="id">Case</th>
+  <th class="l" data-sort="id" id="casehead">Scene</th>
+  <th class="c col-mode" data-sort="mode" title="Path scheduling mode: WF (wavefront) or MK (megakernel)">Mode</th>
   <th data-sort="delta" id="deltahead" title="Throughput change vs anchor (+ = faster, - = slower)">&Delta;%</th>
-  <th data-sort="spread" title="Min to max ABBA block throughput delta interval">Interval</th>
+  <th class="col-interval" data-sort="spread" title="Min to max ABBA block throughput delta interval">Interval</th>
   <th data-sort="candMpaths" id="tphead" title="Anchor to candidate throughput in Mpaths/s (render time in ms below)">Throughput (Mpaths/s)</th>
-  <th data-sort="regs" title="OptiX raygen registers and continuation stack (bytes)">Compiler</th>
-  <th data-sort="imgRank" title="Reference error (RMSE/MAE) or RMSE vs anchor">Image</th>
+  <th class="col-wfmk" data-sort="wfMk" title="Same-run Wavefront / Megakernel throughput ratio (unpaired across cases)">WF/MK</th>
+  <th data-sort="regs" title="OptiX raygen registers and stack (bytes)">Compiler</th>
+  <th data-sort="imgRank" title="Image error (RMSE, or MAE on MAE breach) vs reference (ref) or anchor (anc)">Image</th>
   <th class="col-trend" title="Recent throughput delta across runs (up = faster, +/-5% min scale)">Trend</th>
 </tr>
 </thead>

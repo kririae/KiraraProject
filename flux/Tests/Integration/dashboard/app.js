@@ -3,6 +3,8 @@ const DATA = JSON.parse(document.getElementById("data").textContent);
 const RUNS = DATA.runs;
 const RANK = { FAIL: 0, NOISY: 1, WARN: 2, PASS: 3 };
 const VERDICTS = ["FAIL", "NOISY", "WARN", "PASS"];
+const MODE_ORDER = { wf: 0, mk: 1 };
+const MODE_LABELS = { wf: "Wavefront", mk: "Megakernel" };
 const ENV_FIELDS = [
   ["GPU", (r) => get(r, "environment", "gpu_name")],
   ["driver", (r) => get(r, "environment", "nvidia_driver_version")],
@@ -10,14 +12,16 @@ const ENV_FIELDS = [
   ["build", (r) => get(r, "environment", "build_type")],
   ["anchor", (r) => get(r, "anchor", "binary_sha256")],
   ["backend", (r, c) => get(c, "backend")],
+  ["scheduling", (r, c) => caseScheduling(c)],
+  ["traversal", (r, c) => caseTraversal(c)],
   ["spp", (r, c) => get(c, "timing_spp") ?? get(c, "spp")],
 ];
 const VIEW_NAMES = ["Candidate", "", "Abs diff", "Bias"];
 const PAIR_NAMES = { reference: "Reference", anchor: "Anchor", run: "Other run" };
 const IMAGE_FAIL_REASONS = new Set(["image_threshold_exceeded", "non_finite_pixels", "missing_output_image"]);
 
-const state = { run: null, vs: null, filter: "ALL", query: "", hideUnchanged: false, sort: null, selected: null, open: false };
-const view = { mode: 1, pair: null, wipe: false, wipeAt: 0.5, z: 1, px: 0, py: 0, iw: 0, ih: 0, key: "", needFit: true, held: 0, copy: "" };
+const state = { run: null, vs: null, mode: "ALL", filter: "ALL", query: "", hideUnchanged: false, sort: null, selected: null, open: false };
+const view = { mode: 1, pair: null, wipe: false, wipeAt: 0.5, z: 1, px: 0, py: 0, iw: 0, ih: 0, key: "", needFit: true, held: 0, copy: "", tevCmd: "" };
 const failedSrc = new Set();
 const trendCache = new Map();
 let shown = [];
@@ -52,12 +56,40 @@ function sciSigned(x) {
   if (!num(x)) return null;
   return x === 0 ? "0" : (x > 0 ? "+" : "") + x.toExponential(2).replace("e+", "e");
 }
+function formatPeak(x) {
+  if (!num(x)) return null;
+  const ax = Math.abs(x);
+  if (ax === 0) return "0";
+  if (ax >= 0.1 && ax < 10000) return x.toFixed(1);
+  return sci2(x);
+}
 function count(x) {
   if (!num(x)) return null;
   if (Math.abs(x) >= 1e9) return (x / 1e9).toFixed(2) + "G";
   if (Math.abs(x) >= 1e6) return (x / 1e6).toFixed(1) + "M";
   if (Math.abs(x) >= 1e3) return (x / 1e3).toFixed(1) + "k";
   return String(x);
+}
+function caseScheduling(c) {
+  const s = get(c, "scheduling");
+  return s === "wf" || s === "mk" ? s : null;
+}
+function caseSceneId(c) {
+  return get(c, "scene_id") || get(c, "id") || "";
+}
+function caseTraversal(c) {
+  const rq = get(c, "ray_query");
+  if (rq === true) return "ray-query";
+  if (rq === false) return "traverse";
+  return null;
+}
+function runModes(run) {
+  if (!run) return [];
+  const present = new Set(run.cases.map(caseScheduling).filter(Boolean));
+  return ["wf", "mk"].filter((m) => present.has(m));
+}
+function hasBothModes(run) {
+  return runModes(run).length === 2;
 }
 function geomeanDeltaPct(deltas) {
   return (Math.exp(deltas.reduce((s, d) => s + Math.log(1 + d / 100), 0) / deltas.length) - 1) * 100;
@@ -114,7 +146,7 @@ function throughputInterval(t) {
   return { low: undefined, high: undefined };
 }
 function formatRangePct(deltas) {
-  return deltas.length > 1 ? `${signed(Math.min(...deltas), 2)}% .. ${signed(Math.max(...deltas), 2)}%` : null;
+  return deltas.length > 1 ? `${signed(Math.min(...deltas), 2)}% to ${signed(Math.max(...deltas), 2)}%` : null;
 }
 function cell(text, cls, title) {
   const t = title ? ` title="${esc(title)}"` : "";
@@ -125,7 +157,7 @@ function runById(id) { return RUNS.find((r) => r.run_id === id) || null; }
 function caseIn(run, id) { return run ? run.cases.find((c) => c.id === id) || null : null; }
 function fileUrl(run, rel) {
   if (!run || typeof rel !== "string" || rel === "") return null;
-  return DATA.bases[run.run_id] + "/" + rel.split("/").map(encodeURIComponent).join("/");
+  return DATA.bases[run.run_id] + "/" + rel.split("/").map((seg) => encodeURIComponent(seg).replace(/%40/g, "@")).join("/");
 }
 function runLabel(r) {
   const tag = r.tag || r.mode || "run";
@@ -144,6 +176,10 @@ function pill(v, quiet) {
   const cls = RANK[v] === undefined ? "none" : v;
   return `<span class="pill ${cls}${quiet && v === "PASS" ? " quiet" : ""}">${esc(v || "none")}</span>`;
 }
+function modeBadge(m) {
+  if (!m) return "";
+  return `<span class="modebadge ${m}">${m.toUpperCase()}</span>`;
+}
 function primaryImageMetrics(c) {
   const img = c.image || {};
   if (nonEmpty(img.reference_metrics)) return img.reference_metrics;
@@ -155,12 +191,15 @@ function isAdaptivePathShifted(c) {
 }
 function candidatePathsOf(c) {
   const blocks = get(c, "timing", "blocks");
-  if (!Array.isArray(blocks) || !blocks.length) return null;
-  let sum = 0, n = 0;
-  for (const b of blocks) {
-    if (num(b.b1_paths) && num(b.b2_paths)) { sum += (b.b1_paths + b.b2_paths) / 2; n += 1; }
+  if (Array.isArray(blocks) && blocks.length) {
+    let sum = 0, n = 0;
+    for (const b of blocks) {
+      if (num(b.b1_paths) && num(b.b2_paths)) { sum += (b.b1_paths + b.b2_paths) / 2; n += 1; }
+    }
+    if (n) return sum / n;
   }
-  return n ? sum / n : null;
+  const total = get(c, "timing", "candidate_total_paths");
+  return num(total) && total > 0 ? total : null;
 }
 function isVsNoisy(c, vsRun) {
   const vc = caseIn(vsRun, c.id);
@@ -180,6 +219,16 @@ function isVsPathShifted(run, c, vsRun) {
 function hasImageFailure(c) {
   return (c.reasons || []).some((rs) => IMAGE_FAIL_REASONS.has(rs));
 }
+function isTimingFail(c) {
+  const rs = new Set(c.reasons || []);
+  return rs.has("timing_regression_unconditional") || rs.has("timing_regression");
+}
+function isTimingReg(c, policy) {
+  const rs = new Set(c.reasons || []);
+  if (isTimingFail(c) || rs.has("timing_warn")) return true;
+  const tpDelta = pairedThroughputDeltaPct(c.timing);
+  return num(policy && policy.warn_pct) && num(tpDelta) && tpDelta <= -policy.warn_pct;
+}
 function timingDeltaClass(c) {
   if (isAdaptivePathShifted(c)) return "invalid";
   const reasons = new Set(c.reasons || []);
@@ -187,6 +236,8 @@ function timingDeltaClass(c) {
   if (reasons.has("timing_spread_noisy") || reasons.has("gpu_throttled")) return "noisy";
   if (reasons.has("timing_warn")) return "warn";
   if (c.verdict === "PASS" && c.improved) return "pass";
+  const iv = throughputInterval(c.timing);
+  if (num(iv.low) && num(iv.high) && (iv.low > 0 || iv.high < 0)) return "subtle";
   return "";
 }
 function isIdenticalToAnchor(c) {
@@ -226,35 +277,44 @@ function parseAdaptivePathDelta(c, item) {
 function formatRowTags(c) {
   const raw = mergedIssues(c);
   const out = [];
-  const hasThrottle = raw.includes("gpu_throttled");
+  const hasThrottle = raw.some((item) => item === "gpu_throttled" || item.startsWith("gpu_throttled:"));
   for (const item of raw) {
+    const key = item.split(":")[0].trim();
     if (
-      item === "timing_regression_unconditional" ||
-      item === "timing_regression" ||
-      item === "timing_warn" ||
-      item.startsWith("compiler_regression") ||
-      item === "non_finite_pixels"
+      key === "timing_regression_unconditional" ||
+      key === "timing_regression" ||
+      key === "timing_warn" ||
+      key === "compiler_regression" ||
+      key === "non_finite_pixels"
     ) {
       continue;
-    } else if (item === "image_threshold_exceeded") {
+    } else if (key === "image_threshold_exceeded") {
       if (isIdenticalToAnchor(c)) out.push("same as anchor");
-    } else if (item === "timing_spread_noisy") {
+    } else if (key === "timing_spread_noisy") {
       if (!hasThrottle) out.push("high spread");
-    } else if (item === "gpu_throttled") {
+    } else if (key === "gpu_throttled") {
       out.push("throttled");
-    } else if (item === "missing_output_image") {
+    } else if (key === "missing_output_image") {
       out.push("no output");
-    } else if (item === "subprocess_failed") {
+    } else if (key === "subprocess_failed") {
       out.push("process failed");
-    } else if (item === "missing_render_stats") {
+    } else if (key === "missing_render_stats") {
       out.push("no timing");
-    } else if (item === "missing_compiler_stats") {
+    } else if (key === "missing_compiler_stats") {
       out.push("no compiler stats");
-    } else if (item.startsWith("adaptive_path_delta:") || item === "adaptive_path_delta") {
+    } else if (key === "telemetry_unavailable") {
+      out.push("no telemetry");
+    } else if (key === "low_block_count") {
+      out.push("low blocks");
+    } else if (key === "negative_pixels") {
+      out.push("neg pixels");
+    } else if (key === "metric_error") {
+      out.push("metric error");
+    } else if (key === "adaptive_path_delta") {
       const pd = parseAdaptivePathDelta(c, item);
       out.push(num(pd) ? `paths ${signed(pd, 0)}%` : "paths changed");
     } else {
-      out.push(item.replace(/_/g, " "));
+      out.push(key.replace(/_/g, " "));
     }
   }
   return [...new Set(out)];
@@ -265,35 +325,44 @@ function formatReasonsFull(run, c) {
   const out = [];
   const tpDelta = pairedThroughputDeltaPct(t);
   for (const item of mergedIssues(c)) {
-    if (item === "timing_regression_unconditional" || item === "timing_regression") {
+    const key = item.split(":")[0].trim();
+    if (key === "timing_regression_unconditional" || key === "timing_regression") {
       out.push(num(tpDelta) ? `slower (${signed(tpDelta, 2)}%)` : "slower");
-    } else if (item === "timing_warn") {
+    } else if (key === "timing_warn") {
       out.push(num(tpDelta) ? `slow warn (${signed(tpDelta, 2)}%)` : "slow warn");
-    } else if (item === "timing_spread_noisy") {
+    } else if (key === "timing_spread_noisy") {
       out.push(num(t.spread_pct) && num(policy.max_spread_pct)
         ? `spread ${t.spread_pct.toFixed(2)}% >= ${policy.max_spread_pct}%`
         : "spread above limit");
-    } else if (item === "gpu_throttled") {
+    } else if (key === "gpu_throttled") {
       out.push("GPU throttled");
-    } else if (item.startsWith("compiler_regression")) {
+    } else if (key === "compiler_regression") {
       out.push("compiler: " + compilerRegressionsOfCase(c).map(([lbl, v, av, u]) => `${lbl} ${av} → ${v}${u}`).join(", "));
-    } else if (item === "image_threshold_exceeded") {
+    } else if (key === "image_threshold_exceeded") {
       out.push(isIdenticalToAnchor(c) ? "image error (same as anchor)" : "image error over limit");
-    } else if (item === "non_finite_pixels") {
+    } else if (key === "non_finite_pixels") {
       out.push("NaN/Inf pixels");
-    } else if (item === "missing_output_image") {
+    } else if (key === "negative_pixels") {
+      out.push("negative pixel values");
+    } else if (key === "missing_output_image") {
       out.push("missing output image");
-    } else if (item === "subprocess_failed") {
+    } else if (key === "subprocess_failed") {
       out.push("render process failed");
-    } else if (item === "missing_render_stats") {
+    } else if (key === "missing_render_stats") {
       out.push("missing render timing");
-    } else if (item === "missing_compiler_stats") {
+    } else if (key === "missing_compiler_stats") {
       out.push("missing compiler stats");
-    } else if (item.startsWith("adaptive_path_delta:") || item === "adaptive_path_delta") {
+    } else if (key === "telemetry_unavailable") {
+      out.push("GPU telemetry unavailable");
+    } else if (key === "low_block_count") {
+      out.push("fewer than 3 ABBA blocks");
+    } else if (key === "metric_error") {
+      out.push("image metric error");
+    } else if (key === "adaptive_path_delta") {
       const pd = parseAdaptivePathDelta(c, item);
       out.push(num(pd) ? `adaptive paths ${signed(pd, 2)}%` : "adaptive paths changed");
     } else {
-      out.push(item.replace(/_/g, " "));
+      out.push(key.replace(/_/g, " "));
     }
   }
   return [...new Set(out)];
@@ -305,6 +374,8 @@ function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   state.run = runById(p.get("run")) ? p.get("run") : RUNS.length ? RUNS[0].run_id : null;
   state.vs = p.get("vs") && p.get("vs") !== state.run && runById(p.get("vs")) ? p.get("vs") : null;
+  const m = p.get("mode");
+  state.mode = m === "wf" || m === "mk" ? m : "ALL";
   state.selected = p.get("case");
   state.open = Boolean(state.selected && p.get("open") === "1");
 }
@@ -312,6 +383,7 @@ function writeHash() {
   const p = new URLSearchParams();
   if (state.run) p.set("run", state.run);
   if (state.vs) p.set("vs", state.vs);
+  if (state.mode !== "ALL") p.set("mode", state.mode);
   if (state.selected) p.set("case", state.selected);
   if (state.open) p.set("open", "1");
   history.replaceState(null, "", "#" + p.toString());
@@ -319,6 +391,29 @@ function writeHash() {
 
 //
 
+function buildWfMkMap(rows) {
+  const byScene = new Map();
+  for (const r of rows) {
+    if (!r.mode) continue;
+    let entry = byScene.get(r.sceneId);
+    if (!entry) { entry = {}; byScene.set(r.sceneId, entry); }
+    entry[r.mode] = r;
+  }
+  const ratios = new Map();
+  for (const [sceneId, pair] of byScene) {
+    if (pair.wf && pair.mk && num(pair.wf.candMpaths) && num(pair.mk.candMpaths) && pair.mk.candMpaths > 0) {
+      const uncertain = pair.wf.c.verdict === "NOISY" || pair.mk.c.verdict === "NOISY" ||
+        isAdaptivePathShifted(pair.wf.c) || isAdaptivePathShifted(pair.mk.c);
+      ratios.set(sceneId, {
+        ratio: pair.wf.candMpaths / pair.mk.candMpaths,
+        wfMp: pair.wf.candMpaths,
+        mkMp: pair.mk.candMpaths,
+        uncertain,
+      });
+    }
+  }
+  return ratios;
+}
 function model(run, c, vsRun) {
   const t = c.timing || {};
   const cand = get(c, "compiler", "candidate") || {};
@@ -346,12 +441,17 @@ function model(run, c, vsRun) {
   if (metricsVs === "reference") {
     const maeRatio = num(m.mae) && num(thr.mae) && thr.mae > 0 ? m.mae / thr.mae : null;
     const rmseRatio = num(m.rmse) && num(thr.rmse) && thr.rmse > 0 ? m.rmse / thr.rmse : null;
-    if (maeRatio !== null && (rmseRatio === null || maeRatio >= rmseRatio)) {
+    const maeBreach = maeRatio !== null && maeRatio > 1.0;
+    const rmseBreach = rmseRatio !== null && rmseRatio > 1.0;
+    if (maeBreach && (!rmseBreach || maeRatio > rmseRatio)) {
       limitRatio = maeRatio;
       limitMetric = "MAE";
     } else if (rmseRatio !== null) {
       limitRatio = rmseRatio;
       limitMetric = "RMSE";
+    } else if (maeRatio !== null) {
+      limitRatio = maeRatio;
+      limitMetric = "MAE";
     }
   }
   const nan = counts.nan_count || 0, inf = counts.inf_count || 0;
@@ -361,7 +461,8 @@ function model(run, c, vsRun) {
   else if (num(m.rmse)) imgRank = m.rmse;
 
   return {
-    c, id: c.id, verdict: RANK[c.verdict] ?? 4,
+    c, id: c.id, sceneId: caseSceneId(c), mode: caseScheduling(c),
+    verdict: RANK[c.verdict] ?? 4,
     anchorMs: vsRun ? vsMs : t.anchor_median_ms, candMs,
     ancMpaths, candMpaths, delta,
     spread: vsRun ? undefined : t.spread_pct,
@@ -373,7 +474,7 @@ function model(run, c, vsRun) {
     dss: cand.max_shader_direct_stack_bytes, ancDss: ancComp.max_shader_direct_stack_bytes,
     compileMs: get(cand, "compile_stats", "wall_ms"),
     metricsVs, mae: m.mae, rmse: m.rmse, relmse: m.relmse, bias: m.mean_bias,
-    limitRatio, limitMetric, imgRank, nan, inf,
+    limitRatio, limitMetric, imgRank, nan, inf, wfMk: undefined,
   };
 }
 function ascMissingLast(x, y) {
@@ -387,30 +488,72 @@ function descMissingLast(x, y) {
   return nx ? -1 : ny ? 1 : 0;
 }
 function byId(a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; }
-function compareRows(run) {
-  if (!state.sort) {
-    if (run.mode === "abba" && !state.vs) {
-      return (a, b) => a.verdict - b.verdict || ascMissingLast(a.delta, b.delta) || byId(a, b);
-    }
-    return (a, b) => a.verdict - b.verdict || descMissingLast(a.imgRank, b.imgRank) || byId(a, b);
+function byScene(a, b) { return a.sceneId < b.sceneId ? -1 : a.sceneId > b.sceneId ? 1 : 0; }
+function sortRows(run, rows, paired) {
+  if (state.sort) {
+    const { key, dir } = state.sort;
+    rows.sort((a, b) => {
+      if (key === "id") return dir * (byScene(a, b) || byId(a, b));
+      if (key === "mode") return dir * ((MODE_ORDER[a.mode] ?? 2) - (MODE_ORDER[b.mode] ?? 2)) || byScene(a, b);
+      const x = a[key], y = b[key], nx = num(x), ny = num(y);
+      if (nx && ny && x !== y) return dir * (x - y);
+      if (nx !== ny) return nx ? -1 : 1;
+      return byScene(a, b) || byId(a, b);
+    });
+    return rows;
   }
-  const { key, dir } = state.sort;
-  if (key === "id") return (a, b) => dir * byId(a, b);
-  return (a, b) => {
-    const x = a[key], y = b[key], nx = num(x), ny = num(y);
-    if (nx && ny && x !== y) return dir * (x - y);
-    if (nx !== ny) return nx ? -1 : 1;
-    return byId(a, b);
-  };
+  if (!paired) {
+    if (run.mode === "abba" && !state.vs) {
+      rows.sort((a, b) => a.verdict - b.verdict || ascMissingLast(a.delta, b.delta) || byScene(a, b) || byId(a, b));
+    } else {
+      rows.sort((a, b) => a.verdict - b.verdict || descMissingLast(a.imgRank, b.imgRank) || byScene(a, b) || byId(a, b));
+    }
+    return rows;
+  }
+  const groups = new Map();
+  for (const r of rows) {
+    let g = groups.get(r.sceneId);
+    if (!g) { g = []; groups.set(r.sceneId, g); }
+    g.push(r);
+  }
+  const groupList = [...groups.entries()].map(([sceneId, list]) => {
+    list.sort((a, b) => (MODE_ORDER[a.mode] ?? 2) - (MODE_ORDER[b.mode] ?? 2) || byId(a, b));
+    const worstVerdict = Math.min(...list.map((r) => r.verdict));
+    const deltas = list.map((r) => r.delta).filter(num);
+    const worstDelta = deltas.length ? Math.min(...deltas) : undefined;
+    const ranks = list.map((r) => r.imgRank).filter(num);
+    const worstRank = ranks.length ? Math.max(...ranks) : undefined;
+    return { sceneId, list, worstVerdict, worstDelta, worstRank };
+  });
+  groupList.sort((a, b) => {
+    if (a.worstVerdict !== b.worstVerdict) return a.worstVerdict - b.worstVerdict;
+    if (run.mode === "abba" && !state.vs) {
+      const d = ascMissingLast(a.worstDelta, b.worstDelta);
+      if (d !== 0) return d;
+    } else {
+      const d = descMissingLast(a.worstRank, b.worstRank);
+      if (d !== 0) return d;
+    }
+    return a.sceneId < b.sceneId ? -1 : a.sceneId > b.sceneId ? 1 : 0;
+  });
+  const out = [];
+  for (const g of groupList) {
+    g.list.forEach((r, idx) => {
+      r.pairPos = g.list.length > 1 ? (idx === 0 ? "first" : "second") : null;
+      out.push(r);
+    });
+  }
+  return out;
 }
 function isNoteworthy(r) {
   return r.c.verdict !== "PASS" || Boolean(r.c.improved) || hasCompilerChange(r.c);
 }
 function matches(r) {
+  if (state.mode !== "ALL" && r.mode !== state.mode) return false;
   if (state.filter !== "ALL" && r.c.verdict !== state.filter) return false;
   if (state.hideUnchanged && !isNoteworthy(r)) return false;
   if (!state.query) return true;
-  const hay = [r.id, r.c.scene, ...(r.c.reasons || []), ...(r.c.warnings || [])].join(" ").toLowerCase();
+  const hay = [r.id, r.sceneId, r.mode || "", r.c.scene, ...(r.c.reasons || []), ...(r.c.warnings || [])].join(" ").toLowerCase();
   return hay.includes(state.query.toLowerCase());
 }
 
@@ -455,7 +598,7 @@ function changedFields(a, b) {
   return ENV_FIELDS.map(([name], i) => (x[i] === y[i] ? null : name)).filter(Boolean);
 }
 function sparkline(pts, runId) {
-  const W = 56, H = 18, P = 3;
+  const W = 54, H = 18, P = 3;
   const allDelta = pts.every((p) => num(p.delta));
   let vals;
   if (allDelta) {
@@ -507,10 +650,10 @@ function trendChart(pts, runId, useMpaths) {
   const unit = useMpaths ? "Mpaths/s" : "ms";
   const plotPts = pts.filter((p) => num(valOf(p)));
   if (plotPts.length < 2) return "";
-  const ys = plotPts.flatMap((p) => (num(ancOf(p)) ? [valOf(p), ancOf(p)] : [valOf(p)]));
-  let lo = Math.min(...ys), hi = Math.max(...ys);
+  const vals = plotPts.flatMap((p) => [valOf(p), ancOf(p)]).filter(num);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
   const center = (lo + hi) / 2;
-  const minHalf = Math.max(0.5, Math.abs(center) * 0.02);
+  const minHalf = Math.max(center * 0.05, 0.5);
   if ((hi - lo) / 2 < minHalf) { lo = center - minHalf; hi = center + minHalf; }
   else { const pad = (hi - lo) * 0.08; lo -= pad; hi += pad; }
   const mid = (lo + hi) / 2;
@@ -523,6 +666,7 @@ function trendChart(pts, runId, useMpaths) {
     `<text x="${L - 6}" y="${(y(mid) + 3).toFixed(1)}" text-anchor="end">${mid.toFixed(1)}</text>` +
     `<text x="${L - 6}" y="${H - B}" text-anchor="end">${lo.toFixed(1)}</text>`;
   const segs = segments(plotPts);
+  let lastLabelX = -Infinity;
   segs.forEach((s, k) => {
     if (k > 0) {
       const bxNum = (x(s[0] - 1) + x(s[0])) / 2;
@@ -530,7 +674,10 @@ function trendChart(pts, runId, useMpaths) {
       const what = changedFields(plotPts[s[0] - 1].key, plotPts[s[0]].key).join(", ");
       const rightEdge = bxNum > W - 150;
       out += `<line x1="${bx}" y1="${T - 4}" x2="${bx}" y2="${H - B}" stroke="#76767f" stroke-dasharray="3 3"/>`;
-      out += `<text x="${(rightEdge ? bxNum - 3 : bxNum + 3).toFixed(1)}" y="${T - 6}" text-anchor="${rightEdge ? "end" : "start"}">${esc(what)} changed</text>`;
+      if (bxNum - lastLabelX >= 95) {
+        out += `<text x="${(rightEdge ? bxNum - 3 : bxNum + 3).toFixed(1)}" y="${T - 6}" text-anchor="${rightEdge ? "end" : "start"}">${esc(what)} changed</text>`;
+        lastLabelX = bxNum;
+      }
     }
     const anchors = s.filter((i) => num(ancOf(plotPts[i])));
     if (anchors.length > 1) out += `<polyline fill="none" stroke="#76767f" stroke-dasharray="4 3" points="${anchors.map((i) => `${x(i).toFixed(1)},${y(ancOf(plotPts[i])).toFixed(1)}`).join(" ")}"/>`;
@@ -542,7 +689,10 @@ function trendChart(pts, runId, useMpaths) {
     const d = num(p.delta) ? `, ${signed(p.delta, 2)}%` : "";
     const a = num(av) ? `, anchor ${av.toFixed(1)} ${unit}` : "";
     const msNote = useMpaths && num(p.ms) ? ` (${p.ms.toFixed(1)} ms)` : "";
-    out += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${cur ? 3.5 : 2}" fill="${cur ? "#e6e6e9" : "#a1a1aa"}"><title>${esc(`${p.run.run_id}: ${v.toFixed(1)} ${unit}${msNote}${a}${d}`)}</title></circle>`;
+    const invNote = p.invalid ? " (path count changed)" : "";
+    const fill = p.invalid ? "#111113" : (cur ? "#e6e6e9" : "#a1a1aa");
+    const stroke = p.invalid ? ` stroke="${cur ? "#e6e6e9" : "#76767f"}" stroke-width="1.4"` : "";
+    out += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${cur ? 3.5 : 2.2}" fill="${fill}"${stroke}><title>${esc(`${shortRun(p.run)}: ${v.toFixed(1)} ${unit}${msNote}${a}${d}${invNote}`)}</title></circle>`;
   });
   const firstAt = String(plotPts[0].run.created_at), lastAt = String(plotPts[plotPts.length - 1].run.created_at);
   const sameDay = firstAt.slice(0, 10) === lastAt.slice(0, 10);
@@ -555,6 +705,10 @@ function trendChart(pts, runId, useMpaths) {
 
 //
 
+function runTraversalKey(run) {
+  const ts = [...new Set(run.cases.map(caseTraversal).filter(Boolean))].sort();
+  return ts.length ? ts.join("+") : null;
+}
 function renderHeader(run) {
   const head = $("head");
   if (!run) {
@@ -564,10 +718,15 @@ function renderHeader(run) {
   const runOpts = RUNS.map((r) => `<option value="${esc(r.run_id)}">${esc(runLabel(r))}</option>`).join("");
   const vsOpts = RUNS.filter((r) => r.run_id !== state.run).map((r) => `<option value="${esc(r.run_id)}">${esc(shortRun(r))}</option>`).join("");
   const env = run.environment || {};
-  const envText = [env.gpu_name, env.nvidia_driver_version && "driver " + env.nvidia_driver_version, env.cuda_version && "CUDA " + env.cuda_version, env.build_type].filter(Boolean).join(" · ");
+  const envText = [
+    env.gpu_name,
+    env.nvidia_driver_version && "driver " + env.nvidia_driver_version,
+    env.cuda_version && "CUDA " + env.cuda_version,
+    env.build_type,
+  ].filter(Boolean).join(" · ");
   head.innerHTML = `<span class="title">FLux Benchmarks</span>` +
     `<label>Run <select id="run">${runOpts}</select></label>` +
-    `<label title="Compare against another recorded run">vs <select id="vs"><option value="">anchor</option>${vsOpts}</select></label>` +
+    `<label title="Compare against another recorded run">vs <select id="vs" class="${state.vs ? "" : "is-anchor"}"><option value="">anchor</option>${vsOpts}</select></label>` +
     `<span id="env" title="${esc(envText)}">${esc(envText)}</span>` +
     `<button id="helpbtn" title="Shortcuts &amp; policy (?)">?</button>`;
   const p = run.policy || {};
@@ -585,7 +744,8 @@ function renderHeader(run) {
   $("run").addEventListener("change", (e) => {
     state.run = e.target.value;
     if (state.vs === state.run) state.vs = null;
-    if (state.filter !== "ALL") state.filter = "ALL";
+    state.filter = "ALL";
+    state.mode = "ALL";
     state.hideUnchanged = false;
     $("hide").checked = false;
     view.key = "";
@@ -596,36 +756,158 @@ function renderHeader(run) {
     view.key = "";
     renderAll();
   });
-  $("helpbtn").addEventListener("click", () => { $("help").hidden = !$("help").hidden; });
+  $("helpbtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const h = $("help");
+    h.hidden = !h.hidden;
+    if (!h.hidden) {
+      const r = $("helpbtn").getBoundingClientRect();
+      h.style.top = Math.max(44, Math.ceil(r.bottom + 6)) + "px";
+    }
+  });
+}
+function statCell(label, valueHtml, cls, tip, subline, extraAttrs) {
+  const sub = subline ? `<div class="subline">${esc(subline)}</div>` : "";
+  return `<div class="stat${extraAttrs && extraAttrs.cls ? " " + extraAttrs.cls : ""}"${extraAttrs && extraAttrs.dataMode ? ` data-modecard="${extraAttrs.dataMode}"` : ""}${tip ? ` title="${esc(tip)}"` : ""}><div class="k">${label}</div><div class="v${cls ? " " + cls : ""}">${valueHtml}</div>${sub}</div>`;
+}
+function buildModeSummaryCard(label, modeKey, cases, run, vsRun) {
+  const policy = run.policy || {};
+  const dim = modeKey && state.mode !== "ALL" && state.mode !== modeKey;
+  const attrs = modeKey ? { cls: `clickable${dim ? " dim" : ""}`, dataMode: modeKey } : null;
+  const kHtml = modeKey ? `<span>${esc(label)}</span>${modeBadge(modeKey)}` : esc(label);
+
+  if (vsRun) {
+    const matched = cases.map((c) => ({
+      c, m: model(run, c, vsRun), shifted: isVsPathShifted(run, c, vsRun), noisy: isVsNoisy(c, vsRun),
+    })).filter((x) => num(x.m.delta));
+    const noisyCount = matched.filter((x) => x.noisy).length;
+    const shiftedCount = matched.filter((x) => !x.noisy && x.shifted).length;
+    const trusted = matched.filter((x) => !x.noisy && !x.shifted);
+    const ds = trusted.map((x) => x.m.delta);
+    const excl = [];
+    if (noisyCount) excl.push(`${noisyCount} noisy`);
+    if (shiftedCount) excl.push(`${shiftedCount} path-changed`);
+    const tip = excl.length
+      ? `Unpaired throughput geomean of ${ds.length}/${matched.length} matched cases (excludes ${excl.join(", ")})`
+      : `Unpaired throughput geomean of ${ds.length} matched cases`;
+    const geo = ds.length ? geomeanDeltaPct(ds) : null;
+    const warnPct = policy.warn_pct;
+    let note = "";
+    if (num(geo) && num(warnPct)) {
+      if (Math.abs(geo) < warnPct) note = "within noise";
+      else note = geo > 0 ? "faster" : "slower";
+    }
+    const valHtml = num(geo)
+      ? `${esc(`${signed(geo, 2)}%`)}${note ? `<span class="note">${esc(note)}</span>` : ""}`
+      : "&mdash;";
+    return statCell(kHtml, valHtml, "big quiet", tip, formatRangePct(ds) || "", attrs);
+  }
+
+  const timedCases = cases.filter((c) => num(pairedThroughputDeltaPct(c.timing)));
+  const noisyTimed = timedCases.filter((c) => c.verdict === "NOISY");
+  const pathShifted = timedCases.filter((c) => c.verdict !== "NOISY" && isAdaptivePathShifted(c));
+  const trustedCases = timedCases.filter((c) => c.verdict !== "NOISY" && !isAdaptivePathShifted(c));
+  const deltas = trustedCases.map((c) => pairedThroughputDeltaPct(c.timing));
+  const excl = [];
+  if (noisyTimed.length) excl.push(`${noisyTimed.length} noisy`);
+  if (pathShifted.length) excl.push(`${pathShifted.length} path-changed`);
+  const tip = timedCases.length
+    ? (excl.length
+      ? `Throughput geomean of ${deltas.length}/${timedCases.length} timed cases (excludes ${excl.join(", ")})`
+      : `Throughput geomean of ${deltas.length} timed cases`)
+    : "No trusted paired timing";
+
+  if (!deltas.length) {
+    return statCell(kHtml, "&mdash;", "big quiet", tip, "", attrs);
+  }
+
+  const anyFail = trustedCases.some(isTimingFail);
+  const regressed = trustedCases.filter((c) => isTimingReg(c, policy)).length;
+  const improved = trustedCases.filter((c) => c.verdict === "PASS" && c.improved).length;
+
+  const geo = geomeanDeltaPct(deltas);
+  const minFast = num(policy.warn_pct) ? policy.warn_pct : 0;
+  const hasSlowSignal = anyFail || regressed > 0;
+  const hasFastSignal = improved > 0 && !hasSlowSignal && geo >= minFast && geo > 0;
+  let heroCls = "quiet";
+  let heroNote = "within noise";
+  if (hasSlowSignal || hasFastSignal) {
+    if (geo < 0 && hasSlowSignal) {
+      heroCls = anyFail ? "fail" : "warn";
+      heroNote = "slower";
+    } else if (geo > 0 && hasFastSignal) {
+      heroCls = "pass";
+      heroNote = "faster";
+    } else if (hasSlowSignal) {
+      heroNote = "mixed";
+    }
+  }
+  const valHtml = `${esc(`${signed(geo, 2)}%`)}<span class="note">${esc(heroNote)}</span>`;
+  return statCell(kHtml, valHtml, `big ${heroCls}`, tip, formatRangePct(deltas) || "", attrs);
+}
+function formatIssueToken(countVal, label, cases, cls, showModes) {
+  if (!countVal) return null;
+  if (!showModes) return `<span class="${cls}">${countVal} ${esc(label)}</span>`;
+  const ms = [...new Set(cases.map(caseScheduling).filter(Boolean))];
+  const suffix = ms.length === 1 ? ` (${ms[0].toUpperCase()})` : "";
+  return `<span class="${cls}">${countVal} ${esc(label)}${esc(suffix)}</span>`;
+}
+function compareEnvDiffs(run, vsRun) {
+  const diffs = [];
+  const checks = [
+    ["GPU", get(run, "environment", "gpu_name"), get(vsRun, "environment", "gpu_name")],
+    ["driver", get(run, "environment", "nvidia_driver_version"), get(vsRun, "environment", "nvidia_driver_version")],
+    ["CUDA", get(run, "environment", "cuda_version"), get(vsRun, "environment", "cuda_version")],
+    ["build", get(run, "environment", "build_type"), get(vsRun, "environment", "build_type")],
+    ["traversal", runTraversalKey(run), runTraversalKey(vsRun)],
+  ];
+  for (const [lbl, a, b] of checks) {
+    if (a && b && a !== b) diffs.push(`${lbl} differs`);
+  }
+  return diffs;
 }
 function renderCompareSummary(el, run, vsRun) {
   const git = run.git || {};
-  const pairHtml = `<b>${esc(git.short_sha || "?")}</b>${git.dirty ? ' <span class="warn">dirty</span>' : ""} vs <b>${esc(get(vsRun, "git", "short_sha") || "?")}</b> &middot; ${esc(shortRun(vsRun))}`;
-  const matched = run.cases.map((c) => ({
-    c, m: model(run, c, vsRun), shifted: isVsPathShifted(run, c, vsRun), noisy: isVsNoisy(c, vsRun),
+  const vsGit = vsRun.git || {};
+  const pairHtml = `<b>${esc(git.short_sha || "?")}</b>${git.dirty ? ' <span class="warn">dirty</span>' : ""} vs <b>${esc(vsGit.short_sha || "?")}</b>${vsGit.dirty ? ' <span class="warn">dirty</span>' : ""} &middot; ${esc(shortRun(vsRun))}`;
+  const dual = hasBothModes(run);
+  const scoped = state.mode === "ALL" ? run.cases : run.cases.filter((c) => caseScheduling(c) === state.mode);
+  const matched = scoped.map((c) => ({
+    c, m: model(run, c, vsRun), noisy: isVsNoisy(c, vsRun), shifted: isVsPathShifted(run, c, vsRun),
   })).filter((x) => num(x.m.delta));
   const noisyCount = matched.filter((x) => x.noisy).length;
   const shiftedCount = matched.filter((x) => !x.noisy && x.shifted).length;
-  const trusted = matched.filter((x) => !x.noisy && !x.shifted);
-  const vsDeltas = trusted.map((x) => x.m.delta);
+  const trustedCount = matched.length - noisyCount - shiftedCount;
   const excl = [];
   if (noisyCount) excl.push(`${noisyCount} noisy`);
   if (shiftedCount) excl.push(`${shiftedCount} path-changed`);
-  const geoTip = excl.length
-    ? `Unpaired throughput geomean of ${vsDeltas.length}/${matched.length} matched cases (excludes ${excl.join(", ")})`
-    : `Unpaired throughput geomean of ${vsDeltas.length} matched cases`;
-  const geoVal = vsDeltas.length ? signed(geomeanDeltaPct(vsDeltas), 2) + "%" : "&mdash;";
-  const rangeVal = formatRangePct(vsDeltas);
-  const cards = [
-    statCell("Throughput", geoVal === "&mdash;" ? geoVal : esc(geoVal), "big quiet", geoTip),
-    statCell("Range", rangeVal ? esc(rangeVal) : "&mdash;", "", geoTip),
-    statCell("Matched", esc(`${vsDeltas.length} / ${run.cases.length}`), "", excl.length ? `Excludes ${excl.join(", ")}` : ""),
-  ];
-  el.innerHTML = `<div class="toprow"><div class="pair"><span class="tag-aa">UNPAIRED</span><span title="${esc(`${git.sha || ""} ${git.branch || ""}`)}">${pairHtml}</span></div></div>` +
-    `<div class="stats">${cards.join("")}</div>`;
+  const matchTip = excl.length
+    ? `Trusted matched cases (excludes ${excl.join(", ")})`
+    : `Trusted matched cases`;
+  const envDiffs = compareEnvDiffs(run, vsRun);
+  const envBadge = envDiffs.length ? ` <span class="warn" title="${esc(envDiffs.join(" · "))}">${esc(envDiffs.join(" · "))}</span>` : "";
+
+  const cards = [];
+  if (dual) {
+    cards.push(buildModeSummaryCard("Wavefront", "wf", run.cases.filter((c) => caseScheduling(c) === "wf"), run, vsRun));
+    cards.push(buildModeSummaryCard("Megakernel", "mk", run.cases.filter((c) => caseScheduling(c) === "mk"), run, vsRun));
+    cards.push(statCell(state.mode === "ALL" ? "Matched" : `Matched (${state.mode.toUpperCase()})`, esc(`${trustedCount} / ${scoped.length}`), "", matchTip));
+  } else {
+    cards.push(buildModeSummaryCard("Throughput", null, run.cases, run, vsRun));
+    cards.push(statCell("Matched", esc(`${trustedCount} / ${scoped.length}`), "", matchTip));
+  }
+  el.innerHTML = `<div class="toprow"><div class="pair"><span class="tag-aa">UNPAIRED</span><span title="${esc(`${git.sha || ""} ${git.branch || ""}`)}">${pairHtml}</span>${envBadge}</div></div>` +
+    `<div class="stats${cards.length === 3 ? " three" : ""}">${cards.join("")}</div>`;
+  bindModeCards(el);
 }
-function statCell(label, valueHtml, cls, tip) {
-  return `<div class="stat"${tip ? ` title="${esc(tip)}"` : ""}><div class="k">${esc(label)}</div><div class="v${cls ? " " + cls : ""}">${valueHtml}</div></div>`;
+function bindModeCards(el) {
+  el.querySelectorAll("[data-modecard]").forEach((card) => {
+    card.addEventListener("click", () => {
+      const m = card.dataset.modecard;
+      state.mode = state.mode === m ? "ALL" : m;
+      renderAll();
+    });
+  });
 }
 function renderSummary(run) {
   const el = $("summary");
@@ -639,102 +921,75 @@ function renderSummary(run) {
     return;
   }
 
-  const n = {};
-  VERDICTS.forEach((v) => { n[v] = run.cases.filter((c) => c.verdict === v).length; });
-  const improved = run.cases.filter((c) => c.verdict === "PASS" && c.improved).length;
+  const dual = hasBothModes(run);
   const policy = run.policy || {};
-  const timedCases = run.cases.filter((c) => num(pairedThroughputDeltaPct(c.timing)));
-  const noisyTimed = timedCases.filter((c) => c.verdict === "NOISY");
-  const pathShifted = timedCases.filter((c) => c.verdict !== "NOISY" && isAdaptivePathShifted(c));
-  const trustedCases = timedCases.filter((c) => c.verdict !== "NOISY" && !isAdaptivePathShifted(c));
-  const trustedDeltas = trustedCases.map((c) => pairedThroughputDeltaPct(c.timing));
-  const compilerWarns = run.cases.filter((c) => compilerRegressionsOfCase(c).length > 0).length;
-  const imgFails = run.cases.filter(hasImageFailure).length;
-  const isTimingFail = (c) => {
-    const rs = new Set(c.reasons || []);
-    return rs.has("timing_regression_unconditional") || rs.has("timing_regression");
-  };
-  const isTimingReg = (c) => {
-    const rs = new Set(c.reasons || []);
-    if (isTimingFail(c) || rs.has("timing_warn")) return true;
-    return num(policy.warn_pct) && num(get(c, "timing", "delta_pct")) && c.timing.delta_pct >= policy.warn_pct;
-  };
-  const anyFail = trustedCases.some(isTimingFail);
-  const regressed = trustedCases.filter(isTimingReg).length;
-
   const git = run.git || {};
   const anchor = run.anchor;
-  let pairHtml;
-  if (anchor) {
-    pairHtml = `<b>${esc(git.short_sha || "?")}</b>${git.dirty ? ' <span class="warn">dirty</span>' : ""} vs <b>${esc(anchor.short_sha || "?")}</b>${anchor.name ? " &middot; " + esc(anchor.name) : ""}`;
-  } else {
-    pairHtml = `<b>${esc(git.short_sha || "?")}</b>${git.dirty ? ' <span class="warn">dirty</span>' : ""} &middot; ${esc(run.mode || "snapshot")}`;
-  }
+  const pairHtml = anchor
+    ? `<b>${esc(git.short_sha || "?")}</b>${git.dirty ? ' <span class="warn">dirty</span>' : ""} vs <b>${esc(anchor.short_sha || "?")}</b>${anchor.name ? " &middot; " + esc(anchor.name) : ""}`
+    : `<b>${esc(git.short_sha || "?")}</b>${git.dirty ? ' <span class="warn">dirty</span>' : ""} &middot; ${esc(run.mode || "snapshot")}`;
 
-  const excl = [];
-  if (noisyTimed.length) excl.push(`${noisyTimed.length} noisy`);
-  if (pathShifted.length) excl.push(`${pathShifted.length} path-changed`);
-  const geoTip = trustedDeltas.length
-    ? (excl.length
-      ? `Throughput geomean of ${trustedDeltas.length}/${timedCases.length} timed cases (excludes ${excl.join(", ")})`
-      : `Throughput geomean of ${trustedDeltas.length} timed cases`)
-    : "No trusted paired timing";
+  const scoped = dual && state.mode !== "ALL"
+    ? run.cases.filter((c) => caseScheduling(c) === state.mode)
+    : run.cases;
+  const showModesOnIssues = dual && state.mode === "ALL";
+
+  const trustedCases = scoped.filter((c) => num(pairedThroughputDeltaPct(c.timing)) && c.verdict !== "NOISY" && !isAdaptivePathShifted(c));
+  const timingRegCases = trustedCases.filter((c) => isTimingReg(c, policy));
+  const anyTimingFail = trustedCases.some(isTimingFail);
+  const compilerCases = scoped.filter((c) => compilerRegressionsOfCase(c).length > 0);
+  const imgFailCases = scoped.filter(hasImageFailure);
+  const noisyCases = scoped.filter((c) => c.verdict === "NOISY");
+  const pathShiftCases = scoped.filter((c) => c.verdict !== "NOISY" && isAdaptivePathShifted(c));
+  const accounted = new Set([...timingRegCases, ...compilerCases, ...imgFailCases, ...noisyCases, ...pathShiftCases]);
+  const otherIssueCases = scoped.filter((c) => c.verdict !== "PASS" && !accounted.has(c));
+  const otherFail = otherIssueCases.some((c) => c.verdict === "FAIL");
+  const improvedCases = scoped.filter((c) => c.verdict === "PASS" && c.improved);
+
+  const issueTokens = [
+    formatIssueToken(timingRegCases.length, "timing", timingRegCases, anyTimingFail ? "fail" : "warn", showModesOnIssues),
+    formatIssueToken(compilerCases.length, "compiler", compilerCases, "warn", showModesOnIssues),
+    formatIssueToken(imgFailCases.length, "image", imgFailCases, "fail", showModesOnIssues),
+    formatIssueToken(pathShiftCases.length, "paths", pathShiftCases, "warn", showModesOnIssues),
+    formatIssueToken(noisyCases.length, "noisy", noisyCases, "noisy", showModesOnIssues),
+    formatIssueToken(otherIssueCases.length, "other", otherIssueCases, otherFail ? "fail" : "warn", showModesOnIssues),
+    formatIssueToken(improvedCases.length, "faster", improvedCases, "pass", showModesOnIssues),
+  ].filter(Boolean);
+
+  const hasIssues = scoped.some((c) => c.verdict !== "PASS");
+  const issueLabel = showModesOnIssues || !dual ? (hasIssues ? "Issues" : improvedCases.length ? "Improved" : "Issues")
+    : `${hasIssues ? "Issues" : improvedCases.length ? "Improved" : "Issues"} (${state.mode.toUpperCase()})`;
+  const issueCard = issueTokens.length
+    ? statCell(issueLabel, issueTokens.join(""), "tokens")
+    : statCell(issueLabel, `<span class="pass">None</span>`, "tokens", `${scoped.length} cases passed`);
 
   const cards = [];
-  if (trustedDeltas.length) {
-    const geo = geomeanDeltaPct(trustedDeltas);
-    const hasSlowSignal = anyFail || regressed > 0;
-    const hasFastSignal = improved > 0 && !n.FAIL && !n.WARN && !n.NOISY && geo > 0;
-    const significant = hasSlowSignal || hasFastSignal;
-    let heroCls = "quiet";
-    let heroNote = "within noise";
-    if (significant) {
-      if (geo < 0 && hasSlowSignal) {
-        heroCls = anyFail ? "fail" : "warn";
-        heroNote = "slower";
-      } else if (geo > 0 && hasFastSignal) {
-        heroCls = "pass";
-        heroNote = "faster";
-      } else if (hasSlowSignal) {
-        heroNote = "mixed";
-      }
-    }
-    cards.push(statCell("Throughput", `${esc(`${signed(geo, 2)}%`)}<span class="note">${esc(heroNote)}</span>`, `big ${heroCls}`, geoTip));
-    const rangeVal = formatRangePct(trustedDeltas);
-    cards.push(statCell("Range", rangeVal ? esc(rangeVal) : "&mdash;", "", geoTip));
-  } else if (timedCases.length) {
-    cards.push(statCell("Throughput", "&mdash;", "big quiet", geoTip));
-  }
-
-  const allPass = n.PASS === run.cases.length && !n.FAIL && !n.WARN && !n.NOISY;
-  if (allPass) {
-    cards.push(statCell("Pass", esc(`${n.PASS} / ${run.cases.length}`), ""));
+  if (dual) {
+    cards.push(buildModeSummaryCard("Wavefront", "wf", run.cases.filter((c) => caseScheduling(c) === "wf"), run, null));
+    cards.push(buildModeSummaryCard("Megakernel", "mk", run.cases.filter((c) => caseScheduling(c) === "mk"), run, null));
+    cards.push(issueCard);
   } else {
-    const tokens = [];
-    if (n.FAIL) tokens.push(`<span class="fail">${n.FAIL} fail</span>`);
-    if (n.NOISY) tokens.push(`<span class="noisy">${n.NOISY} noisy</span>`);
-    if (n.WARN) tokens.push(`<span class="warn">${n.WARN} warn</span>`);
-    if (n.PASS) tokens.push(`<span class="text2">${n.PASS} pass</span>`);
-    cards.push(statCell("Cases", tokens.join(""), "tokens"));
-  }
-
-  const issueTokens = [];
-  if (regressed) issueTokens.push(`<span class="${anyFail ? "fail" : "warn"}">${regressed} timing</span>`);
-  if (compilerWarns) issueTokens.push(`<span class="warn">${compilerWarns} compiler</span>`);
-  if (imgFails) issueTokens.push(`<span class="fail">${imgFails} image</span>`);
-  if (improved) issueTokens.push(`<span class="pass">${improved} faster</span>`);
-  if (issueTokens.length) {
-    const label = (regressed || compilerWarns || imgFails) ? "Issues" : "Improved";
-    cards.push(statCell(label, issueTokens.join(""), "tokens"));
+    const modes = runModes(run);
+    const label = modes.length === 1 ? MODE_LABELS[modes[0]] : "Throughput";
+    const timed = run.cases.filter((c) => num(pairedThroughputDeltaPct(c.timing)));
+    if (timed.length) {
+      cards.push(buildModeSummaryCard(label, null, run.cases, run, null));
+    } else {
+      cards.push(statCell("Cases", esc(`${run.cases.length}`), ""));
+    }
+    cards.push(issueCard);
   }
 
   const rerunCmd = (DATA.rerun_cmds || {})[run.run_id] || "";
+  const allNoisyCount = run.cases.filter((c) => c.verdict === "NOISY").length;
+  const rerunLabel = allNoisyCount ? `Rerun ${allNoisyCount} noisy` : "Copy rerun";
   const actionsHtml = rerunCmd
-    ? `<div class="actions"><span class="rstat" id="rerunstat"></span><button id="copyrerun" title="${esc(rerunCmd)}">Copy rerun</button></div>`
+    ? `<div class="actions"><button id="copyrerun" title="${esc(rerunCmd)}">${esc(rerunLabel)}</button><span class="rstat" id="rerunstat"></span></div>`
     : "";
 
   el.innerHTML = `<div class="toprow"><div class="pair">${pill(run.overall_verdict)}<span title="${esc(`${git.sha || ""} ${git.branch || ""}`)}">${pairHtml}</span></div>${actionsHtml}</div>` +
-    `<div class="stats${cards.length === 4 ? " four" : ""}">${cards.join("")}</div>`;
+    `<div class="stats${cards.length === 3 ? " three" : ""}">${cards.join("")}</div>`;
+  bindModeCards(el);
   const copyBtn = $("copyrerun");
   if (copyBtn) {
     copyBtn.addEventListener("click", () => copyText(rerunCmd, (ok) => {
@@ -747,37 +1002,64 @@ function renderSummary(run) {
 //
 
 function renderFilters(run, rows) {
-  const counts = { ALL: run.cases.length };
-  VERDICTS.forEach((v) => { counts[v] = run.cases.filter((c) => c.verdict === v).length; });
+  const dual = hasBothModes(run);
+  if (dual) {
+    const wfN = run.cases.filter((c) => caseScheduling(c) === "wf").length;
+    const mkN = run.cases.filter((c) => caseScheduling(c) === "mk").length;
+    $("modefilters").innerHTML = [
+      ["ALL", "All", run.cases.length],
+      ["wf", "WF", wfN],
+      ["mk", "MK", mkN],
+    ].map(([k, lbl, cnt]) =>
+      `<button data-modefilter="${k}" aria-pressed="${state.mode === k}">${lbl} <span class="muted">${cnt}</span></button>`
+    ).join("");
+  } else {
+    $("modefilters").innerHTML = "";
+  }
+
+  const scoped = state.mode === "ALL" ? run.cases : run.cases.filter((c) => caseScheduling(c) === state.mode);
+  const counts = { ALL: scoped.length };
+  VERDICTS.forEach((v) => { counts[v] = scoped.filter((c) => c.verdict === v).length; });
   const activeVerdicts = VERDICTS.filter((v) => counts[v] > 0 || state.filter === v);
   if (activeVerdicts.length <= 1 && state.filter === "ALL") {
     $("filters").innerHTML = "";
   } else {
     const tabs = ["ALL", ...activeVerdicts];
     $("filters").innerHTML = tabs.map((v) =>
-      `<button data-filter="${v}" aria-pressed="${state.filter === v}">${v === "ALL" ? "All" : v[0] + v.slice(1).toLowerCase()} <span class="muted">${counts[v]}</span></button>`).join("");
+      `<button data-filter="${v}" aria-pressed="${state.filter === v}">${v === "ALL" ? "All" : v[0] + v.slice(1).toLowerCase()} <span class="muted">${counts[v]}</span></button>`
+    ).join("");
   }
-  const noteworthyCount = rows.filter(isNoteworthy).length;
-  $("hidewrap").hidden = !(noteworthyCount > 0 && noteworthyCount < rows.length) && !state.hideUnchanged;
+  const modeRows = state.mode === "ALL" ? rows : rows.filter((r) => r.mode === state.mode);
+  const noteworthyCount = modeRows.filter(isNoteworthy).length;
+  $("hidewrap").hidden = !(noteworthyCount > 0 && noteworthyCount < modeRows.length) && !state.hideUnchanged;
 }
 function compilerSummary(r) {
   const c = r.c;
   const checks = compilerChecksOfCase(c);
   const tipParts = [
     num(r.regs) && `regs ${r.regs}${num(r.ancRegs) && r.regs !== r.ancRegs ? ` (anchor ${r.ancRegs})` : ""}`,
-    num(r.css) && `cont stack ${r.css} B${num(r.ancCss) && r.css !== r.ancCss ? ` (anchor ${r.ancCss} B)` : ""}`,
-    num(r.spills) && `spills ${r.spills} B${num(r.ancSpills) && r.spills !== r.ancSpills ? ` (anchor ${r.ancSpills} B)` : ""}`,
-    num(r.direct) && r.direct > 0 && `direct stack ${r.direct} B`,
-    num(r.dss) && r.dss > 0 && `shader stack ${r.dss} B`,
+    ((num(r.css) && r.css > 0) || (num(r.ancCss) && r.ancCss > 0)) && `cont stack ${r.css ?? 0} B${num(r.ancCss) && r.css !== r.ancCss ? ` (anchor ${r.ancCss} B)` : ""}`,
+    ((num(r.spills) && r.spills > 0) || (num(r.ancSpills) && r.ancSpills > 0)) && `spills ${r.spills ?? 0} B${num(r.ancSpills) && r.spills !== r.ancSpills ? ` (anchor ${r.ancSpills} B)` : ""}`,
+    num(r.direct) && `direct stack ${r.direct} B${num(r.ancDirect) && r.direct !== r.ancDirect ? ` (anchor ${r.ancDirect} B)` : ""}`,
+    ((num(r.dss) && r.dss > 0) || (num(r.ancDss) && r.ancDss > 0)) && `shader stack ${r.dss ?? 0} B${num(r.ancDss) && r.dss !== r.ancDss ? ` (anchor ${r.ancDss} B)` : ""}`,
     num(r.compileMs) && `compile ${r.compileMs.toFixed(0)} ms`,
   ].filter(Boolean);
   const title = tipParts.join(" · ");
   if (!num(r.regs)) return `<td class="n na">&mdash;</td>`;
+  const useContStack = (num(r.css) && r.css > 0) || (num(r.ancCss) && r.ancCss > 0);
+  const stackVal = useContStack ? r.css : r.direct;
+  const ancStackVal = useContStack ? r.ancCss : r.ancDirect;
+  const stackKind = useContStack ? "B" : "B dir";
   const regDelta = num(r.ancRegs) && r.regs !== r.ancRegs ? ` (${r.regs > r.ancRegs ? "+" : ""}${r.regs - r.ancRegs})` : "";
-  const cssDelta = num(r.css) && num(r.ancCss) && r.css !== r.ancCss ? ` (${r.css > r.ancCss ? "+" : ""}${r.css - r.ancCss})` : "";
-  const otherChanged = checks.slice(2).filter(([, v, av]) => num(v) && num(av) && v !== av);
+  const stackDelta = num(stackVal) && num(ancStackVal) && stackVal !== ancStackVal
+    ? ` (${stackVal > ancStackVal ? "+" : ""}${stackVal - ancStackVal})` : "";
+  const primaryIdx = useContStack ? 1 : 3;
+  const otherChanged = checks.filter((_, idx) => idx !== 0 && idx !== primaryIdx)
+    .filter(([, v, av]) => num(v) && num(av) && v !== av);
   const cls = compilerRegressionsOfCase(c).length ? " warn" : hasCompilerChange(c) ? " changed" : "";
-  const line1 = num(r.css) ? `${r.regs}${regDelta} reg · ${r.css}${cssDelta} B` : `${r.regs}${regDelta} reg`;
+  const line1 = num(stackVal) && (stackVal > 0 || (num(ancStackVal) && ancStackVal > 0))
+    ? `${r.regs}${regDelta} reg · ${stackVal}${stackDelta} ${stackKind}`
+    : `${r.regs}${regDelta} reg`;
   let line2 = "";
   if (otherChanged.length) {
     const [lbl, v, av, unit] = otherChanged[0];
@@ -788,29 +1070,33 @@ function compilerSummary(r) {
 function imageSummary(r) {
   const thr = get(r.c, "image", "reference_thresholds") || {};
   const srcNote = r.metricsVs === "anchor" ? "vs anchor (no reference limit)" : r.metricsVs === "reference" ? "vs reference" : "";
+  const srcShort = r.metricsVs === "reference" ? "ref" : r.metricsVs === "anchor" ? "anc" : "";
   const tipParts = [
     srcNote,
-    num(r.mae) && `MAE ${sci2(r.mae)}${num(thr.mae) ? " / " + sci2(thr.mae) : ""}`,
     num(r.rmse) && `RMSE ${sci2(r.rmse)}${num(thr.rmse) ? " / " + sci2(thr.rmse) : ""}`,
+    num(r.mae) && `MAE ${sci2(r.mae)}${num(thr.mae) ? " / " + sci2(thr.mae) : ""}`,
     num(r.relmse) && `RelMSE ${sci2(r.relmse)}`,
     num(r.bias) && `Bias ${sciSigned(r.bias)}`,
   ].filter(Boolean);
   const title = tipParts.join(" · ");
   if (r.nan || r.inf) {
-    const label = r.nan ? `${r.nan} NaN` : `${r.inf} Inf`;
-    return `<td class="n sub fail" title="${esc(title)}">${esc(label)}</td>`;
+    const parts = [];
+    if (r.nan) parts.push(`${r.nan} NaN`);
+    if (r.inf) parts.push(`${r.inf} Inf`);
+    return `<td class="n sub fail" title="${esc(title)}">${esc(parts.join(", "))}</td>`;
   }
+  const tagHtml = srcShort ? `<span class="srctag">${srcShort}</span>` : "";
   if (r.limitRatio !== null) {
     const fail = r.limitRatio > 1.0;
     const val = r.limitMetric === "MAE" ? r.mae : r.rmse;
     const lim = r.limitMetric === "MAE" ? thr.mae : thr.rmse;
     if (fail) {
-      return `<td class="n sub fail" title="${esc(title)}">${esc(`${r.limitMetric} ${sci2(val)}`)}<span class="sub2">${esc(`/ ${sci2(lim)}`)}</span></td>`;
+      return `<td class="n sub fail" title="${esc(title)}">${esc(`${r.limitMetric} ${sci2(val)}`)}${tagHtml}<span class="sub2">${esc(`/ ${sci2(lim)}`)}</span></td>`;
     }
-    return `<td class="n sub" title="${esc(title)}">${esc(`${r.limitMetric} ${sci2(val)}`)}</td>`;
+    return `<td class="n sub" title="${esc(title)}">${esc(`${r.limitMetric} ${sci2(val)}`)}${tagHtml}</td>`;
   }
   if (num(r.rmse)) {
-    return `<td class="n sub" title="${esc(title)}">${esc(`RMSE ${sci2(r.rmse)}`)}</td>`;
+    return `<td class="n sub" title="${esc(title)}">${esc(`RMSE ${sci2(r.rmse)}`)}${tagHtml}</td>`;
   }
   return `<td class="n na">&mdash;</td>`;
 }
@@ -818,17 +1104,17 @@ function intervalSummary(run, r, deltaCls) {
   const policy = run.policy || {};
   const isInvalid = deltaCls === "invalid";
   const isNoisy = !isInvalid && num(r.spread) && num(policy.max_spread_pct) && r.spread >= policy.max_spread_pct;
-  const cls = isInvalid ? "spread invalid" : isNoisy ? "spread spread-noisy" : "spread";
+  const cls = isInvalid ? "col-interval spread invalid" : isNoisy ? "col-interval spread spread-noisy" : "col-interval spread";
   if (num(r.tpLow) && num(r.tpHigh)) {
-    const text = `${signed(r.tpLow, 1)} .. ${signed(r.tpHigh, 1)}%`;
-    const tip = `Block throughput delta [${signed(r.tpLow, 2)}%, ${signed(r.tpHigh, 2)}%]` +
+    const text = `${signed(r.tpLow, 1)} to ${signed(r.tpHigh, 1)}%`;
+    const tip = `Block throughput delta ${signed(r.tpLow, 2)}% to ${signed(r.tpHigh, 2)}%` +
       (num(r.spread) ? ` (time spread ${r.spread.toFixed(2)}%)` : "");
     return cell(text, cls, tip);
   }
   if (num(r.spread)) {
     return cell(`${r.spread.toFixed(2)}%`, cls, `Block time ratio spread ${r.spread.toFixed(2)}%`);
   }
-  return cell(null, "spread");
+  return cell(null, "col-interval spread");
 }
 function throughputSummary(r, deltaCls, vsRun) {
   const am = fixed(r.ancMpaths, 1), cm = fixed(r.candMpaths, 1);
@@ -855,14 +1141,41 @@ function throughputSummary(r, deltaCls, vsRun) {
   if (cMs) return `<td class="n ${cls}"><span class="cnd">${esc(cMs)}</span><span class="ms-sub">ms</span></td>`;
   return `<td class="n na">&mdash;</td>`;
 }
-function rowHtml(run, r, showTrend, vsRun) {
+function wfMkSummary(r, wfMkMap) {
+  const entry = r.mode === "wf" ? wfMkMap.get(r.sceneId) : null;
+  if (!entry) return `<td class="n col-wfmk na"></td>`;
+  const ratio = entry.ratio;
+  const cls = entry.uncertain ? "wfmk uncertain" : ratio >= 1.05 ? "wfmk fast" : ratio <= 0.95 ? "wfmk slow" : "wfmk";
+  const pct = (ratio - 1) * 100;
+  const note = entry.uncertain ? ", noisy/path-changed" : "";
+  const tip = `Current run WF / MK: ${entry.wfMp.toFixed(1)} / ${entry.mkMp.toFixed(1)} Mpaths/s (${signed(pct, 1)}%, unpaired across cases${note})`;
+  return cell(`${ratio.toFixed(2)}×`, `col-wfmk ${cls}`, tip);
+}
+function visibleColumnCount() {
+  const tbl = $("casestable");
+  let cols = 10;
+  if (tbl.classList.contains("no-mode")) cols -= 1;
+  if (tbl.classList.contains("no-interval")) cols -= 1;
+  if (tbl.classList.contains("no-wfmk")) cols -= 1;
+  if (tbl.classList.contains("no-trend") || window.matchMedia("(max-width: 1060px)").matches) cols -= 1;
+  return cols;
+}
+function syncStickyOffsets() {
+  const bar = $("triagebar");
+  const h = bar && !bar.hidden ? Math.ceil(bar.getBoundingClientRect().height) : 38;
+  document.documentElement.style.setProperty("--triage-h", h + "px");
+}
+function rowHtml(run, r, showTrend, showMode, wfMkMap, vsRun, prevExpanded) {
   const c = r.c;
-  const vc = vsRun ? (isVsPathShifted(run, c, vsRun) ? "invalid" : isVsNoisy(c, vsRun) ? "noisy" : "") : timingDeltaClass(c);
+  const vc = vsRun ? (isVsNoisy(c, vsRun) ? "noisy" : isVsPathShifted(run, c, vsRun) ? "invalid" : "") : timingDeltaClass(c);
   const why = formatRowTags(c);
   const fullWhy = formatReasonsFull(run, c);
   const whyCls = c.verdict === "FAIL" ? "why fail" : c.verdict === "WARN" ? "why warn" : c.verdict === "NOISY" ? "why noisy" : "why";
   const thumbSrc = fileUrl(run, get(c, "image", "files", "render_png"));
-  const thumb = thumbSrc ? `<span class="thumb"><img src="${esc(thumbSrc)}" alt=""></span>` : `<span class="thumb"></span>`;
+  const ghostThumb = r.pairPos === "second" && !prevExpanded;
+  const thumb = thumbSrc && !ghostThumb
+    ? `<span class="thumb"><img src="${esc(thumbSrc)}" alt=""></span>`
+    : `<span class="thumb${ghostThumb ? " ghost" : ""}"></span>`;
   const pts = showTrend ? trendPoints(r.id) : [];
   const deltaText = num(r.delta) ? `${signed(r.delta, 2)}%` : null;
   const deltaTip = vc === "invalid"
@@ -870,14 +1183,19 @@ function rowHtml(run, r, showTrend, vsRun) {
     : vsRun && vc === "noisy"
     ? "Excluded from geomean (noisy in one of the compared runs)"
     : num(r.tpLow) && num(r.tpHigh)
-    ? `Throughput ${signed(r.delta, 2)}% [${signed(r.tpLow, 2)}%, ${signed(r.tpHigh, 2)}%]`
+    ? `Throughput ${signed(r.delta, 2)}% (${signed(r.tpLow, 2)}% to ${signed(r.tpHigh, 2)}%)`
     : "";
-  return `<tr class="row${state.selected === r.id ? " sel" : ""}" data-id="${esc(r.id)}">` +
+  const displayName = (showMode || state.mode !== "ALL") ? r.sceneId : r.id;
+  const isOpenHere = state.open && state.selected === r.id;
+  const pairCls = r.pairPos === "first" && isOpenHere ? "" : r.pairPos === "second" && prevExpanded ? "" : (r.pairPos ? ` pair-${r.pairPos}` : "");
+  return `<tr class="row${pairCls}${state.selected === r.id ? " sel" : ""}" data-id="${esc(r.id)}">` +
     `<td>${pill(c.verdict, true)}</td>` +
-    `<td class="case" title="${esc([r.id, c.scene, ...fullWhy].filter(Boolean).join("\n"))}"><div class="casecell">${thumb}<div class="casemeta"><span class="cid">${esc(r.id)}</span>${why.length ? `<span class="${whyCls}">${esc(why.join(" · "))}</span>` : ""}</div></div></td>` +
+    `<td class="case" title="${esc([r.id, c.scene, ...fullWhy].filter(Boolean).join("\n"))}"><div class="casecell">${thumb}<div class="casemeta"><span class="cid">${esc(displayName)}</span>${why.length ? `<span class="${whyCls}">${esc(why.join(" · "))}</span>` : ""}</div></div></td>` +
+    `<td class="col-mode modecell">${modeBadge(r.mode)}</td>` +
     cell(deltaText, `delta${vc ? " " + vc : ""}`, deltaTip) +
     intervalSummary(run, r, vc) +
     throughputSummary(r, vc, vsRun) +
+    wfMkSummary(r, wfMkMap) +
     compilerSummary(r) +
     imageSummary(r) +
     `<td class="trend">${pts.length >= 2 ? sparkline(pts, run.run_id) : ""}</td></tr>`;
@@ -885,26 +1203,50 @@ function rowHtml(run, r, showTrend, vsRun) {
 function renderTable(run) {
   const vsRun = runById(state.vs);
   const rows = run.cases.map((c) => model(run, c, vsRun));
+  const wfMkMap = buildWfMkMap(rows);
+  for (const r of rows) {
+    const entry = r.mode === "wf" ? wfMkMap.get(r.sceneId) : null;
+    if (entry) r.wfMk = entry.ratio;
+  }
   renderFilters(run, rows);
-  rows.sort(compareRows(run));
-  shown = rows.filter(matches);
-  if (state.selected && !run.cases.some((c) => c.id === state.selected)) {
+  const dual = hasBothModes(run);
+  const showMode = dual && state.mode === "ALL";
+  const showInterval = !vsRun && run.mode === "abba";
+  const showWfMk = showMode && !vsRun && wfMkMap.size > 0;
+  if (state.sort) {
+    const k = state.sort.key;
+    if ((k === "mode" && !showMode) || (k === "wfMk" && !showWfMk) || (k === "spread" && !showInterval)) {
+      state.sort = null;
+    }
+  }
+  const filtered = rows.filter(matches);
+  shown = sortRows(run, filtered, showMode && !state.sort);
+
+  if (state.selected && !shown.some((r) => r.id === state.selected)) {
     state.selected = null;
     state.open = false;
   }
   const hasTrend = run.cases.some((c) => trendPoints(c.id).length >= 2);
-  const narrow = window.matchMedia("(max-width: 980px)").matches;
-  $("casestable").classList.toggle("no-trend", !hasTrend);
-  const colCount = hasTrend && !narrow ? 8 : 7;
+  const tbl = $("casestable");
+  tbl.classList.toggle("no-mode", !showMode);
+  tbl.classList.toggle("no-interval", !showInterval);
+  tbl.classList.toggle("no-wfmk", !showWfMk);
+  tbl.classList.toggle("no-trend", !hasTrend);
+  const colCount = visibleColumnCount();
+
   let html = "";
+  let prevExpanded = false;
   for (const r of shown) {
-    html += rowHtml(run, r, hasTrend, vsRun);
-    if (state.open && r.id === state.selected) html += `<tr class="detail"><td colspan="${colCount}" id="inspcell"></td></tr>`;
+    html += rowHtml(run, r, hasTrend, showMode, wfMkMap, vsRun, prevExpanded);
+    const expanded = state.open && r.id === state.selected;
+    if (expanded) html += `<tr class="detail"><td colspan="${colCount}" id="inspcell"></td></tr>`;
+    prevExpanded = expanded;
   }
   $("rows").innerHTML = html;
   $("showing").textContent = shown.length === run.cases.length ? "" : `${shown.length} of ${run.cases.length}`;
   $("nomatch").hidden = shown.length > 0;
   $("nomatch").textContent = run.cases.length ? "No matching cases." : "No cases in this run.";
+  $("casehead").textContent = (showMode || state.mode !== "ALL") ? "Scene" : "Case";
   $("tphead").title = vsRun
     ? "Other run to current throughput in Mpaths/s (render time in ms below)"
     : "Anchor to candidate throughput in Mpaths/s (render time in ms below)";
@@ -915,11 +1257,13 @@ function renderTable(run) {
     th.querySelector(".arrow")?.remove();
     if (state.sort && state.sort.key === th.dataset.sort) th.insertAdjacentHTML("beforeend", `<span class="arrow">${state.sort.dir > 0 ? " ↑" : " ↓"}</span>`);
   });
+  syncStickyOffsets();
   const cellEl = $("inspcell");
   if (cellEl) renderInspector(cellEl, run, caseIn(run, state.selected));
 }
 function renderAll() {
   const run = runById(state.run);
+  if (run && !hasBothModes(run)) state.mode = "ALL";
   renderHeader(run);
   renderSummary(run);
   $("triagebar").hidden = !run;
@@ -965,7 +1309,7 @@ function sources(run, c) {
 function shellQuote(s) { return /^[\w@%+=:,./-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'"; }
 function table(head, rows, leftCols) {
   const th = head.map((h, i) => `<th${i < leftCols ? ' class="l"' : ""}>${h}</th>`).join("");
-  return `<table><tr>${th}</tr>${rows.map((r) => `<tr>${r.join("")}</tr>`).join("")}</table>`;
+  return `<div class="tscroll"><table><tr>${th}</tr>${rows.map((r) => `<tr>${r.join("")}</tr>`).join("")}</table></div>`;
 }
 const labelCell = (text, cls) => `<td class="l${cls ? " " + cls : ""}">${esc(text)}</td>`;
 function abbaHtml(c) {
@@ -996,39 +1340,52 @@ function abbaHtml(c) {
     mainHtml += `<span class="tpdelta${deltaCls ? " " + deltaCls : ""}">${esc(signed(tpDelta, 2))}%</span>`;
   }
 
+  const hasBlocks = Array.isArray(blocks) && blocks.length > 0;
+  const heading = cm ? "Throughput (Mpaths/s)" : "Render time (ms)";
   const subParts = [];
   const sppVal = num(c.timing_spp) ? c.timing_spp : c.spp;
-  if (num(sppVal)) subParts.push(`${sppVal} spp`);
-  if (cm && aMs && cMs) subParts.push(`${aMs} → ${cMs} ms`);
-  else if (cm && cMs) subParts.push(`${cMs} ms`);
+  if (num(sppVal)) {
+    subParts.push(num(c.timing_spp) && num(c.spp) && c.timing_spp !== c.spp ? `${sppVal} spp timing` : `${sppVal} spp`);
+  }
+  if (cm && aMs && cMs) subParts.push(`${hasBlocks ? "median " : ""}${aMs} → ${cMs} ms`);
+  else if (cm && cMs) subParts.push(`${hasBlocks ? "median " : ""}${cMs} ms`);
   const heroHtml = `<div class="tphero"><span class="tpmain">${mainHtml}</span>${subParts.length ? `<span class="tpsub">${esc(subParts.join(" · "))}</span>` : ""}</div>`;
 
-  if (!Array.isArray(blocks) || !blocks.length) {
-    return `<h3>Throughput (Mpaths/s)</h3>${heroHtml}<p>No paired blocks recorded.</p>`;
+  if (!hasBlocks) {
+    return `<h3>${heading}</h3>${heroHtml}<p>No paired blocks recorded.</p>`;
   }
+  const showPaths = Boolean(c.adaptive) || blocks.some((b) => {
+    const all = [b.a1_paths, b.b1_paths, b.b2_paths, b.a2_paths].filter(num);
+    return all.length > 1 && !all.every((p) => p === all[0]);
+  });
   const rows = blocks.map((b) => {
     const bt = blockThroughput(b);
-    const all = [b.a1_paths, b.b1_paths, b.b2_paths, b.a2_paths];
-    const same = all.every((p) => p === b.a1_paths);
-    let paths = null;
-    if (all.every(num)) paths = same ? count(b.a1_paths) : `${count((b.a1_paths + b.a2_paths) / 2)} → ${count((b.b1_paths + b.b2_paths) / 2)}`;
     const ancMsTip = num(b.a1_ms) && num(b.a2_ms) ? `Anc 1: ${b.a1_ms.toFixed(2)} ms, Anc 2: ${b.a2_ms.toFixed(2)} ms` : "";
     const candMsTip = num(b.b1_ms) && num(b.b2_ms) ? `Cand 1: ${b.b1_ms.toFixed(2)} ms, Cand 2: ${b.b2_ms.toFixed(2)} ms` : "";
     const deltaStr = num(bt.tpDelta) ? `${signed(bt.tpDelta, 2)}%` : null;
-    return [
+    const cols = [
       cell(b.block ?? null),
       cell(fixed(bt.ancMpaths, 1), "text2"),
       cell(fixed(bt.candMpaths, 1)),
-      cell(deltaStr, deltaCls === "invalid" ? "muted" : "text2"),
+      cell(deltaStr, deltaCls === "invalid" ? "delta invalid" : "text2"),
       cell(fixed(bt.ancMs, 1), "muted", ancMsTip),
       cell(fixed(bt.candMs, 1), "muted", candMsTip),
-      cell(paths, same ? "text2" : "warn"),
     ];
+    if (showPaths) {
+      const all = [b.a1_paths, b.b1_paths, b.b2_paths, b.a2_paths];
+      const same = all.every((p) => p === b.a1_paths);
+      let paths = null;
+      if (all.every(num)) paths = same ? count(b.a1_paths) : `${count((b.a1_paths + b.a2_paths) / 2)} → ${count((b.b1_paths + b.b2_paths) / 2)}`;
+      cols.push(cell(paths, same ? "text2" : "warn"));
+    }
+    return cols;
   });
-  const pathNote = num(t.path_delta_pct) && t.path_delta_pct !== 0
+  const head = showPaths
+    ? ["Block", "Anc Mpaths/s", "Cand Mpaths/s", "Δ%", "Anc ms", "Cand ms", "Paths"]
+    : ["Block", "Anc Mpaths/s", "Cand Mpaths/s", "Δ%", "Anc ms", "Cand ms"];
+  const pathNote = num(t.path_delta_pct) && Math.abs(t.path_delta_pct) >= 0.01
     ? `<p class="mono warn">paths ${signed(t.path_delta_pct, 2)}%</p>` : "";
-  return `<h3>Throughput (Mpaths/s)</h3>${heroHtml}` +
-    `${table(["Block", "Anc Mpaths/s", "Cand Mpaths/s", "Δ%", "Anc ms", "Cand ms", "Paths"], rows, 0)}${pathNote}`;
+  return `<h3>${heading}</h3>${heroHtml}${table(head, rows, 0)}${pathNote}`;
 }
 const NVML_BITS = [
   [0x001, "GPU idle"], [0x002, "App clocks"], [0x004, "SW power cap"],
@@ -1036,7 +1393,7 @@ const NVML_BITS = [
   [0x040, "HW thermal"], [0x080, "HW power brake"], [0x100, "Display clock"],
   [0x200, "Board limit"], [0x400, "Reliability"],
 ];
-function decodeMask(hex) {
+function decodeMaskNames(hex) {
   if (typeof hex !== "string" || !/^0x[0-9a-f]+$/i.test(hex)) return hex ?? null;
   const val = parseInt(hex, 16);
   if (!Number.isFinite(val)) return hex;
@@ -1046,61 +1403,100 @@ function decodeMask(hex) {
   for (const [bit, label] of NVML_BITS) {
     if (rem & bit) { names.push(label); rem &= ~bit; }
   }
-  if (rem) names.push("0x" + rem.toString(16));
-  return `${names.join(", ")} (0x${val.toString(16)})`;
+  if (rem) names.push("other");
+  return names.join(", ");
 }
 function telemetryHtml(c) {
   const t = c.telemetry;
   if (!nonEmpty(t)) return `<h3>GPU telemetry</h3><p>No telemetry recorded.</p>`;
-  const abnormal = typeof t.abnormal_throttle_mask === "string" && /[1-9a-f]/i.test(t.abnormal_throttle_mask);
+  const hasMask = typeof t.abnormal_throttle_mask === "string";
+  const abnormal = hasMask && /[1-9a-f]/i.test(t.abnormal_throttle_mask);
+  const swThermal = num(t.sw_thermal_duty_pct) && t.sw_thermal_duty_pct > 0;
+  const clkRange = num(t.sm_clock_min_mhz) && num(t.sm_clock_max_mhz)
+    ? (t.sm_clock_min_mhz === t.sm_clock_max_mhz ? `${t.sm_clock_max_mhz} MHz` : `${t.sm_clock_median_mhz ?? t.sm_clock_max_mhz} MHz (range ${t.sm_clock_min_mhz}–${t.sm_clock_max_mhz})`)
+    : null;
+  if (!abnormal && !swThermal) {
+    const parts = [
+      num(t.temp_max_c) ? `Peak ${t.temp_max_c} °C` : null,
+      clkRange ? `SM ${clkRange}` : null,
+      hasMask ? "No HW/thermal throttle" : null,
+    ].filter(Boolean);
+    return `<h3>GPU telemetry</h3><div class="telbar">${esc(parts.length ? parts.join(" · ") : "No telemetry details")}</div>`;
+  }
   const rows = [
-    [labelCell("Samples"), cell(t.samples ?? null)],
-    [labelCell("SM clock (MHz)"), cell([t.sm_clock_min_mhz, t.sm_clock_median_mhz, t.sm_clock_max_mhz].map((v) => v ?? "?").join(" / "), "", "min / median / max")],
     [labelCell("Peak temp (°C)"), cell(t.temp_max_c ?? null)],
-    [labelCell("Clock events"), cell(decodeMask(t.active_event_mask), "text2 wrapval", t.active_event_mask || "")],
-    [labelCell("Throttle"), cell(decodeMask(t.abnormal_throttle_mask), abnormal ? "noisy wrapval" : "text2 wrapval", t.abnormal_throttle_mask || "")],
-    [labelCell("SW thermal (%)"), cell(fixed(t.sw_thermal_duty_pct, 1), num(t.sw_thermal_duty_pct) && t.sw_thermal_duty_pct > 0 ? "noisy" : "")],
+    [labelCell("SM clock (MHz)"), cell(clkRange ? clkRange.replace(" MHz", "") : null)],
+    [labelCell("Throttle"), cell(decodeMaskNames(t.abnormal_throttle_mask), abnormal ? "noisy wrapval" : "text2")],
+    [labelCell("SW thermal (%)"), cell(fixed(t.sw_thermal_duty_pct, 1), swThermal ? "noisy" : "")],
   ];
-  return `<h3>GPU telemetry</h3>${table(["Metric", "Value"], rows, 1)}`;
+  return `<h3>GPU telemetry${abnormal ? ' <span class="key warn">THROTTLED</span>' : ""}</h3>${table(["Metric", "Value"], rows, 1)}`;
 }
 function compilerHtml(c) {
   const comp = c.compiler;
   if (!nonEmpty(comp)) return `<h3>OptiX compiler</h3><p>No compiler statistics recorded.</p>`;
   const a = comp.anchor || {}, k = comp.candidate || {};
-  const rows = [];
-  const add = (label, path, digits, omitZero, isCost) => {
+  const hasAnc = nonEmpty(a);
+  const costRows = [];
+  const buildRows = [];
+  const f = (v, d) => (num(v) ? v.toFixed(d) : null);
+  const deltaCell = (av, kv, d) => {
+    const diff = num(av) && num(kv) ? kv - av : null;
+    return cell(diff === null ? null : (diff > 0 ? "+" : "") + diff.toFixed(d), diff ? "text2" : "muted");
+  };
+  const addRow = (rows, label, path, digits, omitZero) => {
     const av = get(a, ...path), kv = get(k, ...path);
     if (omitZero && (!num(av) || av === 0) && (!num(kv) || kv === 0)) return;
-    const d = num(av) && num(kv) ? kv - av : null;
-    const f = (v) => (num(v) ? v.toFixed(digits) : null);
-    rows.push([labelCell(label), cell(f(av), "text2"), cell(f(kv), isCost && d > 0 ? "warn" : ""), cell(d === null ? null : (d > 0 ? "+" : "") + d.toFixed(digits), d ? "text2" : "muted")]);
+    const row = [labelCell(label)];
+    if (hasAnc) row.push(cell(f(av, digits), "text2"));
+    row.push(cell(f(kv, digits), rows === costRows && num(av) && num(kv) && kv > av ? "warn" : ""));
+    if (hasAnc) row.push(deltaCell(av, kv, digits));
+    rows.push(row);
   };
-  add("Raygen registers", ["raygen_properties", "register_count"], 0, false, true);
-  add("Raygen continuation stack (B)", ["raygen_properties", "continuation_stack_bytes"], 0, false, true);
-  add("Raygen continuation spills (B)", ["raygen_properties", "continuation_spills_bytes"], 0, false, true);
-  add("Raygen direct stack (B)", ["raygen_properties", "direct_stack_bytes"], 0, false, true);
-  add("Raygen direct spills (B)", ["raygen_properties", "direct_spills_bytes"], 0, true);
-  add("Max shader direct stack (B)", ["max_shader_direct_stack_bytes"], 0, false, true);
-  add("Raygen basic blocks", ["raygen_properties", "basic_blocks"], 0, false);
-  add("Raygen instructions", ["raygen_properties", "instructions"], 0, false);
-  for (const s of ["raygen", "miss", "closest_hit", "any_hit", "intersection", "continuation_callable", "direct_callable"]) add(`Stack size ${s} (B)`, ["stack_sizes", s], 0, s !== "raygen");
-  for (const [label, key, opt] of [["Cold compile wall", "wall_ms", false], ["Slang", "slang_ms", true], ["NVRTC", "nvrtc_ms", true], ["Shader modules", "shader_module_ms", true], ["Megakernel module", "megakernel_module_ms", false], ["Link", "link_ms", false]]) add(`${label} (ms)`, ["compile_stats", key], 1, opt);
-  return `<h3>OptiX compiler</h3>${table(["Metric", "Anchor", "Candidate", "Δ"], rows, 1)}`;
+
+  addRow(costRows, "Raygen registers", ["raygen_properties", "register_count"], 0, false);
+  addRow(costRows, "Raygen direct stack (B)", ["raygen_properties", "direct_stack_bytes"], 0, false);
+  addRow(costRows, "Raygen continuation stack (B)", ["raygen_properties", "continuation_stack_bytes"], 0, true);
+  addRow(costRows, "Raygen continuation spills (B)", ["raygen_properties", "continuation_spills_bytes"], 0, true);
+  addRow(costRows, "Max shader direct stack (B)", ["max_shader_direct_stack_bytes"], 0, false);
+
+  addRow(buildRows, "Raygen direct spills (B)", ["raygen_properties", "direct_spills_bytes"], 0, true);
+  addRow(buildRows, "Raygen basic blocks", ["raygen_properties", "basic_blocks"], 0, false);
+  addRow(buildRows, "Raygen instructions", ["raygen_properties", "instructions"], 0, false);
+  for (const [label, key, opt] of [
+    ["Cold compile wall", "wall_ms", false],
+    ["Slang", "slang_ms", true],
+    ["NVRTC", "nvrtc_ms", true],
+    ["Shader modules", "shader_module_ms", true],
+    ["Kernel module", "megakernel_module_ms", false],
+    ["Link", "link_ms", false],
+  ]) addRow(buildRows, `${label} (ms)`, ["compile_stats", key], 1, opt);
+
+  const head = hasAnc ? ["Metric", "Anchor", "Candidate", "Δ"] : ["Metric", "Value"];
+  const buildBlock = buildRows.length
+    ? `<h3 class="subh">Build stats</h3>${table(head, buildRows, 1)}` : "";
+  return `<h3>OptiX compiler</h3>${table(head, costRows, 1)}${buildBlock}`;
 }
 function shadersHtml(c) {
   const comp = c.compiler || {};
   const aS = get(comp, "anchor", "compile_stats", "shaders") || [], kS = get(comp, "candidate", "compile_stats", "shaders") || [];
   if (!aS.length && !kS.length) return "";
+  const hasAnc = aS.length > 0;
   const names = [...new Set([...aS, ...kS].map((s) => s.name))].sort();
   const find = (list, n) => list.find((s) => s.name === n) || {};
   const rows = names.map((n) => {
     const a = find(aS, n), k = find(kS, n);
-    return [labelCell(n, "mono"), cell(a.bsdf_direct_stack_bytes ?? null, "text2"), cell(k.bsdf_direct_stack_bytes ?? null),
-      cell(a.edf_direct_stack_bytes ?? null, "text2"), cell(k.edf_direct_stack_bytes ?? null),
-      cell(fixed(a.nvrtc_ms, 1), "text2"), cell(fixed(k.nvrtc_ms, 1))];
+    if (hasAnc) {
+      return [labelCell(n, "mono"), cell(a.bsdf_direct_stack_bytes ?? null, "text2"), cell(k.bsdf_direct_stack_bytes ?? null),
+        cell(a.edf_direct_stack_bytes ?? null, "text2"), cell(k.edf_direct_stack_bytes ?? null),
+        cell(fixed(a.nvrtc_ms, 1), "text2"), cell(fixed(k.nvrtc_ms, 1))];
+    }
+    return [labelCell(n, "mono"), cell(k.bsdf_direct_stack_bytes ?? null),
+      cell(k.edf_direct_stack_bytes ?? null), cell(fixed(k.nvrtc_ms, 1))];
   });
-  return `<h3>Shader callables</h3>` +
-    table(["Shader", "BSDF anc (B)", "BSDF cand (B)", "EDF anc (B)", "EDF cand (B)", "NVRTC anc (ms)", "NVRTC cand (ms)"], rows, 1);
+  const head = hasAnc
+    ? ["Shader", "BSDF anc (B)", "BSDF cand (B)", "EDF anc (B)", "EDF cand (B)", "NVRTC anc (ms)", "NVRTC cand (ms)"]
+    : ["Shader", "BSDF (B)", "EDF (B)", "NVRTC (ms)"];
+  return `<h3>Shader callables</h3>${table(head, rows, 1)}`;
 }
 function imageHtml(c) {
   const img = c.image || {};
@@ -1108,28 +1504,44 @@ function imageHtml(c) {
   const pix = primaryImageMetrics(c);
   const thr = img.reference_thresholds || {};
   if (!nonEmpty(ref) && !nonEmpty(anc) && !nonEmpty(candOnly)) return `<h3>Image metrics</h3><p>No image metrics recorded.</p>`;
+  const hasRef = nonEmpty(ref);
+  const hasAnc = nonEmpty(anc);
   const over = (v, t) => (num(v) && num(t) && v > t ? "fail" : "");
-  const diffRows = [
-    ["MAE", "mae", sci2], ["RMSE", "rmse", sci2], ["RelMSE", "relmse", sci2], ["Trimmed RelMSE", "trimmed_relmse", sci2],
+  const metricsSpec = [
+    ["RMSE", "rmse", sci2], ["MAE", "mae", sci2], ["RelMSE", "relmse", sci2], ["Trimmed RelMSE", "trimmed_relmse", sci2],
     ["Mean bias", "mean_bias", sciSigned], ["Max error", "max_error", sci2],
-  ].map(([label, key, f]) => [
-    labelCell(label),
-    cell(f(ref[key]), over(ref[key], thr[key])),
-    cell(thr[key] === undefined ? null : sci2(thr[key]), "text2"),
-    cell(f(anc[key])),
-  ]);
+  ];
+  const head = ["Metric"];
+  if (hasRef) head.push("vs ref", "Limit");
+  if (hasAnc) head.push("vs anchor");
+  const diffRows = metricsSpec.map(([label, key, f]) => {
+    const cols = [labelCell(label)];
+    if (hasRef) {
+      cols.push(cell(f(ref[key]), over(ref[key], thr[key])));
+      cols.push(cell(thr[key] === undefined ? null : sci2(thr[key]), "text2"));
+    }
+    if (hasAnc) cols.push(cell(f(anc[key])));
+    return cols;
+  });
   const anomalies = [
     num(pix.nan_count) && pix.nan_count > 0 && `<span class="nowrap fail">${pix.nan_count} NaN</span>`,
     num(pix.inf_count) && pix.inf_count > 0 && `<span class="nowrap fail">${pix.inf_count} Inf</span>`,
     num(pix.neg_count) && pix.neg_count > 0 && `<span class="nowrap warn">${pix.neg_count} neg</span>`,
   ].filter(Boolean);
+  const peakStr = formatPeak(pix.max_linear);
   const metaParts = [
     pix.width && pix.height && `${pix.width}×${pix.height}`,
-    num(pix.max_linear) && `max ${sci2(pix.max_linear)}`,
+    peakStr && `peak ${peakStr}`,
   ].filter(Boolean).join(" · ");
   return `<h3>Image metrics${metaParts ? ` <span class="key">${esc(metaParts)}</span>` : ""}</h3>` +
-    table(["Metric", "vs ref", "Limit", "vs anchor"], diffRows, 1) +
+    (head.length > 1 ? table(head, diffRows, 1) : "") +
     (anomalies.length ? `<div class="pixstats">${anomalies.join(" · ")}</div>` : "");
+}
+function logLabel(key) {
+  if (key === "anchor_cold") return "Anchor log";
+  if (key === "candidate_cold") return "Candidate log";
+  if (key === "render") return "Render log";
+  return `${key.replace(/_/g, " ")} log`;
 }
 function renderInspector(cellEl, run, c) {
   const key = `${run.run_id}|${state.vs || ""}|${c.id}`;
@@ -1153,22 +1565,27 @@ function renderInspector(cellEl, run, c) {
     ? `<span class="lbl">vs</span>` + pairs.map((p) => `<button data-pair="${p}">${esc(p === "run" ? shortRun(runById(state.vs)) : PAIR_NAMES[p])}</button>`).join("")
     : pairs.length === 1 ? `<span class="lbl">vs ${esc(PAIR_NAMES[pairs[0]])}</span>` : "";
   const logs = Object.entries(c.logs || {}).filter(([, p]) => typeof p === "string" && p.length > 0).sort()
-    .map(([k, p]) => `<a class="loglink" href="${esc(fileUrl(run, p))}">${esc(k)} log</a>`).join(" ");
+    .map(([k, p]) => `<a class="loglink" href="${esc(fileUrl(run, p))}">${esc(logLabel(k))}</a>`).join(" ");
+  const sched = caseScheduling(c);
+  const backendLabel = c.backend === "optix" ? "OptiX" : c.backend === "embree" ? "Embree" : c.backend;
   const facts = [
-    c.scene && `<span class="mono">${esc(c.scene)}</span>`, c.backend && esc(c.backend), num(c.spp) && `${c.spp} spp`,
-    c.reference_case && `ref <span class="mono">${esc(c.reference_case)}</span>`,
+    c.scene && `<span class="mono">${esc(c.scene)}</span>`,
+    backendLabel && esc(backendLabel),
+    sched && esc(MODE_LABELS[sched]),
+    num(c.spp) && `${c.spp} spp`,
     logs,
   ].filter(Boolean).join(" · ");
 
   const pts = trendPoints(c.id);
   const useMpathsTrend = pts.filter((p) => num(p.mpaths)).length >= 2;
-  const trendPlotPts = useMpathsTrend ? pts.filter((p) => num(p.mpaths)) : pts;
+  const trendPlotPts = useMpathsTrend ? pts.filter((p) => num(p.mpaths)) : pts.filter((p) => num(p.ms));
   const hasAnchors = trendPlotPts.some((p) => num(useMpathsTrend ? p.anchorMpaths : p.anchorMs));
   const hasBreaks = segments(trendPlotPts).length > 1;
   const legendItems = ["— candidate", hasAnchors && "-- anchor", hasBreaks && "┊ env change"].filter(Boolean).join("   ");
   const trendTitle = useMpathsTrend ? "Throughput history (Mpaths/s)" : "History (ms)";
-  const trendBlock = trendPlotPts.length >= 2
-    ? `<div class="wide"><h3>${trendTitle}<span class="key">${esc(legendItems)}</span></h3>${trendChart(pts, run.run_id, useMpathsTrend)}</div>`
+  const trendSvg = trendPlotPts.length >= 2 ? trendChart(trendPlotPts, run.run_id, useMpathsTrend) : "";
+  const trendBlock = trendSvg
+    ? `<div class="wide"><h3>${trendTitle}<span class="key">${esc(legendItems)}</span></h3>${trendSvg}</div>`
     : "";
 
   const imgBanner = (() => {
@@ -1197,7 +1614,7 @@ function renderInspector(cellEl, run, c) {
     `<div class="viewport"><div class="stage"><img class="lb" alt="" draggable="false"><img class="lt" alt="" draggable="false"></div>` +
     `<div class="divider" hidden></div><div class="ph" hidden></div><span class="tag l"></span><span class="tag r" hidden></span></div>` +
     `<div class="legend"></div>` +
-    `<div class="tev"><label for="tevcmd">tev</label><input id="tevcmd" readonly><button data-act="copy">Copy</button><span class="status"></span></div>` +
+    `<div class="tev"><button data-act="copy">Copy tev command</button><input id="tevfallback" readonly hidden><span class="status"></span></div>` +
     `</div>`;
 
   const shaders = shadersHtml(c);
@@ -1209,7 +1626,7 @@ function renderInspector(cellEl, run, c) {
 
   const evidenceFirst = c.verdict !== "PASS" && !hasImageFailure(c);
   cellEl.innerHTML = `<div class="insp">` +
-    `<div class="caption"><span class="cid">${esc(c.id)}</span>${pill(c.verdict)}<span>${facts}</span></div>` +
+    `<div class="caption"><span class="cid">${esc(caseSceneId(c))}</span>${modeBadge(sched)}${pill(c.verdict)}<span>${facts}</span></div>` +
     `${evidenceFirst ? factsBlock + viewerBlock : viewerBlock + factsBlock}` +
     `</div>`;
   bindInspector(cellEl.querySelector(".insp"));
@@ -1326,7 +1743,7 @@ function paint() {
   let msg = null;
   const show = (img, src, which) => {
     if (!src) { msg = msg || missing(s, which, c); return; }
-    if (failedSrc.has(src)) { msg = msg || `Image file not found: ${decodeURI(src)}`; return; }
+    if (failedSrc.has(src)) { msg = msg || `Image file not found: ${decodeURI(src)} (open index.html alongside runs/)`; return; }
     setSrc(img, src);
   };
   top.hidden = true;
@@ -1360,9 +1777,15 @@ function paint() {
   lgEl.innerHTML = lgHtml;
   lgEl.hidden = !lgHtml;
 
-  const input = root.querySelector("#tevcmd"), copy = root.querySelector("[data-act=copy]");
-  input.value = s.candExr ? ["tev", ...(s.bExr ? [s.bExr] : []), s.candExr].map(shellQuote).join(" ") : "No EXR archived";
-  copy.disabled = !s.candExr;
+  const copy = root.querySelector("[data-act=copy]");
+  const fb = root.querySelector("#tevfallback");
+  view.tevCmd = s.candExr ? ["tev", ...(s.bExr ? [s.bExr] : []), s.candExr].map(shellQuote).join(" ") : "";
+  copy.disabled = !view.tevCmd;
+  copy.title = view.tevCmd || "No EXR archived";
+  if (fb) {
+    fb.value = view.tevCmd;
+    fb.hidden = !(view.copy === "Copy failed" && view.tevCmd);
+  }
   root.querySelector(".tev .status").textContent = view.copy;
 }
 function legendHtml(run, mode, c) {
@@ -1385,7 +1808,8 @@ function legendHtml(run, mode, c) {
       ticks += tick(x.toFixed(1), label, x > X + W - 1 ? "end" : "middle");
     }
     const nanBox = hasNonFinite ? `<rect x="${X + W + 16}" y="${Y}" width="14" height="${BH}" fill="#00ffff"/>${tick(X + W + 23, "NaN")}` : "";
-    return `<svg width="${X + W + (hasNonFinite ? 52 : 12)}" height="32" role="img">${grad("lg-magma", sc.abs_stops)}` +
+    const svgW = X + W + (hasNonFinite ? 52 : 12);
+    return `<svg width="${svgW}" height="32" viewBox="0 0 ${svgW} 32" role="img">${grad("lg-magma", sc.abs_stops)}` +
       `<rect x="0" y="${Y}" width="14" height="${BH}" fill="#0c0c10" stroke="#27272c"/>${tick(7, "0")}` +
       `<rect x="${X}" y="${Y}" width="${W}" height="${BH}" fill="url(#lg-magma)"/>${ticks}${nanBox}</svg>` +
       `<span>|diff|</span>`;
@@ -1394,7 +1818,8 @@ function legendHtml(run, mode, c) {
   if (!Array.isArray(sc.bias_stops) || sc.bias_stops.length < 2) return "";
   const zx = X + ((0 - sc.bias_min) / (sc.bias_max - sc.bias_min)) * W;
   const nanBox = hasNonFinite ? `<rect x="${X + W + 16}" y="${Y}" width="14" height="${BH}" fill="#ff00ff"/>${tick(X + W + 23, "NaN")}` : "";
-  return `<svg width="${X + W + (hasNonFinite ? 52 : 12)}" height="32" role="img">${grad("lg-coolwarm", sc.bias_stops)}` +
+  const svgW = X + W + (hasNonFinite ? 52 : 12);
+  return `<svg width="${svgW}" height="32" viewBox="0 0 ${svgW} 32" role="img">${grad("lg-coolwarm", sc.bias_stops)}` +
     `<rect x="${X}" y="${Y}" width="${W}" height="${BH}" fill="url(#lg-coolwarm)"/>` +
     tick(X, `${sc.bias_min}`, "start") + tick(zx.toFixed(1), "0") + tick(X + W, `+${sc.bias_max}`, "end") +
     `${nanBox}</svg><span>bias</span>`;
@@ -1425,15 +1850,15 @@ function copyText(text, onDone) {
   else fallback();
 }
 function copyCommand() {
-  const input = document.getElementById("tevcmd");
-  const done = (ok) => {
+  if (!view.tevCmd) return;
+  copyText(view.tevCmd, (ok) => {
     view.copy = ok ? "Copied" : "Copy failed";
-    try { input.setSelectionRange(0, 0); } catch (err) {}
-    input.scrollLeft = 0;
-    input.blur();
     paint();
-  };
-  copyText(input.value, done);
+    if (!ok) {
+      const fb = document.getElementById("tevfallback");
+      if (fb) { fb.focus(); fb.select(); }
+    }
+  });
 }
 
 //
@@ -1523,11 +1948,9 @@ document.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", resetHeld);
 window.addEventListener("resize", () => {
+  syncStickyOffsets();
   const cellEl = $("inspcell");
-  if (cellEl) {
-    const hasTrend = !$("casestable").classList.contains("no-trend");
-    cellEl.colSpan = hasTrend && !window.matchMedia("(max-width: 980px)").matches ? 8 : 7;
-  }
+  if (cellEl) cellEl.colSpan = visibleColumnCount();
   applyTransform();
 });
 window.addEventListener("hashchange", () => {
@@ -1550,6 +1973,12 @@ $("hide").addEventListener("change", (e) => {
   state.hideUnchanged = e.target.checked;
   renderTable(runById(state.run));
 });
+$("modefilters").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  state.mode = b.dataset.modefilter;
+  renderAll();
+});
 $("filters").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -1562,12 +1991,18 @@ document.querySelector("table.cases thead").addEventListener("click", (e) => {
   const key = th.dataset.sort;
   if (key === "verdict") state.sort = null;
   else if (state.sort && state.sort.key === key) state.sort = { key, dir: -state.sort.dir };
-  else state.sort = { key, dir: key === "id" ? 1 : -1 };
+  else state.sort = { key, dir: key === "id" || key === "mode" ? 1 : -1 };
   renderTable(runById(state.run));
 });
 $("rows").addEventListener("click", (e) => {
   const row = e.target.closest("tr.row");
   if (row) toggleOpen(row.dataset.id);
+});
+document.addEventListener("click", (e) => {
+  const h = $("help");
+  if (!h.hidden && !(e.target instanceof Element && e.target.closest("#help, #helpbtn"))) {
+    h.hidden = true;
+  }
 });
 readHash();
 renderAll();
