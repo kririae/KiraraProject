@@ -87,17 +87,11 @@ public:
     /// \pre \p waves is positive.
     void setLaunchWaves(double waves);
 
-    /// \brief Enables or disables regrouping surface hits by shader on later renders.
-    ///
-    /// Disabled by default. A batch that exceeds the path table capacity streams through
-    /// the same tables across launches.
-    void setWavefrontEnabled(bool enabled) noexcept;
-
     static constexpr std::uint32_t defaultWavefrontCapacity{1U << 22U};
 
     /// \brief Limits each wavefront table to \p capacity suspended paths on later renders.
     ///
-    /// The batch can contain more paths. The limit does not enable regrouping.
+    /// The batch can contain more paths. The limit does not enable wavefront.
     /// \pre \p capacity is positive.
     void setWavefrontCapacity(std::uint32_t capacity);
 

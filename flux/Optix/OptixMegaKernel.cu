@@ -26,18 +26,26 @@ struct ShadowQuery {
     unsigned int mask;
 };
 
+[[nodiscard]] KIRA_DEVICE bool
+shouldSuspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
+    auto const &params{optixLaunchParams};
+    if (!params.canSuspend || !params.suspendedPaths.count || !params.integrator.canContinue(path))
+        return false;
+
+    auto const &table{params.scene.table};
+    auto const &primitive{table.getPrimitive(hit.primitiveIndex)};
+    if (!primitive.hasBSDF())
+        return false;
+
+    auto const type{table.getBSDF(primitive.getBSDFIndex()).type};
+    return (flux::bsdfTypeBit(type) & flux::OptixLaunchParams::suspendableBSDFTypes) != 0;
+}
+
 [[nodiscard]] KIRA_DEVICE std::uint32_t
 getSortKey(flux::OptixContext::Impl::Hit const &hit) noexcept {
     auto const &scene{optixLaunchParams.scene};
     auto const bsdfIndex{scene.table.getPrimitive(hit.primitiveIndex).getBSDFIndex()};
-    return scene.table.getBSDF(bsdfIndex).type == flux::BSDFType::Shader
-               ? scene.getShaderBSDFSlot(bsdfIndex) + 1U
-               : 0U;
-}
-
-[[nodiscard]] KIRA_DEVICE bool hasShaderBSDFs() noexcept {
-    return (optixLaunchParams.bsdfDispatcher.types & flux::bsdfTypeBit(flux::BSDFType::Shader)) !=
-           0;
+    return scene.getShaderBSDFSlot(bsdfIndex);
 }
 
 /// \brief Tracks which path a raygen lane owns.
@@ -55,7 +63,7 @@ public:
         if (hasPath() || phase_ == Phase::Retired)
             return false;
 
-        if (hasShaderBSDFs() && params.nextCameraPath) {
+        if (params.canSuspend && params.nextCameraPath) {
             // Retiring all lanes takes a full table. Until every input hit has an owner,
             // the claimed hits alone cannot fill it.
             if (canResume())
@@ -100,7 +108,7 @@ public:
     ///
     /// A full batch fits even if every path suspends. In a smaller table each lane
     /// keeps one slot in reserve and can refill only while there are spare slots.
-    /// \pre The lane owns the path. The cleared table has at least one slot per launch lane.
+    /// \pre The lane owns the path. The launch meets the contract of \c suspendedPaths.
     [[nodiscard]] KIRA_DEVICE Phase
     suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
         auto const &params{optixLaunchParams};
@@ -116,7 +124,7 @@ public:
     }
 
     [[nodiscard]] KIRA_DEVICE bool canResume() const noexcept {
-        return hasShaderBSDFs() && optixLaunchParams.nextInputSlot && !inputExhausted_;
+        return optixLaunchParams.canSuspend && optixLaunchParams.nextInputSlot && !inputExhausted_;
     }
 
     /// \brief Claims an unshaded hit for a free lane and restores its path.
@@ -156,22 +164,6 @@ private:
     bool inputExhausted_{};
     std::uint32_t pathIndex_{};
 };
-
-[[nodiscard]] KIRA_DEVICE __forceinline__ bool
-shouldSuspend(flux::OptixContext::Impl::Hit const &hit) noexcept {
-    auto const &params{optixLaunchParams};
-    auto const &output{params.suspendedPaths};
-    if (!hasShaderBSDFs())
-        return false;
-    if (!output.count || output.capacity < optixGetLaunchDimensions().x)
-        return false;
-    // A retiring lane cannot leave an unfinished camera chunk behind.
-    if (params.nextChunk && !params.activePixels && params.chunkSize != 1U &&
-        output.capacity < params.activePathCount)
-        return false;
-
-    return params.scene.table.getPrimitive(hit.primitiveIndex).hasBSDF();
-}
 
 /// \brief Shades the vertex \p hit of path \p index and returns its shadow request.
 ///
@@ -299,7 +291,7 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
         bool hitSurface{params.scene.intersect(ray, hit, params.shaderReorder, hadRay ? 255U : 0U)};
 
         // (3) Suspension or miss
-        if (hitSurface && shouldSuspend(hit)) {
+        if (hitSurface && shouldSuspend(path, hit)) {
             if (scheduler.suspend(path, hit) == PathScheduler::Phase::Retired)
                 return;
         } else if (hadRay && !hitSurface) {
@@ -309,7 +301,7 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
                 params.integrator.onMiss(path);
 
             // A miss has no pending shadow contribution. Its lane can resume immediately.
-            if (params.nextInputSlot) {
+            if (scheduler.canResume()) {
                 accumulateRadiance(scheduler.getPathIndex(), path.radiance);
                 scheduler.releasePath();
             }

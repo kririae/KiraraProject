@@ -23,6 +23,7 @@ struct LoadedScene {
 
 /// \brief Loads the TOML scene that \p options names.
 ///
+/// The command line controls wavefront permission even if the scene sets it.
 /// \p mtlxRoot is the folder that holds the MaterialX \c libraries folder.
 ///
 /// \par BSDF properties

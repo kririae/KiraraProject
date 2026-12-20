@@ -30,6 +30,7 @@ struct OptixMegaKernelModuleSpec {
     BSDFTypeMask bsdfTypes;
     EDFTypeMask edfTypes;
     bool shaderReorder;
+    bool canSuspend;
     bool hasEnvMap;
     std::uint32_t chunkSize;
     OptixRaygen raygen{OptixRaygen::Path};

@@ -89,6 +89,12 @@ struct OptixLaunchParams {
     /// Whether radiance traversal uses shader execution reordering.
     bool shaderReorder;
 
+    /// Only these BSDFs can suspend a path before shading.
+    static constexpr BSDFTypeMask suspendableBSDFTypes{bsdfTypeBit(BSDFType::Shader)};
+
+    /// Whether paths may suspend at hits with suspendable BSDFs.
+    bool canSuspend;
+
     /// Whether the scene has an active environment map.
     bool hasEnvMap;
 
@@ -98,8 +104,7 @@ struct OptixLaunchParams {
     /// An empty view keeps the entire path on the lane.
     OptixPathTable::Impl suspendedPaths{};
 
-    /// Optional sort key per appended slot, with the same capacity as \c suspendedPaths.
-    /// Zero groups built-in BSDFs. A shader gets its callable slot plus one.
+    /// Optional shader BSDF slot per appended hit, with the same capacity as \c suspendedPaths.
     std::uint32_t *outputKeys{};
 
     /// Unshaded surface hits from a completed launch of this batch with the same sampler.

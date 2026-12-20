@@ -101,6 +101,7 @@ TEST(OptixShaderModule, TwoSourcesThatDifferOnlyByACommentLinkIntoOnePipeline) {
          .bsdfTypes = 0,
          .edfTypes = 0,
          .shaderReorder = false,
+         .canSuspend = false,
          .hasEnvMap = false,
          .chunkSize = 1}
     );

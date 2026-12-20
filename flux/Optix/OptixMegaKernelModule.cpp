@@ -69,6 +69,8 @@ OptixMegaKernelModuleSpec OptixMegaKernelModule::makeSpec(Context const &context
         .bsdfTypes = bsdfTypes,
         .edfTypes = edfTypes,
         .shaderReorder = integrator->usesShaderReorder(),
+        .canSuspend = integrator->usesWavefront() &&
+                      (bsdfTypes & OptixLaunchParams::suspendableBSDFTypes) != 0,
         .hasEnvMap = static_cast<bool>(context.getActiveEnvMap()),
         .chunkSize = integrator->getChunkSize(),
     };
@@ -116,6 +118,12 @@ void OptixMegaKernelModule::buildModule(std::span<char const> ir) {
             .sizeInBytes = sizeof(spec_.shaderReorder),
             .boundValuePtr = &spec_.shaderReorder,
             .annotation = "Enable SER for surface hits",
+        },
+        OptixModuleCompileBoundValueEntry{
+            .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, canSuspend),
+            .sizeInBytes = sizeof(spec_.canSuspend),
+            .boundValuePtr = &spec_.canSuspend,
+            .annotation = "Path suspension",
         },
         OptixModuleCompileBoundValueEntry{
             .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, hasEnvMap),
