@@ -1,4 +1,5 @@
 # Paths are relative to Fixtures. Thresholds apply to OptiX performance runs.
+# List "wf" only for a scene with a shader BSDF. Without one, both modes run the same code.
 [policy]
 warmup_scene = "Cbox/SobolCbox.toml"
 warmup_seconds = 0.0
@@ -12,37 +13,38 @@ fail_pct = 3.0
 max_spread_pct = 3.0
 adaptive_path_warn_pct = 2.0
 relmse_epsilon = 1e-4
+ray_query = true
 
 [[case]]
-id = "sobol_cbox_perf"
+id = "sobol_cbox"
 scene = "Cbox/SobolCbox.toml"
 reference_case = "sobol_cbox"
 spp = 256
-wavefront = true
+modes = ["mk"]
 
 [[case]]
-id = "principled_cbox_perf"
+id = "principled_cbox"
 scene = "Cbox/PrincipledCbox.toml"
 reference_case = "principled_cbox"
 spp = 1024
 timing_spp = 256
-wavefront = true
+modes = ["mk"]
 
 [[case]]
-id = "veach_mis_perf"
+id = "veach_mis"
 scene = "VeachMIS/VeachMIS.toml"
 reference_case = "veach_mis"
 spp = 2048
 timing_spp = 256
-wavefront = true
+modes = ["mk"]
 
 [[case]]
-id = "mtlx_cbox_perf"
+id = "mtlx_cbox"
 scene = "Cbox/MtlxCbox.toml"
 reference_case = "mtlx_cbox"
 spp = 1024
 timing_spp = 256
-wavefront = true
+modes = ["mk", "wf"]
 
 [[case]]
 id = "sobol_transmission_adaptive"
@@ -51,11 +53,11 @@ spp = 1024
 noise_threshold = 0.015
 min_samples = 16
 check_paths = true
-wavefront = true
+modes = ["mk"]
 
 [[case]]
-id = "mega_stress_perf"
+id = "mega_stress"
 scene = "MegaStress/MegaStress.toml"
 spp = 512
 timing_spp = 128
-wavefront = true
+modes = ["mk", "wf"]

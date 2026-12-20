@@ -22,7 +22,9 @@ SW_THERMAL_BIT = 0x20
 
 VERDICT_ORDER = {"FAIL": 0, "NOISY": 1, "WARN": 2, "PASS": 3}
 
+SCHEDULING_MODES = ("mk", "wf")
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_RESERVED_CASE_KEYS = frozenset({"scene_id", "scheduling"})
 
 REQUIRED_POLICY_KEYS = (
     "warmup_scene",
@@ -107,6 +109,7 @@ def policy_snapshot(policy: dict[str, Any]) -> dict[str, Any]:
         "adaptive_path_warn_pct": float(policy["adaptive_path_warn_pct"]),
         "relmse_epsilon": float(policy["relmse_epsilon"]),
         "warmup_seconds": float(policy["warmup_seconds"]),
+        "ray_query": bool(policy.get("ray_query", False)),
     }
 
 
@@ -141,6 +144,8 @@ def _validate_policy(policy: dict[str, Any]) -> dict[str, Any]:
         raise PreconditionError("adaptive_path_warn_pct must be > 0")
     if float(policy["relmse_epsilon"]) <= 0.0:
         raise PreconditionError("relmse_epsilon must be > 0")
+    if "ray_query" in policy and not isinstance(policy["ray_query"], bool):
+        raise PreconditionError(f"ray_query must be a boolean, got {policy['ray_query']!r}")
     warmup_scene = FIXTURES / str(policy["warmup_scene"])
     if not warmup_scene.is_file():
         raise PreconditionError(f"warmup_scene not found: {warmup_scene}")
@@ -192,18 +197,102 @@ def load_correctness_cases(
     return selected, by_id
 
 
+def _expand_perf_case(
+    raw: dict[str, Any], policy: dict[str, Any]
+) -> list[dict[str, Any]]:
+    cid = raw["id"]
+    if not isinstance(cid, str) or not SAFE_ID_RE.fullmatch(cid) or cid in {".", ".."}:
+        raise PreconditionError(f"invalid perf case id {cid!r}")
+    reserved = sorted(set(raw) & _RESERVED_CASE_KEYS)
+    if reserved:
+        raise PreconditionError(f"{cid}: reserved field(s) cannot be authored: {', '.join(reserved)}")
+
+    if "modes" not in raw:
+        if "wavefront" in raw and not isinstance(raw["wavefront"], bool):
+            raise PreconditionError(f"{cid}: wavefront must be a boolean, got {raw['wavefront']!r}")
+        expanded = dict(raw)
+        wf = expanded.get("wavefront", False)
+        expanded["scene_id"] = cid
+        expanded["scheduling"] = "wf" if wf else "mk"
+        expanded["wavefront"] = wf
+        if "ray_query" not in expanded:
+            expanded["ray_query"] = bool(policy.get("ray_query", False))
+        return [expanded]
+
+    if "wavefront" in raw:
+        raise PreconditionError(f"{cid}: cannot specify both 'modes' and 'wavefront'")
+    modes = raw["modes"]
+    if not isinstance(modes, list) or not modes or any(not isinstance(m, str) for m in modes):
+        raise PreconditionError(f"{cid}: modes must be a non-empty list of strings, got {modes!r}")
+    invalid = [m for m in modes if m not in SCHEDULING_MODES]
+    if invalid:
+        raise PreconditionError(
+            f"{cid}: unsupported scheduling mode(s): {', '.join(invalid)} "
+            f"(expected one of {', '.join(SCHEDULING_MODES)})"
+        )
+    if len(set(modes)) != len(modes):
+        raise PreconditionError(f"{cid}: duplicate entries in modes: {modes!r}")
+    base = {k: v for k, v in raw.items() if k != "modes"}
+    result: list[dict[str, Any]] = []
+    for mode in modes:
+        merged = dict(base)
+        merged["id"] = f"{cid}@{mode}"
+        merged["scene_id"] = cid
+        merged["scheduling"] = mode
+        merged["wavefront"] = mode == "wf"
+        if "ray_query" not in merged:
+            merged["ray_query"] = bool(policy.get("ray_query", False))
+        result.append(merged)
+    return result
+
+
+def _select_perf_cases(
+    cases: list[dict[str, Any]],
+    case_ids: list[str] | None,
+    mode_filter: str,
+) -> list[dict[str, Any]]:
+    if mode_filter not in ("all", *SCHEDULING_MODES):
+        raise PreconditionError(f"invalid scheduling mode filter {mode_filter!r}")
+    selected = cases
+    if case_ids:
+        known_ids = {c["id"]: c for c in cases}
+        known_scenes = {c["scene_id"] for c in cases}
+        unknown = sorted(set(case_ids) - set(known_ids) - known_scenes)
+        if unknown:
+            raise PreconditionError(
+                f"unknown perf cases: {', '.join(unknown)} (known: {', '.join(sorted(known_scenes))})"
+            )
+        if mode_filter != "all":
+            conflicts = [
+                cid for cid in case_ids
+                if cid in known_ids and cid not in known_scenes and known_ids[cid]["scheduling"] != mode_filter
+            ]
+            if conflicts:
+                raise PreconditionError(
+                    f"case selection {', '.join(conflicts)} conflicts with --mode {mode_filter}"
+                )
+        wanted = set(case_ids)
+        selected = [c for c in cases if c["id"] in wanted or c["scene_id"] in wanted]
+    if mode_filter != "all":
+        selected = [c for c in selected if c["scheduling"] == mode_filter]
+    if not selected:
+        raise PreconditionError("no perf cases selected")
+    return selected
+
+
 def load_perf_catalog(
     perf_path: Path = PERF_CASES_PATH,
     extra_cases_path: Path | None = None,
     cases_path: Path = CASES_PATH,
     case_ids: list[str] | None = None,
     blocks_override: int | None = None,
+    mode_filter: str = "all",
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """Load and validate PerfCases.toml, optional extra cases, and Cases.toml links."""
     data = read_toml_file(perf_path)
     policy = _extract_policy(data, perf_path, blocks_override=blocks_override)
 
-    cases: list[dict[str, Any]] = [dict(item) for item in data.get("case", [])]
+    raw_cases: list[dict[str, Any]] = [dict(item) for item in data.get("case", [])]
     if extra_cases_path is not None:
         extra_data = read_toml_file(extra_cases_path)
         if "policy" in extra_data:
@@ -218,65 +307,70 @@ def load_perf_catalog(
         extra_cases = extra_data.get("case", [])
         if not isinstance(extra_cases, list):
             raise PreconditionError(f"{extra_cases_path}: [[case]] entries must form a list")
-        cases.extend(dict(item) for item in extra_cases)
+        raw_cases.extend(dict(item) for item in extra_cases)
 
     correctness_data = read_toml_file(cases_path)
     correctness_by_id = {case["id"]: dict(case) for case in correctness_data.get("case", [])}
 
+    seen_scene_ids: set[str] = set()
     seen_ids: set[str] = set()
-    for case in cases:
+    cases: list[dict[str, Any]] = []
+    for raw in raw_cases:
         for field in ("id", "scene", "spp"):
-            if field not in case:
-                raise PreconditionError(f"perf case missing required field '{field}': {case}")
-        cid = case["id"]
-        if not isinstance(cid, str) or not SAFE_ID_RE.fullmatch(cid) or cid in {".", ".."}:
-            raise PreconditionError(f"invalid perf case id {cid!r}")
-        if cid in seen_ids:
-            raise PreconditionError(f"duplicate perf case id '{cid}'")
-        seen_ids.add(cid)
+            if field not in raw:
+                raise PreconditionError(f"perf case missing required field '{field}': {raw}")
+        expanded_cases = _expand_perf_case(raw, policy)
+        if raw["id"] in seen_scene_ids:
+            raise PreconditionError(f"duplicate perf case id '{raw['id']}'")
+        seen_scene_ids.add(raw["id"])
+        for case in expanded_cases:
+            cid = case["id"]
+            if cid in seen_ids:
+                raise PreconditionError(f"duplicate expanded perf case id '{cid}'")
+            seen_ids.add(cid)
 
-        scene_path = FIXTURES / str(case["scene"])
-        if not scene_path.is_file():
-            raise PreconditionError(f"{cid}: scene not found: {scene_path}")
+            scene_path = FIXTURES / str(case["scene"])
+            if not scene_path.is_file():
+                raise PreconditionError(f"{cid}: scene not found: {scene_path}")
 
-        spp = case["spp"]
-        if not is_int(spp) or spp < 1:
-            raise PreconditionError(f"{cid}: spp must be an integer >= 1, got {spp!r}")
+            spp = case["spp"]
+            if not is_int(spp) or spp < 1:
+                raise PreconditionError(f"{cid}: spp must be an integer >= 1, got {spp!r}")
 
-        if "timing_spp" in case:
-            timing_spp = case["timing_spp"]
-            if not is_int(timing_spp) or timing_spp < 1 or timing_spp > spp:
+            if "timing_spp" in case:
+                timing_spp = case["timing_spp"]
+                if not is_int(timing_spp) or timing_spp < 1 or timing_spp > spp:
+                    raise PreconditionError(
+                        f"{cid}: timing_spp must be an integer in [1, {spp}], got {timing_spp!r}"
+                    )
+
+            if "ray_query" in case and not isinstance(case["ray_query"], bool):
                 raise PreconditionError(
-                    f"{cid}: timing_spp must be an integer in [1, {spp}], got {timing_spp!r}"
+                    f"{cid}: ray_query must be a boolean, got {case['ray_query']!r}"
                 )
+            if "wavefront_capacity" in case:
+                cap = case["wavefront_capacity"]
+                if not case.get("wavefront", False):
+                    raise PreconditionError(f"{cid}: wavefront_capacity requires wavefront = true")
+                if not is_int(cap) or cap < 1:
+                    raise PreconditionError(
+                        f"{cid}: wavefront_capacity must be an integer >= 1, got {cap!r}"
+                    )
 
-        for flag_key in ("wavefront", "ray_query"):
-            if flag_key in case and not isinstance(case[flag_key], bool):
-                raise PreconditionError(
-                    f"{cid}: {flag_key} must be a boolean, got {case[flag_key]!r}"
-                )
-        if "wavefront_capacity" in case:
-            cap = case["wavefront_capacity"]
-            if not case.get("wavefront", False):
-                raise PreconditionError(f"{cid}: wavefront_capacity requires wavefront = true")
-            if not is_int(cap) or cap < 1:
-                raise PreconditionError(
-                    f"{cid}: wavefront_capacity must be an integer >= 1, got {cap!r}"
-                )
+            ref_id = case.get("reference_case")
+            if ref_id is not None:
+                if ref_id not in correctness_by_id:
+                    raise PreconditionError(
+                        f"{cid}: unknown reference_case '{ref_id}' in {cases_path.name}"
+                    )
+                ref_spp = correctness_by_id[ref_id]["spp"]
+                if spp < ref_spp:
+                    raise PreconditionError(
+                        f"{cid}: spp ({spp}) must be >= reference_case '{ref_id}' spp ({ref_spp})"
+                    )
+            cases.append(case)
 
-        ref_id = case.get("reference_case")
-        if ref_id is not None:
-            if ref_id not in correctness_by_id:
-                raise PreconditionError(
-                    f"{cid}: unknown reference_case '{ref_id}' in {cases_path.name}"
-                )
-            ref_spp = correctness_by_id[ref_id]["spp"]
-            if spp < ref_spp:
-                raise PreconditionError(
-                    f"{cid}: spp ({spp}) must be >= reference_case '{ref_id}' spp ({ref_spp})"
-                )
-
-    selected = _select_cases(cases, seen_ids, case_ids, "perf")
+    selected = _select_perf_cases(cases, case_ids, mode_filter)
     return policy, selected, correctness_by_id
 
 
