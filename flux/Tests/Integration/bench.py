@@ -164,7 +164,12 @@ def run_thermal_warmup(
     if target_seconds <= 0.0:
         return 0.0, []
 
-    warmup_case = {"id": "warmup", "scene": policy["warmup_scene"], "spp": WARMUP_SPP}
+    warmup_case = {
+        "id": "warmup",
+        "scene": policy["warmup_scene"],
+        "spp": WARMUP_SPP,
+        "ray_query": bool(policy.get("ray_query", False)),
+    }
     env = build_cache_env(cache_root / "warmup" / "optix", cache_root / "warmup" / "cuda")
     scratch_exr = cache_root / "warmup" / "warmup.exr"
     accumulated = 0.0
@@ -393,11 +398,23 @@ def _adaptive_metadata(case: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _optix_execution_fields(case: dict[str, Any], backend: str) -> dict[str, Any]:
+    if backend != "optix":
+        return {"scheduling": None, "ray_query": None}
+    scheduling = case.get("scheduling")
+    if scheduling is None and "wavefront" in case:
+        scheduling = "wf" if case["wavefront"] else "mk"
+    ray_query = bool(case["ray_query"]) if "ray_query" in case else None
+    return {"scheduling": scheduling, "ray_query": ray_query}
+
+
 def _failed_case_record(
     case: dict[str, Any], backend: str, reason: str, warning: str, logs: dict[str, str | None]
 ) -> dict[str, Any]:
     return {
         "id": case["id"],
+        "scene_id": case.get("scene_id", case["id"]),
+        **_optix_execution_fields(case, backend),
         "scene": case["scene"],
         "backend": backend,
         "spp": int(case["spp"]),
@@ -636,6 +653,8 @@ def _run_abba_case_inner(
 
     record = {
         "id": cid,
+        "scene_id": case.get("scene_id", cid),
+        **_optix_execution_fields(case, "optix"),
         "scene": case["scene"],
         "backend": "optix",
         "spp": full_spp,
@@ -773,6 +792,8 @@ def _run_snapshot_case_inner(
 
     record = {
         "id": cid,
+        "scene_id": case.get("scene_id", cid),
+        **_optix_execution_fields(case, session.backend),
         "scene": case["scene"],
         "backend": session.backend,
         "spp": int(case["spp"]),
@@ -867,9 +888,10 @@ def format_summary_table(run_record: dict[str, Any]) -> str:
     lines = [
         f"Run {run_record['run_id']} ({mode})  overall={run_record['overall_verdict']}",
     ]
+    case_width = max(28, max((len(c["id"]) for c in cases), default=0))
     if mode == "abba":
         header = (
-            f"{'CASE':<28} {'VERDICT':<9} {'DELTA':>8} {'SPREAD':>7} "
+            f"{'CASE':<{case_width}} {'VERDICT':<9} {'DELTA':>8} {'SPREAD':>7} "
             f"{'MPATHS/S':>9} {'CAND ms':>9} {'REGS':>5} {'REASONS'}"
         )
         lines.append(header)
@@ -891,12 +913,12 @@ def format_summary_table(run_record: dict[str, Any]) -> str:
             tag = "IMPROVED" if case.get("improved") else case["verdict"]
             reasons = ", ".join(case.get("reasons", [])) or "-"
             lines.append(
-                f"{case['id']:<28} {tag:<9} {delta:>8} {spread:>7} "
+                f"{case['id']:<{case_width}} {tag:<9} {delta:>8} {spread:>7} "
                 f"{mpaths:>9} {cand_ms:>9} {regs:>5} {reasons}"
             )
     else:
         header = (
-            f"{'CASE':<28} {'VERDICT':<9} {'MPATHS/S':>9} {'CAND ms':>9} "
+            f"{'CASE':<{case_width}} {'VERDICT':<9} {'MPATHS/S':>9} {'CAND ms':>9} "
             f"{'MAE':>10} {'RMSE':>10} {'REASONS'}"
         )
         lines.append(header)
@@ -912,7 +934,7 @@ def format_summary_table(run_record: dict[str, Any]) -> str:
             rmse = f"{ref_m['rmse']:.5f}" if ref_m.get("rmse") is not None else "-"
             reasons = ", ".join(case.get("reasons", [])) or "-"
             lines.append(
-                f"{case['id']:<28} {case['verdict']:<9} {mpaths:>9} {cand_ms:>9} "
+                f"{case['id']:<{case_width}} {case['verdict']:<9} {mpaths:>9} {cand_ms:>9} "
                 f"{mae:>10} {rmse:>10} {reasons}"
             )
     return "\n".join(lines)
@@ -1069,6 +1091,7 @@ def cmd_abba(args: argparse.Namespace) -> int:
         extra_cases_path=args.extra_cases.expanduser().resolve() if args.extra_cases else None,
         case_ids=args.case,
         blocks_override=args.blocks,
+        mode_filter=args.mode,
     )
 
     anchor_bin, anchor_meta = resolve_anchor(store, args.anchor)
@@ -1153,13 +1176,18 @@ def cmd_abba(args: argparse.Namespace) -> int:
 def cmd_snapshot(args: argparse.Namespace) -> int:
     store = args.store.expanduser().resolve()
     if args.suite == "perf":
+        if args.backend != "optix":
+            raise PreconditionError("--suite perf requires --backend optix")
         policy, cases, correctness_by_id = load_perf_catalog(
             extra_cases_path=args.extra_cases.expanduser().resolve() if args.extra_cases else None,
             case_ids=args.case,
+            mode_filter=args.mode,
         )
     else:
         if args.extra_cases is not None:
             raise PreconditionError("--extra-cases is only supported with --suite perf")
+        if args.mode != "all":
+            raise PreconditionError("--mode is only supported with --suite perf")
         policy = load_policy()
         cases, correctness_by_id = load_correctness_cases(case_ids=args.case)
 
@@ -1247,6 +1275,7 @@ def build_parser() -> argparse.ArgumentParser:
     cand_group.add_argument("--candidate-bin", type=Path)
     abba_p.add_argument("--anchor", default="current")
     abba_p.add_argument("--blocks", type=int, default=None)
+    abba_p.add_argument("--mode", choices=["all", "mk", "wf"], default="all")
     abba_p.add_argument("--case", action="append")
     abba_p.add_argument("--extra-cases", type=Path, default=None)
     abba_p.add_argument("--tag", default="")
@@ -1261,6 +1290,7 @@ def build_parser() -> argparse.ArgumentParser:
     bin_group.add_argument("--build-dir", type=Path)
     snap_p.add_argument("--suite", choices=["perf", "correctness"], default="perf")
     snap_p.add_argument("--backend", choices=["optix", "embree"], default="optix")
+    snap_p.add_argument("--mode", choices=["all", "mk", "wf"], default="all")
     snap_p.add_argument("--case", action="append")
     snap_p.add_argument("--extra-cases", type=Path, default=None)
     snap_p.add_argument("--tag", default="")
