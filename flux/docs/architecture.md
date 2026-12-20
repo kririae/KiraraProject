@@ -7,6 +7,7 @@ How FLux applies the [design skill](../../.agents/skills/design/SKILL.md) to its
 - FLux core never depends on Hydra. Its API ends at core types, such as `Film`, and hdFLux adapts them to Hydra.
 - hdFLux is a general Hydra delegate. Houdini is its first host application. hdFLux adapts to the convention of a host in one place, and names the host there.
 - hdFLux follows the structure of hdEmbree, the example delegate of USD.
+- [ADR 0005](adr/0005-usd-preview-surface.md) describes how hdFLux translates USD preview shader networks into MaterialX at the Hydra boundary.
 
 ## References
 
