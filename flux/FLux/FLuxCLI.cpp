@@ -26,7 +26,7 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
         .help("use inline ray queries for OptiX path and shadow rays (default: optixTraverse)");
     program.add_argument("--wavefront")
         .flag()
-        .help("group OptiX surface hits by shader when multiple shader slots are available");
+        .help("allow OptiX paths to suspend and resume through wavefront tables");
     program.add_argument("--wavefront-capacity")
         .scan<'u', std::uint32_t>()
         .help("maximum suspended paths per table with --wavefront");

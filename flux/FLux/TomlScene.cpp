@@ -98,6 +98,7 @@ LoadedScene loadTomlScene(FLuxCLIOptions const &options, std::filesystem::path c
     auto integratorProps = scene.use_view("integrator");
     if (options.chunkSize)
         integratorProps.set("chunk_size", *options.chunkSize);
+    integratorProps.set("wavefront", options.useWavefront);
     auto const integrator = tx.create<PathIntegrator>(integratorProps);
     auto const sampler = tx.create<Sampler>(
         scene.contains("sampler") ? scene.use_view("sampler") : kira::Properties{}

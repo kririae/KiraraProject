@@ -3,7 +3,6 @@
 #include <optix_stubs.h>
 
 #include <algorithm>
-#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -194,7 +193,6 @@ struct OptixHandler::pImpl final {
     /// Threads to launch as a multiple of the estimated resident thread count.
     double launchWaves{2.0};
 
-    bool wavefrontEnabled{};
     std::uint32_t wavefrontCapacity{defaultWavefrontCapacity};
 
     /// Whether an exception has escaped \c sync or \c render. It is set once and never cleared.
@@ -354,9 +352,12 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
 
     // (1) Camera paths
     OptixPathTable first{stream, pool, capacity};
+    auto const keyBits{params.scene.shaderBSDFSlotBits};
     DeviceBuffer<std::uint32_t> keys{stream, pool};
-    keys.resize(capacity);
-    params.outputKeys = keys.data();
+    if (keyBits != 0) {
+        keys.resize(capacity);
+        params.outputKeys = keys.data();
+    }
     auto pending{launch(first, params.nextCameraPath ? capacity : params.chunkCount)};
     if (pending == 0)
         return;
@@ -369,36 +370,43 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
     DeviceBuffer<std::uint32_t> sortedKeys{stream, pool};
     DeviceBuffer<std::byte> scratch{stream, pool};
     nextInputSlot.resize(1);
-    slots.resize(pending);
-    order.resize(pending);
-    sortedKeys.resize(pending);
-    launchLinearKernel(pending, InitializeSlots{slots.data()}, stream);
+    if (keyBits != 0) {
+        slots.resize(pending);
+        order.resize(pending);
+        sortedKeys.resize(pending);
+        launchLinearKernel(pending, InitializeSlots{slots.data()}, stream);
+        params.inputOrder = order.data();
+    }
 
-    auto const keyBits{std::bit_width(program.getBSDFModules().size())};
-    auto const sort = [&](void *storage, std::size_t &bytes) {
+    auto const sortKeys = [&] {
+        if (keyBits == 0)
+            return;
+        std::size_t bytes{};
         cudaCheck(
             cub::DeviceRadixSort::SortPairs(
-                storage, bytes, keys.data(), sortedKeys.data(), slots.data(), order.data(), pending,
+                nullptr, bytes, keys.data(), sortedKeys.data(), slots.data(), order.data(), pending,
                 0, keyBits, stream
             )
         );
-    };
-
-    // (3) Resume in shader order
-    params.nextChunk = nullptr;
-    params.nextInputSlot = nextInputSlot.data();
-    params.inputOrder = order.data();
-    auto *input{&first};
-    auto *output{&second};
-    while (pending != 0) {
-        std::size_t bytes{};
-        sort(nullptr, bytes);
         auto const required{std::max<std::size_t>(bytes, 1)};
         if (scratch.size() < required)
             scratch.resize(required);
         auto available{scratch.size()};
-        sort(scratch.data(), available);
+        cudaCheck(
+            cub::DeviceRadixSort::SortPairs(
+                scratch.data(), available, keys.data(), sortedKeys.data(), slots.data(),
+                order.data(), pending, 0, keyBits, stream
+            )
+        );
+    };
 
+    // (3) Resume
+    params.nextChunk = nullptr;
+    params.nextInputSlot = nextInputSlot.data();
+    auto *input{&first};
+    auto *output{&second};
+    while (pending != 0) {
+        sortKeys();
         nextInputSlot.zero();
         params.pathsToResume = input->getImpl();
         pending = launch(*output, pending);
@@ -480,16 +488,14 @@ RenderStats OptixHandler::pImpl::render(
         .chunkSize = moduleSpec.chunkSize,
         .chunkCount = chunkCount,
         .shaderReorder = moduleSpec.shaderReorder,
+        .canSuspend = moduleSpec.canSuspend,
         .hasEnvMap = moduleSpec.hasEnvMap,
     };
-    bool const regroup{
-        wavefrontEnabled && film.hasChannel<ColorChannel>() && scene.shaderBSDFSlotBits != 0 &&
-        (moduleSpec.bsdfTypes & bsdfTypeBit(BSDFType::Shader)) != 0
-    };
-    if (regroup)
+
+    if (film.hasPathOutputs() && params.canSuspend)
         renderWavefront(params);
 
-    bool const traceLocally{!regroup && film.hasPathOutputs()};
+    bool const traceLocally{film.hasPathOutputs() && !params.canSuspend};
     if (traceLocally || guides) {
         launchParams.copyFromHost({&params, 1}, deletionQueue);
         auto const deviceParams = devicePointer(launchParams.data());
@@ -547,10 +553,6 @@ void OptixHandler::setLaunchWaves(double waves) {
     if (!(waves > 0.0))
         throw kira::Anyhow("OptixHandler: launch waves must be positive, got {}", waves);
     pImpl_->launchWaves = waves;
-}
-
-void OptixHandler::setWavefrontEnabled(bool enabled) noexcept {
-    pImpl_->wavefrontEnabled = enabled;
 }
 
 void OptixHandler::setWavefrontCapacity(std::uint32_t capacity) {

@@ -291,21 +291,13 @@ void HdFLuxRenderDelegate::CommitResources(pxr::HdChangeTracker *) try {
     auto const context = renderParam_->GetContext();
     if (auto const version = GetRenderSettingsVersion(); settingsVersion_ != version) {
         settingsVersion_ = version;
-        auto const scheduling = getChoiceSetting(
-            *this, HdFLuxRenderSettingsTokens->pathScheduling,
-            {Tokens->megakernel, Tokens->ser, Tokens->wavefront}, Tokens->wavefront
-        );
         auto const capacity{getUnsignedSetting(
             *this, HdFLuxRenderSettingsTokens->wavefrontCapacity,
             flux::OptixHandler::defaultWavefrontCapacity, 1
         )};
-        bool const wavefront{scheduling == Tokens->wavefront};
-        if (scheduling != pathScheduling_ || (wavefront && capacity != wavefrontCapacity_)) {
+        if (capacity != wavefrontCapacity_) {
             renderThread_.StopRender();
-            auto &handler{renderParam_->GetHandler()};
-            handler.setWavefrontEnabled(wavefront);
-            handler.setWavefrontCapacity(capacity);
-            pathScheduling_ = scheduling;
+            renderParam_->GetHandler().setWavefrontCapacity(capacity);
             wavefrontCapacity_ = capacity;
         }
 
@@ -345,7 +337,12 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
     auto const filterGlossy = getNonNegativeFloatSetting(
         *this, HdFLuxRenderSettingsTokens->filterGlossy, defaultIntegrator_.filterGlossy
     );
-    bool const shaderReorder{pathScheduling_ == Tokens->ser};
+    auto const pathScheduling = getChoiceSetting(
+        *this, HdFLuxRenderSettingsTokens->pathScheduling,
+        {Tokens->megakernel, Tokens->ser, Tokens->wavefront}, Tokens->wavefront
+    );
+    bool const shaderReorder{pathScheduling == Tokens->ser};
+    bool const wavefront{pathScheduling == Tokens->wavefront};
     auto const lightSampler = getChoiceSetting(
         *this, HdFLuxRenderSettingsTokens->lightSampler, {Tokens->power, Tokens->tree},
         toToken(defaultLightSampler_)
@@ -355,12 +352,14 @@ void HdFLuxRenderDelegate::syncIntegrator(flux::Context &context) const {
     if (auto const active = integrator->getImpl();
         active.maxDepth != maxDepth || active.rrDepth != rrDepth ||
         active.filterGlossy != filterGlossy || integrator->usesShaderReorder() != shaderReorder ||
+        integrator->usesWavefront() != wavefront ||
         toToken(integrator->getLightSamplerType()) != lightSampler) {
         auto props = kira::Properties{};
         props.set("max_depth", maxDepth);
         props.set("rr_depth", rrDepth);
         props.set("filter_glossy", filterGlossy);
         props.set("shader_reorder", shaderReorder);
+        props.set("wavefront", wavefront);
         props.set("light_sampler", lightSampler.GetString());
         context.setActiveIntegrator(context.create<flux::PathIntegrator>(props));
         context.remove(integrator->getContextId());

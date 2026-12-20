@@ -26,6 +26,7 @@ PathIntegrator::PathIntegrator(TXContext &tx, kira::Properties const &props)
           props.use_or<float>("filter_glossy", 0.0F),
       },
       shaderReorder_(props.use_or<bool>("shader_reorder", false)),
+      wavefront_(props.use_or<bool>("wavefront", false)),
       chunkSize_(props.use_or<std::uint32_t>("chunk_size", 1)),
       lightSamplerType_(parseLightSamplerType(props)) {
     auto const type = props.use_or<std::string>("type", "path");

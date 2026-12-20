@@ -599,6 +599,7 @@ TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixelsAcrossChunkBoundaries) 
     flux::test::setActiveDefaults(*context);
     kira::Properties integrator;
     integrator.set("chunk_size", 3U);
+    integrator.set("wavefront", true);
     context->setActiveIntegrator(context->create<flux::PathIntegrator>(integrator));
 
     auto const addHalf = [&](float left, float right, flux::ShaderInstance const &shader,
@@ -623,7 +624,6 @@ TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixelsAcrossChunkBoundaries) 
     camera->setVerticalFieldOfView(30.0F);
     flux::OptixDeviceSession const session{0};
     flux::OptixHandler handler{session, context};
-    handler.setWavefrontEnabled(true);
     auto const checkPixels{[&](double waves) {
         handler.setLaunchWaves(waves);
         flux::OptixAccumulationBuffer buffer{

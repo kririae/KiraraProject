@@ -267,6 +267,9 @@ public:
     /// \brief Returns whether OptiX radiance traversal requests shader execution reordering.
     [[nodiscard]] bool usesShaderReorder() const noexcept { return shaderReorder_; }
 
+    /// \brief Returns whether an OptiX path may suspend at an unshaded hit and resume later.
+    [[nodiscard]] bool usesWavefront() const noexcept { return wavefront_; }
+
     [[nodiscard]] std::uint32_t getChunkSize() const noexcept { return chunkSize_; }
 
     [[nodiscard]] LightSamplerType getLightSamplerType() const noexcept {
@@ -278,6 +281,7 @@ private:
 
     Impl impl_;
     bool shaderReorder_;
+    bool wavefront_;
     std::uint32_t chunkSize_;
     LightSamplerType lightSamplerType_;
 };
