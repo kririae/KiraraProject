@@ -10,83 +10,56 @@ jobs:
   build-gcc:
     name: Build and Test (GCC)
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        gcc-version: [11, 12]
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
-      - name: Set up GCC ${{ matrix.gcc-version }}
+      - name: Install build tools
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y gcc-${{ matrix.gcc-version }} g++-${{ matrix.gcc-version }}
-
-      - name: Install Python
-        run: |
-          sudo apt-get update -y
-          sudo apt install -y python3.12 python3.12-dev python3-pip
-
-      - name: Install CMake
-        run: |
-          pip3 install cmake==3.31.6
+          sudo apt-get install -y gcc g++ ninja-build
 
       - name: Configure CMake
         run: |
-          cmake -B build -G "Unix Makefiles" -DCMAKE_C_COMPILER=gcc-${{ matrix.gcc-version }} -DCMAKE_CXX_COMPILER=g++-${{ matrix.gcc-version }} -DCMAKE_BUILD_TYPE=Debug -DKRR_BUILD_TESTS=ON
+          gcc --version
+          cmake --version
+          cmake -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Debug -DKRR_BUILD_TESTS=ON
 
-      - name: Build with GCC ${{ matrix.gcc-version }}
-        run: |
-          cmake --build build -j $(nproc)
+      - name: Build
+        run: cmake --build build -j $(nproc)
 
-      - name: Run ctest with GCC ${{ matrix.gcc-version }}
-        run: |
-          cd build
-          ctest --output-on-failure
+      - name: Run ctest
+        run: ctest --test-dir build --output-on-failure
 
   build-clang:
     name: Build and Test (Clang)
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        clang-version: [18]
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
-      - name: Set up Clang ${{ matrix.clang-version }}
-        run: |
-          wget https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          sudo ./llvm.sh ${{ matrix.clang-version }}
-
-      - name: Install Python
+      - name: Install build tools
         run: |
           sudo apt-get update -y
-          sudo apt install -y python3.12 python3.12-dev python3-pip
-
-      - name: Install CMake
-        run: |
-          pip3 install cmake==3.31.6
+          sudo apt-get install -y clang ninja-build
 
       - name: Configure CMake
         run: |
-          cmake -B build -G "Unix Makefiles" -DCMAKE_C_COMPILER=clang-${{ matrix.clang-version }} -DCMAKE_CXX_COMPILER=clang++-${{ matrix.clang-version }} -DCMAKE_BUILD_TYPE=Debug -DKRR_BUILD_TESTS=ON
+          clang --version
+          cmake --version
+          cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DKRR_BUILD_TESTS=ON
 
-      - name: Build with Clang ${{ matrix.clang-version }}
-        run: |
-          cmake --build build -j $(nproc)
+      - name: Build
+        run: cmake --build build -j $(nproc)
 
-      - name: Run ctest with Clang ${{ matrix.clang-version }}
-        run: |
-          cd build
-          ctest --output-on-failure
+      - name: Run ctest
+        run: ctest --test-dir build --output-on-failure
 
   build-msvc:
     name: Build and Test (MSVC)
@@ -94,19 +67,17 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Configure CMake
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Debug -DKRR_BUILD_TESTS=ON
+          cmake --version
+          cmake -B build -A x64 -DKRR_BUILD_TESTS=ON
 
-      - name: Build with MSVC
-        run: |
-          cmake --build build --config Debug
+      - name: Build
+        run: cmake --build build --config Debug --parallel
 
-      - name: Run ctest with MSVC
-        run: |
-          cd build
-          ctest -C Debug --output-on-failure
+      - name: Run ctest
+        run: ctest --test-dir build -C Debug --output-on-failure
