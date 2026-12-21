@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <string>
 
 #include "kira/SmallVector.h"
@@ -43,9 +44,10 @@ TEST(SmallVectorTests, GrowPodThrowsBadAllocAndKeepsHeapElements) {
 }
 
 TEST(SmallVectorTests, GrowThrowsBadAllocAndKeepsElements) {
-    SmallVector<LargeElement, 1> vector;
-    vector.emplace_back().Name = "first";
-    EXPECT_THROW(vector.reserve(size_t(1) << 31), std::bad_alloc);
-    ASSERT_EQ(vector.size(), 1u);
-    EXPECT_EQ(vector[0].Name, "first");
+    // Keep the ~1 MiB inline buffer off the default 1 MiB Windows thread stack.
+    auto vector = std::make_unique<SmallVector<LargeElement, 1>>();
+    vector->emplace_back().Name = "first";
+    EXPECT_THROW(vector->reserve(size_t(1) << 31), std::bad_alloc);
+    ASSERT_EQ(vector->size(), 1u);
+    EXPECT_EQ((*vector)[0].Name, "first");
 }
