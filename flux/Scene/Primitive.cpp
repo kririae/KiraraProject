@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <numbers>
 #include <stdexcept>
-#include <string>
+#include <string_view>
 #include <utility>
 
 #include "flux/Core/MathUtils.h"
@@ -17,6 +17,21 @@
 
 namespace flux {
 namespace {
+/// \brief Returns the object that \p idKey names by its context ID, or creates the one in the
+/// inline table \p key.
+template <typename T>
+[[nodiscard]] Ref<T const> readBinding(
+    TXContext &tx, kira::Properties const &props, std::string_view key, std::string_view idKey
+) {
+    if (props.contains(idKey))
+        return tx.get<T>(static_cast<std::size_t>(props.use<std::int64_t>(idKey)));
+    if (!props.contains(key))
+        return {};
+    if (!props.is_type_of<kira::Properties>(key))
+        throw kira::Anyhow("Primitive: {} must be an inline table", key);
+    return tx.create<T>(props.use_view(key));
+}
+
 [[nodiscard]] Vec3f getScale(std::array<float, 12> const &transform) noexcept {
     auto const length = [&](std::size_t column) {
         return std::sqrt(
@@ -61,23 +76,8 @@ Primitive::Primitive(TXContext &tx, kira::Properties const &props) : RenderObjec
         geometry_ = tx.create<Geometry>(props);
     }
 
-    if (props.contains("bsdf_ctx_id"))
-        bsdf_ = tx.get<BSDF>(static_cast<std::size_t>(props.use<std::int64_t>("bsdf_ctx_id")));
-    else if (props.is_type_of<kira::Properties>("bsdf"))
-        bsdf_ = tx.create<BSDF>(props.use_view("bsdf"));
-    else if (props.is_type_of<std::string>("bsdf"))
-        throw kira::Anyhow("Primitive: named BSDF must be resolved before creation");
-    else if (props.contains("bsdf"))
-        throw kira::Anyhow("Primitive: bsdf must be an inline table");
-
-    if (props.contains("edf_ctx_id"))
-        edf_ = tx.get<EDF>(static_cast<std::size_t>(props.use<std::int64_t>("edf_ctx_id")));
-    else if (props.is_type_of<kira::Properties>("edf"))
-        edf_ = tx.create<EDF>(props.use_view("edf"));
-    else if (props.is_type_of<std::string>("edf"))
-        throw kira::Anyhow("Primitive: named EDF must be resolved before creation");
-    else if (props.contains("edf"))
-        throw kira::Anyhow("Primitive: edf must be an inline table");
+    bsdf_ = readBinding<BSDF>(tx, props, "bsdf", "bsdf_ctx_id");
+    edf_ = readBinding<EDF>(tx, props, "edf", "edf_ctx_id");
 }
 
 Primitive::Primitive(TXContext &tx, Ref<Geometry const> geometry)
