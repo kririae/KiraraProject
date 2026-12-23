@@ -134,20 +134,19 @@ public:
                 return;
             }
 
-            auto radiance = Spectrum{};
-            auto weight = 1.0F;
-            auto const coneAngle = state.footprint.unpack().angle();
-            if (state.depth > 0 && !state.prevDelta) {
-                float envMapPdf;
-                radiance = envMap->template evalAndPdf<Evaluator>(
-                    state.rayDirection, coneAngle, envMapPdf
-                );
-                auto const selectPmf = backend.lightSampler.pmf(
+            bool const usesMis{state.depth > 0 && !state.prevDelta};
+
+            // Under MIS, both strategies read the unfiltered map.
+            float const angle{usesMis ? 0.0F : state.footprint.unpack().angle()};
+            Spectrum const radiance{envMap->template eval<Evaluator>(state.rayDirection, angle)};
+
+            float weight{1.0F};
+            if (usesMis) {
+                float const selectPmf{backend.lightSampler.pmf(
                     state.prevLightCtx, {.type = LightType::EnvMap, .index = 0}
-                );
-                weight = misWeight(state.prevBSDFPdf, selectPmf * envMapPdf);
-            } else
-                radiance = envMap->template eval<Evaluator>(state.rayDirection, coneAngle);
+                )};
+                weight = misWeight(state.prevBSDFPdf, selectPmf * envMap->pdf(state.rayDirection));
+            }
 
             state.radiance = state.radiance + state.throughput * radiance * weight;
             state.active = false;
