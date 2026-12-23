@@ -30,7 +30,7 @@ template <typename GeometryImpl, typename TransformNormalFn>
         transformNormalToWorld(geometryInteraction.shadingNormal).normalize();
 
     return {
-        .position = ray.origin + ray.direction * preliminary.distance,
+        .position = ray(preliminary.distance),
         .geometricNormal = geometricNormal,
         .shadingNormal = faceForward(shadingNormal, geometricNormal),
         .uv = geometryInteraction.uv,

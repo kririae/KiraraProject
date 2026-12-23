@@ -193,14 +193,14 @@ TEST(ShadingTests, StopsVisibilityRaysBeforeTheEmitterAfterOffsetting) {
     auto const ray = surface.spawnRayTo(target, {});
     auto const emitterDistance = (target.y() - ray.origin.y()) / ray.direction.y();
     EXPECT_LT(ray.maxDistance, emitterDistance);
-    EXPECT_NEAR((ray.origin + ray.direction * emitterDistance - target).norm(), 0.0F, 1.0e-6F);
+    EXPECT_NEAR((ray(emitterDistance) - target).norm(), 0.0F, 1.0e-6F);
 
     auto const wall = flux::SurfaceInteraction{
         .position = {1.0F, 0.9999F, 0.0F},
         .geometricNormal = {-1.0F, 0.0F, 0.0F},
     };
     auto const grazing = wall.spawnRayTo({0.5F, 1.0F, 0.0F}, {0.0F, 1.0F, 0.0F});
-    EXPECT_LT((grazing.origin + grazing.direction * grazing.maxDistance).y(), 1.0F - 1.0e-5F);
+    EXPECT_LT(grazing(grazing.maxDistance).y(), 1.0F - 1.0e-5F);
 
     auto const infinite = surface.spawnRay(d.normalize());
     EXPECT_EQ(infinite.maxDistance, std::numeric_limits<float>::max());
