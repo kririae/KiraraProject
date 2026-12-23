@@ -12,7 +12,9 @@
 
 namespace {
 [[nodiscard]] KIRA_DEVICE __forceinline__ flux::PathState startPath(std::uint32_t index) noexcept {
-    return flux::PathState::fromCameraRay(sampleCameraRay(index));
+    flux::Sampler::Impl sampler;
+    auto const cameraRay{sampleCameraRay(index, sampler)};
+    return flux::PathState::fromCameraRay(cameraRay, sampler);
 }
 
 /// \brief What one path vertex asks of the shadow ray.

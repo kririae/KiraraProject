@@ -48,7 +48,8 @@ constexpr auto bsdfDispatcher = BSDF::Dispatcher{.types = allBSDFTypes};
 constexpr auto edfDispatcher = EDF::Dispatcher{.types = edfTypeBit(EDFType::Constant)};
 
 void traceGuides(
-    EmbreeLaunchParams const &params, CameraRaySample const &camera, Spectrum &albedo, Vec3f &normal
+    EmbreeLaunchParams const &params, CameraRay const &cameraRay, Sampler::Impl const &sampler,
+    Spectrum &albedoSum, Vec3f &normalSum
 ) noexcept {
     auto const integrator = GuideIntegrator{
         .maxDepth = params.integrator.maxDepth,
@@ -56,21 +57,24 @@ void traceGuides(
         .bsdfDispatcher = bsdfDispatcher,
         .edfDispatcher = edfDispatcher,
     };
-    auto state = GuideState{camera};
+
+    auto state = GuideState{cameraRay, sampler};
     while (state.depth < integrator.maxDepth) {
         EmbreeContext::Hit hit;
         if (!params.scene.intersect(state.ray, hit)) {
             integrator.onMiss<EmbreeEvaluator>(state, params.scene.lightSampler.table.envMap);
             break;
         }
+
         auto const isect = params.scene.makeSurfaceInteraction(state.ray, hit);
         if (!integrator.onSurfaceHit<EmbreeEvaluator>(
                 state, params.scene.table, isect, hit.preliminary.distance
             ))
             break;
     }
-    albedo = albedo + state.albedo;
-    normal = normal + state.normal;
+
+    albedoSum = albedoSum + state.albedo;
+    normalSum = normalSum + state.normal;
 }
 } // namespace
 
@@ -88,16 +92,18 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
     auto const writesColor = params.film.hasChannel<ColorChannel>();
 
     for (std::uint32_t batchIndex = 0; batchIndex < params.batchSize; ++batchIndex) {
-        auto const camera = sampleCameraRay(
-            params.camera, params.sampler, pixel, params.getSampleIndex(batchIndex), resolution,
-            params.targetSamples
+        auto sampler = params.sampler;
+        sampler.startPixelSample(
+            pixel, params.getSampleIndex(batchIndex), resolution, params.targetSamples
         );
+        auto const cameraRay = sampleCameraRay(params.camera, sampler, pixel, resolution);
+
         if (params.film.hasGuides())
-            traceGuides(params, camera, albedoSum, normalSum);
+            traceGuides(params, cameraRay, sampler, albedoSum, normalSum);
         if (!params.film.hasPathOutputs())
             continue;
 
-        auto state = PathState::fromCameraRay(camera);
+        auto state = PathState::fromCameraRay(cameraRay, sampler);
 
         while (state.active) {
             EmbreeContext::Hit hit;

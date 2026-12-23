@@ -25,8 +25,8 @@ struct GuideState {
     Vec3f normal{};
 
 public:
-    KIRA_HOST_DEVICE explicit GuideState(CameraRaySample const &camera) noexcept
-        : ray(camera.ray), footprint(camera.footprint), sampler(camera.sampler) {}
+    KIRA_HOST_DEVICE GuideState(CameraRay const &cameraRay, Sampler::Impl const &sampler) noexcept
+        : ray(cameraRay.ray), footprint(cameraRay.footprint), sampler(sampler) {}
 };
 
 /// \brief Resolves denoising features along a specular chain.
