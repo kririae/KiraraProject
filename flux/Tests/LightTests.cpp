@@ -155,9 +155,7 @@ TEST(LightTests, KeepsImageEnvironmentPDFConsistent) {
     EXPECT_NEAR(sample.pdf, expectedPdf, 1.0e-6F);
     EXPECT_NEAR(light.pdf(sample.wi), expectedPdf, 1.0e-6F);
 
-    float fusedPdf;
-    auto const value = light.evalAndPdf<UVTextureEvaluator>(sample.wi, fusedPdf);
-    EXPECT_NEAR(fusedPdf, expectedPdf, 1.0e-6F);
+    auto const value = light.eval<UVTextureEvaluator>(sample.wi);
     EXPECT_NEAR(value.x(), 0.3F, 1.0e-6F);
     EXPECT_NEAR(value.y(), 0.25F, 1.0e-6F);
     EXPECT_EQ(value.z(), 0.0F);
