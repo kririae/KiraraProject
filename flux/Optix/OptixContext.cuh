@@ -55,9 +55,10 @@ KIRA_DEVICE inline bool OptixContext::Impl::intersect(
 
     std::uint32_t const primitiveIndex{optixHitObjectGetInstanceId()};
 #endif
-    auto const &primitive = table.getPrimitive(primitiveIndex);
 
     if (shaderReorder) {
+        auto const &primitive = table.getPrimitive(primitiveIndex);
+
         // Sort by the SBT record, then by the slot of a shader BSDF. Every other hit hints 0.
         auto const hint = primitive.hasBSDF() ? getShaderBSDFSlot(primitive.getBSDFIndex()) : 0U;
         optixReorder(hint, shaderBSDFSlotBits);
