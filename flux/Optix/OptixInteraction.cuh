@@ -28,7 +28,7 @@ template <typename GeometryImpl, typename TransformNormalFn>
     auto const shadingNormal = transformNormalToWorld(geomIntr.shadingNormal).normalize();
 
     return {
-        .position = ray.origin + ray.direction * preliminary.distance,
+        .position = ray(preliminary.distance),
         .geometricNormal = geometricNormal,
         .shadingNormal = faceForward(shadingNormal, geometricNormal),
         .uv = geomIntr.uv,
