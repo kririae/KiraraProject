@@ -72,11 +72,8 @@ SdfPath const meshPath{"/mesh"};
 SdfPath const lightPath{"/light"};
 SdfPath const materialPath{"/material"};
 
-/// Returns a perspective camera that looks down -Z from \p z.
-HdContainerDataSourceHandle makeCamera(double z) {
-    GfMatrix4d transform{1.0};
-    transform.SetTranslate(GfVec3d{0.0, 0.0, z});
-
+/// Returns a perspective camera with \p transform.
+HdContainerDataSourceHandle makeCamera(GfMatrix4d const &transform) {
     return HdRetainedContainerDataSource::New(
         HdCameraSchema::GetSchemaToken(),
         HdCameraSchema::Builder()
@@ -93,6 +90,13 @@ HdContainerDataSourceHandle makeCamera(double z) {
             .SetMatrix(HdRetainedTypedSampledDataSource<GfMatrix4d>::New(transform))
             .Build()
     );
+}
+
+/// Returns a perspective camera that looks down -Z from \p z.
+HdContainerDataSourceHandle makeCamera(double z) {
+    GfMatrix4d transform{1.0};
+    transform.SetTranslate(GfVec3d{0.0, 0.0, z});
+    return makeCamera(transform);
 }
 
 /// Returns a mesh with one quad of the vertices \p indices of \p points.
@@ -471,12 +475,19 @@ protected:
         state_->SetCamera(camera);
     }
 
-    /// Moves the camera along Z. Adding the prim again does not dirty the camera.
-    void moveCamera(double z) {
-        scene_->AddPrims({{cameraPath, HdPrimTypeTokens->camera, makeCamera(z)}});
+    /// Replaces the camera transform. Adding the prim again does not dirty the camera.
+    void setCamera(GfMatrix4d const &transform) {
+        scene_->AddPrims({{cameraPath, HdPrimTypeTokens->camera, makeCamera(transform)}});
         scene_->DirtyPrims({{cameraPath, HdXformSchema::GetDefaultLocator()}});
         syncIndex();
         useCamera();
+    }
+
+    /// Moves the camera along Z.
+    void moveCamera(double z) {
+        GfMatrix4d transform{1.0};
+        transform.SetTranslate(GfVec3d{0.0, 0.0, z});
+        setCamera(transform);
     }
 
     /// Binds a new, unallocated buffer to \p aovName besides the bound ones.
@@ -664,6 +675,35 @@ TEST_F(RenderTests, WritesTheClipDepthOfTheHitsAndTheFarPlaneWhereNothingIsHit) 
             continue;
         ASSERT_NEAR(depths[pixel], quadDepth, 1e-6F) << "pixel " << pixel;
     }
+    depth->Unmap();
+}
+
+TEST_F(RenderTests, ScalesClipDepthByTheWorldToViewTransform) {
+    auto *const depth = bindBuffer(HdAovTokens->depth);
+    ASSERT_TRUE(depth->Allocate({width, height, 1}, HdFormatFloat32, false));
+    // Rotated +90 degrees around Y and scaled by 0.01 at x = 0.5, looking along -X at the x = 0
+    // quad so view z is -50 while worldToView[2][2] is 0.
+    setCamera(
+        GfMatrix4d{
+            0.0, 0.0, -0.01, 0.0, 0.0, 0.01, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 1.0
+        }
+    );
+    scene_->AddPrims({
+        {meshPath, HdPrimTypeTokens->mesh,
+         makeMesh(
+             VtVec3fArray{
+                 {0.0F, -1.0F, 1.0F}, {0.0F, -1.0F, -1.0F}, {0.0F, 1.0F, -1.0F}, {0.0F, 1.0F, 1.0F}
+             }
+         )},
+    });
+
+    executeToConvergence();
+
+    auto const viewProj = state_->GetWorldToViewMatrix() * state_->GetProjectionMatrix();
+    auto const expected =
+        static_cast<float>(viewProj.Transform(GfVec3d{0.0, 0.0, 0.0})[2] * 0.5 + 0.5);
+    auto const *const depths = static_cast<float const *>(depth->Map());
+    EXPECT_NEAR(depths[(height / 2) * width + width / 2], expected, 1e-6F);
     depth->Unmap();
 }
 
