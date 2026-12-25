@@ -85,6 +85,38 @@ candidate than in the anchor give a `WARN`. `bench.py` exits `0` on `PASS` or
 Use `bench.py snapshot` for a single-binary archived pass on the `perf`
 or `correctness` suite.
 
+### External scenes
+
+[ExternalPerfCases.toml](ExternalPerfCases.toml) adds 24 local configurations of
+ten scenes to `snapshot --suite perf` and `abba`. The default catalog works
+without this collection.
+
+Keep the scene packages, their provenance and the sibling `edits/` directory
+together outside the checkout. Set `FLUX_SCENE_ROOT` to the absolute path of the
+collection root. Link it once per worktree on Linux.
+
+```sh
+ln -sT "${FLUX_SCENE_ROOT:?set the collection root}" flux/Tests/Fixtures/External
+```
+
+From the repository root, render Crown.
+
+```sh
+tests=flux/Tests/Integration
+uv run --frozen --project "$tests" python "$tests/bench.py" snapshot \
+    --build-dir build/flux --extra-cases "$tests/ExternalPerfCases.toml" --case crown
+```
+
+Repeat `--case` to select more scenes. Without a case filter the runner includes
+the built-in cases, which may need `--ensure-references`. The external cases have
+no reference error limits. A passing snapshot checks rendering and image
+validity. The daylight and plates setups reuse the Villa and Veach scenes.
+
+`@mk` forbids suspension, even if the scene specifies `wavefront = true`.
+`@wf` allows a path to suspend before sampling a shader BSDF. The `modes` of a
+case list `wf` only if the scene has a shader BSDF. Without one, both modes run
+the same code, so the external scenes list `mk` alone.
+
 ## Dashboard
 
 `bench.py` regenerates `<store>/index.html` after each published run. You can
