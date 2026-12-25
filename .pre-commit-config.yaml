@@ -71,3 +71,13 @@ repos:
         additional_dependencies: [markdown-it-py==4.2.0]
         pass_filenames: false
         always_run: true
+
+  - repo: local
+    hooks:
+      - id: test-scripts
+        name: test the scripts of the hooks
+        entry: python -m unittest discover -s scripts/tests
+        language: python
+        additional_dependencies: [markdown-it-py==4.2.0]
+        pass_filenames: false
+        files: ^scripts/
