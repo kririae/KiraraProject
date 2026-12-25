@@ -538,7 +538,7 @@ TEST(OptixPipelineTests, DenoisesIntoTheDenoisedColorAndLeavesTheColorAlone) {
     EXPECT_EQ(std::vector(color.begin(), color.end()), noisy);
     auto const denoised = film.getChannel<flux::DenoisedColorChannel>();
     EXPECT_TRUE(std::ranges::any_of(denoised, [](flux::Spectrum const &value) {
-        return value != flux::Spectrum{};
+        return !(value == flux::Spectrum{});
     }));
 }
 
