@@ -878,6 +878,9 @@ TEST(OptixShaderTests, CompilesMaterialXShaderWithVectorZeroConstantThroughNvrtc
     EXPECT_NE(result.instance->spec.source.find("const float3 "), std::string::npos);
     EXPECT_NE(result.instance->spec.source.find("float3(0, 0, 0)"), std::string::npos);
 
+    if (!flux::test::hasCudaDevice())
+        GTEST_SKIP() << "No CUDA device is available";
+
     flux::OptixDeviceSession const session{0};
     flux::OptixShaderCompiler const compiler;
     auto const compiled = compiler.compile(result.instance->spec.source);
