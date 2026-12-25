@@ -16,6 +16,7 @@ Before you act, raise each problem that would change the work, such as a false p
 
 ## Decide
 
+- Before you choose a research question or decide which investigation to fund next, follow [research](.agents/skills/research/SKILL.md).
 - Before you design a change, or choose its structure, follow [design](.agents/skills/design/SKILL.md).
 - Before you name an entity, such as a type, a function, a variable, a file, or a test, follow [naming](.agents/skills/naming/SKILL.md).
 - Before you gather facts from code, documents, or other repositories, or send a scout to gather them, follow [survey](.agents/skills/survey/SKILL.md).
