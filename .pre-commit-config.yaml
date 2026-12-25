@@ -83,3 +83,13 @@ repos:
         additional_dependencies: [markdown-it-py==4.2.0]
         pass_filenames: false
         files: ^scripts/
+
+  - repo: local
+    hooks:
+      - id: warn-mixed-tests
+        name: warn when commits touch unit tests
+        entry: scripts/warn-mixed-tests.py
+        language: python
+        pass_filenames: true
+        require_serial: true
+        verbose: true
