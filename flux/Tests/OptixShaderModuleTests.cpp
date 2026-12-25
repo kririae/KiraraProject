@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "TestUtils.h"
 #include "flux/Optix/OptixMegaKernelIr.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixPipelineCompileOptions.h"
@@ -68,6 +69,9 @@ public IEDF makeEDF(uint* words, ShadingContext ctx) { return EmptyEDF(); }
 } // namespace
 
 TEST(OptixShaderModule, HasABSDFProgramGroup) {
+    if (!flux::test::hasCudaDevice())
+        GTEST_SKIP() << "No CUDA device is available";
+
     Device const device;
     flux::OptixShaderCompiler const compiler;
 
@@ -78,6 +82,9 @@ TEST(OptixShaderModule, HasABSDFProgramGroup) {
 }
 
 TEST(OptixShaderModule, TwoSourcesThatDifferOnlyByACommentLinkIntoOnePipeline) {
+    if (!flux::test::hasCudaDevice())
+        GTEST_SKIP() << "No CUDA device is available";
+
     Device const device;
     flux::OptixShaderCompiler const compiler;
 
@@ -117,6 +124,9 @@ TEST(OptixShaderModule, TwoSourcesThatDifferOnlyByACommentLinkIntoOnePipeline) {
 }
 
 TEST(OptixShaderPool, AddBuildsAModuleForEachOfSeveralShaders) {
+    if (!flux::test::hasCudaDevice())
+        GTEST_SKIP() << "No CUDA device is available";
+
     Device const device;
     flux::ShaderAssetPool assetPool;
     std::vector<flux::Ref<flux::ShaderAsset const>> assets;

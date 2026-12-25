@@ -51,7 +51,7 @@ struct SampleImageTexture {
 
 class OptixImageTextureTests : public testing::Test {
 protected:
-    void SetUp() override {
+    static void SetUpTestSuite() {
         if (!flux::test::hasCudaMemoryPoolSupport())
             GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
     }
