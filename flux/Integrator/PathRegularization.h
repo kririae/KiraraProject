@@ -9,7 +9,7 @@
 namespace flux {
 /// \brief Limits the sharpness of glossy lobes after low-density scattering events.
 class PathRegularization {
-    float minBSDFPdf_{std::numeric_limits<float>::infinity()};
+    float minBSDFPdf_{std::numeric_limits<float>::max()};
 
 public:
     KIRA_HOST_DEVICE void update(BSDFSample const &sample) noexcept {

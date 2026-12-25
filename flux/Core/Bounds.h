@@ -11,8 +11,8 @@ namespace flux {
 ///
 /// The default box is empty.
 struct Bounds3f {
-    Vec3f lower{std::numeric_limits<float>::infinity()};
-    Vec3f upper{-std::numeric_limits<float>::infinity()};
+    Vec3f lower{std::numeric_limits<float>::max()};
+    Vec3f upper{std::numeric_limits<float>::lowest()};
 
 public:
     [[nodiscard]] bool operator==(Bounds3f const &) const = default;
