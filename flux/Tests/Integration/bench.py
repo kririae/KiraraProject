@@ -1087,8 +1087,9 @@ def _run_cold_probes(
 
 def cmd_abba(args: argparse.Namespace) -> int:
     store = args.store.expanduser().resolve()
+    extra_cases = args.extra_cases.expanduser().resolve() if args.extra_cases else None
     policy, cases, correctness_by_id = load_perf_catalog(
-        extra_cases_path=args.extra_cases.expanduser().resolve() if args.extra_cases else None,
+        extra_cases_path=extra_cases,
         case_ids=args.case,
         blocks_override=args.blocks,
         mode_filter=args.mode,
@@ -1167,6 +1168,8 @@ def cmd_abba(args: argparse.Namespace) -> int:
             policy=policy,
             case_records=case_records,
         )
+        if extra_cases is not None:
+            run_record["extra_cases"] = str(extra_cases)
         _publish_run(store, ws.run_stage, run_id, run_record, no_report=args.no_report)
 
     print(format_summary_table(run_record), flush=True)

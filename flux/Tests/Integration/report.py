@@ -82,6 +82,9 @@ def build_rerun_command(
     anchor_name = (run.get("anchor") or {}).get("name")
     if isinstance(anchor_name, str) and anchor_name:
         argv.extend(["--anchor", anchor_name])
+    extra_cases = run.get("extra_cases")
+    if isinstance(extra_cases, str) and extra_cases:
+        argv.extend(["--extra-cases", extra_cases])
     for case_id in noisy_case_ids:
         argv.extend(["--case", case_id])
     tag = run.get("tag")
