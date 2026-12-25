@@ -1,5 +1,6 @@
 #include "flux/Hydra/Renderer.h"
 
+#include <pxr/base/gf/vec3d.h>
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
@@ -27,9 +28,10 @@ struct ClipDepthTerms {
 
 /// \brief Writes the clip depths of \p depths to \p clipDepths, with the terms of a projection.
 ///
-/// The view-space z of a pixel is -x / y, and its clip depth is (P22 z + P32) / (P23 z + P33)
-/// mapped from [-1, 1] to [0, 1]. Scaling both terms by y leaves one division. A pixel without a
-/// hit has x = y = 0, and its miss flag added to both terms gives 0.5 / 1 + 0.5 = 1.
+/// A pixel has world depth x / y and clip depth (P22 z + P32) / (P23 z + P33) mapped from [-1, 1]
+/// to [0, 1], with z = -s * x / y for the view-z scale s in \p terms. Scaling both terms by y
+/// leaves one division. A pixel without a hit has x = y = 0, and its miss flag added to both terms
+/// gives 0.5 / 1 + 0.5 = 1.
 void toClipDepths(
     ClipDepthTerms terms, std::span<flux::Vec2f const> depths, float *__restrict clipDepths
 ) {
@@ -44,16 +46,20 @@ void toClipDepths(
     }
 }
 
-/// \brief Converts \p depths to the depths of Hydra's depth AOV, which \p projection maps to
-/// [0, 1].
+/// \brief Converts \p depths to the depths of Hydra's depth AOV, which \p worldToView and
+/// \p projection map to [0, 1].
 ///
 /// A pixel that no sample hit is at the far plane, 1.
-[[nodiscard]] std::vector<float>
-toClipDepths(std::span<flux::Vec2f const> depths, pxr::GfMatrix4d const &projection) {
+[[nodiscard]] std::vector<float> toClipDepths(
+    std::span<flux::Vec2f const> depths, pxr::GfMatrix4d const &worldToView,
+    pxr::GfMatrix4d const &projection
+) {
+    auto const viewZScale =
+        pxr::GfVec3d{worldToView[0][2], worldToView[1][2], worldToView[2][2]}.GetLength();
     auto const terms = ClipDepthTerms{
-        .numeratorX = static_cast<float>(-0.5 * projection[2][2]),
+        .numeratorX = static_cast<float>(-0.5 * projection[2][2] * viewZScale),
         .numeratorY = static_cast<float>(0.5 * projection[3][2]),
-        .denominatorX = static_cast<float>(-projection[2][3]),
+        .denominatorX = static_cast<float>(-projection[2][3] * viewZScale),
         .denominatorY = static_cast<float>(projection[3][3]),
     };
 
@@ -66,14 +72,16 @@ toClipDepths(std::span<flux::Vec2f const> depths, pxr::GfMatrix4d const &project
 
 void writeChannel(
     HdFLuxRenderBuffer &buffer, flux::Film const &film, flux::FilmChannels channel,
-    pxr::GfMatrix4d const &projection
+    HdFLuxRenderSpec::View const &view
 ) {
     switch (channel) {
     case flux::FilmChannels::Color: buffer.Write(film.getChannel<flux::ColorChannel>()); return;
     case flux::FilmChannels::Normal: buffer.Write(film.getChannel<flux::NormalChannel>()); return;
     case flux::FilmChannels::Albedo: buffer.Write(film.getChannel<flux::AlbedoChannel>()); return;
     case flux::FilmChannels::Depth:
-        buffer.Write(toClipDepths(film.getChannel<flux::DepthChannel>(), projection));
+        buffer.Write(
+            toClipDepths(film.getChannel<flux::DepthChannel>(), view.worldToView, view.projection)
+        );
         return;
     case flux::FilmChannels::ObjectId:
         buffer.Write(film.getChannel<flux::ObjectIdChannel>());
@@ -250,7 +258,7 @@ void HdFLuxRenderer::writeOutputs(HdFLuxSampleSchedule::Publication publication)
         }
 
         auto const channel = output.channel == flux::FilmChannels::Color ? color : output.channel;
-        writeChannel(*output.buffer, accumulation_->film, channel, spec_.view->projection);
+        writeChannel(*output.buffer, accumulation_->film, channel, *spec_.view);
     }
 }
 
