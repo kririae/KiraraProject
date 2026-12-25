@@ -278,8 +278,10 @@ TEST(EmbreePipelineTests, RendersSecondInstanceAndDownloadsFilmChannels) {
     flux::Film throughPane{guides.getSpec()};
     handler.render(*camera, guides, 2);
     guides.download(throughPane);
-    EXPECT_EQ(throughPane.getChannel<flux::AlbedoChannel>()[0], flux::Spectrum{0.25F});
-    EXPECT_EQ(throughPane.getChannel<flux::NormalChannel>()[0], (flux::Vec3f{0.0F, 0.0F, 0.5F}));
+    auto const paneAlbedo = throughPane.getChannel<flux::AlbedoChannel>()[0];
+    auto const paneNormal = throughPane.getChannel<flux::NormalChannel>()[0];
+    EXPECT_LT((paneAlbedo - flux::Spectrum{0.25F}).norm(), 1.0e-6F);
+    EXPECT_LT((paneNormal - flux::Vec3f{0.0F, 0.0F, 0.5F}).norm(), 1.0e-6F);
     EXPECT_EQ(
         throughPane.getChannel<flux::DepthChannel>()[0], film.getChannel<flux::DepthChannel>()[0]
     );

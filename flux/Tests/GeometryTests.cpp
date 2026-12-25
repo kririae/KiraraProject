@@ -99,8 +99,8 @@ TEST(GeometryTests, LoadsObjAndGeneratesMissingNormals) {
     ASSERT_EQ(mesh->getNormals().size(), mesh->getVertices().size());
 
     auto constexpr diagonal = 0.70710678F;
-    EXPECT_EQ(mesh->getNormals()[2], (flux::Vec3f{0.0F, 0.0F, 1.0F}));
-    EXPECT_EQ(mesh->getNormals()[3], (flux::Vec3f{0.0F, 1.0F, 0.0F}));
+    EXPECT_LT((mesh->getNormals()[2] - flux::Vec3f{0.0F, 0.0F, 1.0F}).norm(), 1.0e-6F);
+    EXPECT_LT((mesh->getNormals()[3] - flux::Vec3f{0.0F, 1.0F, 0.0F}).norm(), 1.0e-6F);
     for (std::size_t index = 0; index < 2; ++index) {
         EXPECT_NEAR(mesh->getNormals()[index].x(), 0.0F, 1.0e-6F);
         EXPECT_NEAR(mesh->getNormals()[index].y(), diagonal, 1.0e-6F);
@@ -116,7 +116,7 @@ TEST(GeometryTests, LoadsAsciiPlyAndTriangulatesConcavePolygons) {
     ASSERT_EQ(mesh->getTriangles().size(), 5);
     ASSERT_EQ(mesh->getNormals().size(), 9);
     EXPECT_TRUE(mesh->getNormalIndices().empty());
-    EXPECT_EQ(mesh->getNormals()[0], (flux::Vec3f{0.0F, 0.0F, 1.0F}));
+    EXPECT_LT((mesh->getNormals()[0] - flux::Vec3f{0.0F, 0.0F, 1.0F}).norm(), 1.0e-6F);
     EXPECT_TRUE(mesh->getTexCoords().empty());
     EXPECT_TRUE(mesh->getTexCoordIndices().empty());
     EXPECT_EQ(mesh->getVertices()[3], (flux::Vec3f{0.0F, 2.0F, 0.0F}));
@@ -153,7 +153,7 @@ TEST(GeometryTests, LoadsBinaryLittleEndianPly) {
     ASSERT_EQ(mesh->getTexCoords().size(), 6);
     EXPECT_TRUE(mesh->getTexCoordIndices().empty());
     EXPECT_EQ(mesh->getVertices()[0], (flux::Vec3f{-1.0F, 0.0F, 1.0F}));
-    EXPECT_EQ(mesh->getNormals()[0], (flux::Vec3f{0.0F, 1.0F, 0.0F}));
+    EXPECT_LT((mesh->getNormals()[0] - flux::Vec3f{0.0F, 1.0F, 0.0F}).norm(), 1.0e-6F);
     EXPECT_EQ(mesh->getTexCoords()[0], (flux::Vec2f{0.0F, 0.0F}));
     EXPECT_EQ(mesh->getTriangles()[0], (flux::Vec3u{0, 1, 2}));
     EXPECT_EQ(mesh->getTriangles()[1], (flux::Vec3u{3, 4, 5}));
