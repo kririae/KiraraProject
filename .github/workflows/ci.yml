@@ -2,82 +2,142 @@ name: CI
 
 on:
   push:
-    branches: ["main"]
+    branches: [main]
   pull_request:
-    branches: ["main"]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
-  build-gcc:
-    name: Build and Test (GCC)
-    runs-on: ubuntu-latest
+  lint:
+    name: Lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
+          persist-credentials: false
 
-      - name: Install build tools
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y gcc g++ ninja-build
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      - name: Configure CMake
-        run: |
-          gcc --version
-          cmake --version
-          cmake -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Debug -DKRR_BUILD_TESTS=ON
+      - name: Run the pre-commit hooks
+        run: uvx pre-commit@4.6.0 run --all-files --show-diff-on-failure
 
-      - name: Build
-        run: cmake --build build -j $(nproc)
+  build:
+    name: Build and Test (${{ matrix.compiler }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
 
-      - name: Run ctest
-        run: ctest --test-dir build --output-on-failure
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: GCC
+            os: ubuntu-26.04
+            cc: gcc-15
+            cxx: g++-15
+            triplet: x64-linux-release
+          - compiler: Clang
+            os: ubuntu-26.04
+            cc: clang-21
+            cxx: clang++-21
+            triplet: x64-linux-release
+          - compiler: MSVC
+            os: windows-2025-vs2026
+            cc: cl
+            cxx: cl
+            triplet: x64-windows-release
 
-  build-clang:
-    name: Build and Test (Clang)
-    runs-on: ubuntu-latest
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CMAKE_CUDA_COMPILER_LAUNCHER: ccache
+      CUDAARCHS: "86"
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/build/vcpkg-archives,readwrite
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
+          fetch-depth: 0
+          submodules: true
+          persist-credentials: false
 
-      - name: Install build tools
+      - name: Install CUDA on Linux
+        if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y clang ninja-build
+          wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64/cuda-keyring_1.1-1_all.deb
+          sudo dpkg -i cuda-keyring_1.1-1_all.deb
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cuda-nvcc-13-4 cuda-nvrtc-dev-13-4 autoconf-archive libxt-dev nasm
+          echo /usr/local/cuda-13.4/bin >> "$GITHUB_PATH"
 
-      - name: Configure CMake
+      - name: Provide a stub of the CUDA driver on Linux
+        if: runner.os == 'Linux'
+        run: sudo ln -s /usr/local/cuda-13.4/lib64/stubs/libcuda.so /usr/lib/x86_64-linux-gnu/libcuda.so.1
+
+      - name: Install CUDA on Windows
+        if: runner.os == 'Windows'
         run: |
-          clang --version
-          cmake --version
-          cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DKRR_BUILD_TESTS=ON
+          $url = "https://developer.download.nvidia.com/compute/cuda/13.4.3/network_installers/cuda_13.4.3_windows_x86_64_network.exe"
+          Invoke-WebRequest $url -OutFile cuda.exe
+          $packages = "nvcc", "crt", "nvvm", "nvptxcompiler", "thrust", "cudart", "nvrtc", "nvrtc_dev" | ForEach-Object { "${_}_13.4" }
+          $installer = Start-Process ./cuda.exe -ArgumentList (@("-s") + $packages) -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "The CUDA installer failed with exit code $($installer.ExitCode)" }
+          "$env:ProgramFiles/NVIDIA GPU Computing Toolkit/CUDA/v13.4/bin" >> $env:GITHUB_PATH
+
+      - uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
+        with:
+          key: ${{ matrix.compiler }}
+          save: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Read the version of the runner image
+        id: image
+        shell: bash
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the vcpkg packages
+        id: vcpkg
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/vcpkg-archives
+          key: vcpkg-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg/**') }}-${{ steps.image.outputs.version }}
+          restore-keys: vcpkg-${{ matrix.triplet }}-
+
+      - name: Configure
+        run: >
+          cmake --preset flux
+          -D CMAKE_C_COMPILER=${{ matrix.cc }}
+          -D CMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -D VCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
+          -D VCPKG_HOST_TRIPLET=${{ matrix.triplet }}
+
+      - name: Save the vcpkg packages
+        if: steps.vcpkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/vcpkg-archives
+          key: ${{ steps.vcpkg.outputs.cache-primary-key }}
 
       - name: Build
-        run: cmake --build build -j $(nproc)
+        run: cmake --build --preset flux
 
-      - name: Run ctest
-        run: ctest --test-dir build --output-on-failure
+      - name: Test without a GPU
+        if: runner.os == 'Linux'
+        run: ctest --test-dir build/flux --output-on-failure --no-tests=error --parallel --timeout 120 --exclude-regex '\.optix$'
 
-  build-msvc:
-    name: Build and Test (MSVC)
-    runs-on: windows-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Configure CMake
-        run: |
-          cmake --version
-          cmake -B build -A x64 -DKRR_BUILD_TESTS=ON
-
-      - name: Build
-        run: cmake --build build --config Debug --parallel
-
-      - name: Run ctest
-        run: ctest --test-dir build -C Debug --output-on-failure
+      - name: Test KIRA without a CUDA driver
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build/flux --output-on-failure --no-tests=error --parallel --timeout 120 --tests-regex '^kira\.'
