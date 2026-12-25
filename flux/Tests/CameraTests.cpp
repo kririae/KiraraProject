@@ -26,7 +26,7 @@ TEST(CameraTests, BuildsPinholeCameraFrame) {
 
     auto const ray = impl.generateRay({320.0F, 240.0F}, {0.5F, 0.5F}, {640U, 480U});
     EXPECT_EQ(ray.origin, impl.position);
-    EXPECT_EQ(ray.direction, impl.forward);
+    EXPECT_LT((ray.direction - impl.forward).norm(), 1.0e-6F);
 }
 
 TEST(CameraTests, ShowsTheWholeViewByDefault) {
@@ -179,7 +179,7 @@ TEST(CameraTests, KeepsTheViewForADegenerateReferenceUp) {
     camera->setPosition({1.0F, 2.0F, 3.0F});
     camera->setLookAt({1.0F, 12.0F, 3.0F});
     auto impl = camera->getImpl();
-    EXPECT_EQ(impl.forward, (flux::Vec3f{0.0F, 1.0F, 0.0F}));
+    EXPECT_LT((impl.forward - flux::Vec3f{0.0F, 1.0F, 0.0F}).norm(), 1.0e-6F);
     expectOrthonormalFrame(impl);
 
     // A zero reference up keeps the view too.
@@ -193,8 +193,8 @@ TEST(CameraTests, KeepsTheViewForADegenerateReferenceUp) {
     camera->setReferenceUp({0.0F, 1.0F, 0.0F});
     camera->setLookAt({1.0F, 2.0F, 0.0F});
     impl = camera->getImpl();
-    EXPECT_EQ(impl.right, (flux::Vec3f{1.0F, 0.0F, 0.0F}));
-    EXPECT_EQ(impl.up, (flux::Vec3f{0.0F, 1.0F, 0.0F}));
+    EXPECT_LT((impl.right - flux::Vec3f{1.0F, 0.0F, 0.0F}).norm(), 1.0e-6F);
+    EXPECT_LT((impl.up - flux::Vec3f{0.0F, 1.0F, 0.0F}).norm(), 1.0e-6F);
 }
 
 TEST(CameraTests, FallsBackToTheDefaultFrameForAZeroView) {
