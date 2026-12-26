@@ -222,16 +222,13 @@ public:
 
         /// \brief Applies a BSDF sample at the current surface.
         ///
+        /// Replaces what \p state carries from the previous vertex, even if the path ends here.
+        ///
         /// \param wi World-space direction toward the next path vertex.
         KIRA_HOST_DEVICE void onSurfaceHit(
             PathState &state, SurfaceInteraction const &isect, Vec3f const &wi,
             BSDFSample const &sample
         ) const noexcept {
-            if (sample.pdf <= 0.0F || sample.weight.norm2() == 0.0F) {
-                state.active = false;
-                return;
-            }
-
             state.prevLightCtx = {
                 .position = isect.position,
                 .normal = isect.geometricNormal,
@@ -244,7 +241,7 @@ public:
             state.eta *= sample.eta;
             ++state.depth;
 
-            if (state.throughput.hmax() == 0.0F) {
+            if (sample.pdf <= 0.0F || state.throughput.hmax() == 0.0F) {
                 state.active = false;
                 return;
             }
