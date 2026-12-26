@@ -11,6 +11,7 @@
 #include "flux/Core/HostBuffer.h"
 #include "flux/Core/Math.h"
 #include "flux/Core/Object.h"
+#include "flux/Core/Ray.h"
 
 namespace flux {
 class Primitive;
@@ -22,7 +23,7 @@ class TriangleMesh;
 /// After a sync that throws nothing, \c primitives_ holds one primitive per element of
 /// \c instanceTransforms_ when \c geometry_ is non-null, and none otherwise. Primitive \c i has
 /// the geometry \c geometry_, the transform <tt>transform_ * instanceTransforms_[i]</tt>, and the
-/// visibility and material of the mesh.
+/// visibility, ray visibility, and material of the mesh.
 class HdFLuxMesh final : public pxr::HdMesh {
 public:
     explicit HdFLuxMesh(pxr::SdfPath const &id);
@@ -54,6 +55,8 @@ private:
     flux::Ref<flux::TriangleMesh const> geometry_;
 
     pxr::GfMatrix4d transform_{1.0};
+
+    flux::RayVisibility rayVisibility_{flux::RayVisibility::All};
 
     pxr::VtMatrix4dArray instanceTransforms_;
 
