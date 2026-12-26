@@ -9,6 +9,7 @@
 
 #include "flux/Core/Math.h"
 #include "flux/Core/Object.h"
+#include "flux/Core/Ray.h"
 #include "flux/Optix/DeletionQueue.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixUtils.h"
@@ -35,6 +36,7 @@ public:
         std::array<float, 12> transform{
             1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F,
         };
+        RayVisibility visibility{RayVisibility::All};
     };
 
     OptixIas(DeletionQueue &deletionQueue, cudaMemPool_t pool) noexcept

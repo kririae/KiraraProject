@@ -129,10 +129,10 @@ struct EmbreeContext::Impl {
     LightSampler lightSampler{};
 
 public:
-    /// \brief Finds the closest intersection of \p ray.
-    [[nodiscard]] bool intersect(Ray const &ray, Hit &hit) const noexcept;
+    /// \brief Finds the closest instance visible to \p ray under \p visibility.
+    [[nodiscard]] bool intersect(Ray const &ray, Hit &hit, RayVisibility visibility) const noexcept;
 
-    /// \brief Returns whether \p ray reaches its endpoint without obstruction.
+    /// \brief Returns whether the shadow ray reaches its endpoint without obstruction.
     [[nodiscard]] bool isVisible(Ray const &ray) const noexcept;
 
     /// \brief Returns the world-space interaction at \p hit.

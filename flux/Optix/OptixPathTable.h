@@ -71,6 +71,7 @@ private:
             std::uint32_t depth;
             bool active;
             bool prevDelta;
+            RayVisibility visibility;
         } path;                              // (7)
         PreliminaryIntersection preliminary; // (8)
     };
@@ -133,7 +134,8 @@ public:
                 .footprint = state.footprint,
                 .depth = state.depth,
                 .active = state.active,
-                .prevDelta = state.prevDelta
+                .prevDelta = state.prevDelta,
+                .visibility = state.visibility
             }
         }; // (7)
         at(Preliminary, slot) = Packet{.preliminary = hit.preliminary}; // (8)
@@ -169,6 +171,7 @@ public:
             .depth = path.depth,
             .active = path.active,
             .prevDelta = path.prevDelta,
+            .visibility = path.visibility,
         };
     }
 };
