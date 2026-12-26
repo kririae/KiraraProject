@@ -7,11 +7,11 @@
 #include "flux/Scene/Context.h"
 #include "flux/Scene/LightSampler.h"
 #include "flux/Shading/EDF.h"
-#include "kira/Assertions.h"
 
 namespace flux {
 void LightTableData::build(
-    Context const &context, std::optional<float> envMapPower, std::uint32_t maxSlots
+    Context const &context, float sceneRadius, std::optional<float> envMapPower,
+    std::uint32_t maxSlots
 ) {
     clear();
 
@@ -19,18 +19,23 @@ void LightTableData::build(
     maxSlots = std::min(maxSlots, LightPowerDistribution::maxLightCount);
 
     // Size the arrays.
-    auto const contextLights = context.getObjects<Light>();
+    auto const points{context.getObjects<PointLight>()};
+    auto const distantLights{context.getObjects<DistantLight>()};
     auto const contextPrimitives = context.getObjects<Primitive>();
     auto const numPrimitives = context.getIndexLimit<Primitive>();
-    lights.points.reserve(contextLights.size());
+    lights.points.reserve(points.size());
+    lights.distantLights.reserve(distantLights.size());
+    auto const capacity{
+        points.size() + distantLights.size() + numPrimitives + envMapPower.has_value()
+    };
     lights.primVolumeScales.assign(numPrimitives, 0.0F);
-    slots.handles.reserve(contextLights.size() + numPrimitives);
+    slots.handles.reserve(capacity);
     slots.primSlots.assign(numPrimitives, invalidSlot);
 
     std::vector<float> powers;
-    powers.reserve(contextLights.size() + numPrimitives);
+    powers.reserve(capacity);
     std::vector<LightBounds> boundedLights;
-    boundedLights.reserve(contextLights.size() + numPrimitives);
+    boundedLights.reserve(points.size() + numPrimitives);
     std::size_t numDropped = 0;
     auto const addSlot = [&](LightHandle handle, float power) {
         if (slots.handles.size() >= maxSlots) {
@@ -52,36 +57,31 @@ void LightTableData::build(
 
     if (envMapPower)
         slots.envMapSlot = addSlot({.type = LightType::EnvMap, .index = 0}, *envMapPower);
-    slots.firstBoundedSlot = static_cast<std::uint32_t>(slots.handles.size());
-    for (auto const &light : contextLights) {
-        switch (light->getType()) {
-        case LightType::Point: {
-            auto point = light.dynamicCast<PointLight const>();
-            KIRA_ASSERT(point, "LightTableData: light type does not match its host implementation");
+    for (auto const &light : distantLights) {
+        auto const index{static_cast<std::uint32_t>(lights.distantLights.size())};
+        lights.distantLights.push_back(light->getImpl());
+        addSlot({.type = LightType::Distant, .index = index}, light->estimatePower(sceneRadius));
+    }
 
-            auto const pointIndex = static_cast<std::uint32_t>(lights.points.size());
-            auto const impl = point->getImpl();
-            lights.points.push_back(impl);
-            (void)addBoundedSlot(
-                {.type = LightType::Point, .index = pointIndex},
-                {
-                    .bounds = {.lower = impl.position, .upper = impl.position},
-                    .normalBounds = {},
-                    .power = point->estimatePower(),
-                }
-            );
-            break;
-        }
-        case LightType::EnvMap: break;
-        case LightType::Primitive:
-        case LightType::Count: KIRA_ASSERT(false, "LightTableData: unsupported light type"); break;
-        }
+    slots.firstBoundedSlot = static_cast<std::uint32_t>(slots.handles.size());
+    for (auto const &point : points) {
+        auto const index{static_cast<std::uint32_t>(lights.points.size())};
+        auto const impl{point->getImpl()};
+        lights.points.push_back(impl);
+        addBoundedSlot(
+            {.type = LightType::Point, .index = index},
+            {
+                .bounds = {.lower = impl.position, .upper = impl.position},
+                .normalBounds = {},
+                .power = point->estimatePower(),
+            }
+        );
     }
 
     // Assign slots to primitives that are lights, in Context ID order. An emitter past
     // the cap stays reachable by BSDF sampling, where MIS weights it one.
     for (auto const &primitive : contextPrimitives) {
-        if (!primitive->isLight())
+        if (!primitive->isLight() || primitive->getVisibility() == RayVisibility::Camera)
             continue;
 
         auto const index = context.getIndex<Primitive>(primitive->getContextId());
@@ -124,6 +124,7 @@ void LightTableData::build(
 
 void LightTableData::clear() noexcept {
     lights.points.clear();
+    lights.distantLights.clear();
     lights.primVolumeScales.clear();
     slots.handles.clear();
     slots.cdf.clear();
@@ -143,6 +144,7 @@ LightSampler LightTableData::getLightSampler() const noexcept {
         .handles = slots.handles.data(),
         .primSlots = slots.primSlots.data(),
         .envMapSlot = slots.envMapSlot,
+        .hasDistantLights = !lights.distantLights.empty(),
         .power =
             {
                 .cdf = slots.cdf.data(),

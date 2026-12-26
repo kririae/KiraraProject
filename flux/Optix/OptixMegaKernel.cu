@@ -239,11 +239,11 @@ private:
     if (!candidate.valid)
         return ShadowQuery{};
     return ShadowQuery{
-        .ray = directLight.type == flux::LightType::EnvMap
+        .ray = directLight.isInfinite()
                    ? isect.spawnRay(directLight.wi)
                    : isect.spawnRayTo(directLight.position, directLight.normal),
         .contribution = candidate.contribution,
-        .mask = 255U,
+        .mask = static_cast<unsigned int>(flux::RayVisibility::Secondary),
     };
 }
 
@@ -288,7 +288,8 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
             hadRay ? path.getRay() : flux::Ray{.origin = {}, .direction = {0.0F, 0.0F, 1.0F}}
         };
         flux::OptixContext::Impl::Hit hit;
-        bool hitSurface{params.scene.intersect(ray, hit, params.shaderReorder, hadRay ? 255U : 0U)};
+        unsigned int const mask{hadRay ? static_cast<unsigned int>(path.visibility) : 0U};
+        bool hitSurface{params.scene.intersect(ray, hit, params.shaderReorder, mask)};
 
         // (3) Suspension or miss
         if (hitSurface && shouldSuspend(path, hit)) {

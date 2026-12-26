@@ -44,6 +44,7 @@ void OptixLightSampler::sync(
     Context const &context, OptixImageTextureTable imageTextures, float sceneRadius
 ) {
     points_.clear();
+    distantLights_.clear();
     primVolumeScales_.clear();
     envMap_.clear();
     handles_.clear();
@@ -79,7 +80,8 @@ void OptixLightSampler::sync(
             *envMap, envMapDistribution_ ? &*envMapDistribution_ : nullptr, sceneRadius
         );
 
-    table_.build(context, envMapPower);
+    table_.build(context, sceneRadius, envMapPower);
+    distantLights_.copyFromHost(table_.lights.distantLights, deletionQueue_);
     points_.copyFromHost(table_.lights.points, deletionQueue_);
     primVolumeScales_.copyFromHost(table_.lights.primVolumeScales, deletionQueue_);
     handles_.copyFromHost(table_.slots.handles, deletionQueue_);
@@ -167,12 +169,14 @@ LightSampler OptixLightSampler::getImpl() const noexcept {
         .table =
             {
                 .points = points_.data(),
+                .distantLights = distantLights_.data(),
                 .primVolumeScales = primVolumeScales_.data(),
                 .envMap = envMap_.data(),
             },
         .handles = handles_.data(),
         .primSlots = primSlots_.data(),
         .envMapSlot = table_.slots.envMapSlot,
+        .hasDistantLights = !table_.lights.distantLights.empty(),
         .power =
             {
                 .cdf = cdf_.data(),

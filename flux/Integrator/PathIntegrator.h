@@ -61,6 +61,7 @@ public:
     bool active{true};
     /// Whether the BSDF sample that produced \c rayDirection was discrete.
     bool prevDelta{};
+    RayVisibility visibility{RayVisibility::Camera};
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE static PathState
@@ -238,6 +239,8 @@ public:
             };
             state.prevBSDFPdf = sample.pdf;
             state.prevDelta = sample.isDelta();
+            if (!state.prevDelta)
+                state.visibility = RayVisibility::Secondary;
             state.regularization.update(sample);
             state.rayDirection = wi;
             state.throughput = state.throughput * sample.weight;

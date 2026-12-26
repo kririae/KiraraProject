@@ -59,7 +59,7 @@ void traceGuides(
     auto state = GuideState{camera};
     while (state.depth < integrator.maxDepth) {
         EmbreeContext::Hit hit;
-        if (!params.scene.intersect(state.ray, hit)) {
+        if (!params.scene.intersect(state.ray, hit, state.visibility)) {
             integrator.onMiss<EmbreeEvaluator>(state, params.scene.lightSampler.table.envMap);
             break;
         }
@@ -102,7 +102,7 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
         while (state.active) {
             EmbreeContext::Hit hit;
             auto const traced = state.getRay();
-            if (!params.scene.intersect(traced, hit)) {
+            if (!params.scene.intersect(traced, hit, state.visibility)) {
                 if (writesColor)
                     params.integrator.onMiss<EmbreeEvaluator>(state, params.scene);
                 else
@@ -168,7 +168,7 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
             if (!candidate.valid)
                 continue;
 
-            auto const shadowRay = directLight.type == LightType::EnvMap
+            auto const shadowRay = directLight.isInfinite()
                                        ? isect.spawnRay(directLight.wi)
                                        : isect.spawnRayTo(directLight.position, directLight.normal);
             if (params.scene.isVisible(shadowRay))

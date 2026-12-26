@@ -20,6 +20,7 @@
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/EnvMapLight.h"
+#include "flux/Scene/Light.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
@@ -106,6 +107,18 @@ LoadedScene loadTomlScene(FLuxCLIOptions const &options, std::filesystem::path c
     auto envMap = Ref<EnvMapLight>{};
     if (scene.contains("envmap"))
         envMap = tx.create<EnvMapLight>(scene.use_view("envmap"));
+
+    if (scene.contains("light")) {
+        auto lights{scene.use_array_view("light")};
+        for (std::size_t i{0}; i < lights.size(); ++i) {
+            auto props{lights.get_view(i)};
+            auto const type{props.use<std::string>("type")};
+            if (type == "distant")
+                (void)tx.create<DistantLight>(props);
+            else
+                LogWarn("Ignoring unsupported light type '{}'", type);
+        }
+    }
 
     auto camera = Camera::create(scene.use_view("camera"));
     auto filmProps = scene.use_view("film");

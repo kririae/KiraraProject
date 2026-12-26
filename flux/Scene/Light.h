@@ -6,7 +6,9 @@
 
 #include "flux/Core/EnumFlags.h"
 #include "flux/Core/Math.h"
+#include "flux/Core/MathUtils.h"
 #include "flux/Scene/RenderObject.h"
+#include "flux/Shading/Frame.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -15,13 +17,14 @@ enum class LightType : std::uint8_t {
     Point,
     Primitive,
     EnvMap,
+    Distant,
     Count,
 };
 
 /// \brief Identifies one concrete light in a backend scene.
 struct LightHandle {
     LightType type{};
-    /// Point-light index, primitive index, or zero for the environment map.
+    /// Index within the light type, or the primitive index for an emissive surface.
     std::uint32_t index{};
 
     [[nodiscard]] friend bool operator==(LightHandle const &, LightHandle const &) = default;
@@ -57,9 +60,13 @@ struct DirectLightSample {
     Vec3f normal{};
     /// Solid-angle density, or discrete mass for a delta light.
     float pdf{};
-    /// Whether the sampled light has a discrete directional distribution.
+    /// Whether the light has no competing BSDF sample.
     bool delta{};
     LightType type{LightType::Point};
+
+    [[nodiscard]] KIRA_HOST_DEVICE bool isInfinite() const noexcept {
+        return type == LightType::EnvMap || type == LightType::Distant;
+    }
 };
 
 /// \brief Host-side base for lights.
@@ -153,6 +160,79 @@ PointLight::Impl::sampleDirect(LightSamplingContext const &ctx) const noexcept {
 
 template <> inline constexpr bool isEnumFlags<PointLight::DirtyBits> = true;
 
+/// \brief Distant source with uniform irradiance across the scene.
+///
+/// \par Properties
+/// - \c direction points along the travel of light in world space.
+/// - \c irradiance is the RGB irradiance at normal incidence for each sampled direction.
+/// - \c angle is the full angular diameter in degrees, from 0 to 180.
+class DistantLight final : public Light {
+    friend class TXContext;
+
+public:
+    struct Impl;
+
+    enum class DirtyBits : std::uint32_t {
+        None = 0,
+        Direction = 1U << 0U,
+        Irradiance = 1U << 1U,
+        Angle = 1U << 2U,
+    };
+
+    /// \brief Returns the unit vector along which light travels.
+    [[nodiscard]] Vec3f const &getDirection() const noexcept { return direction_; }
+    void setDirection(Vec3f const &direction);
+
+    [[nodiscard]] Spectrum const &getIrradiance() const noexcept { return irradiance_; }
+    void setIrradiance(Spectrum const &irradiance);
+
+    [[nodiscard]] float getAngle() const noexcept { return angle_; }
+    void setAngle(float degrees);
+
+    [[nodiscard]] Impl getImpl() const noexcept;
+    [[nodiscard]] float estimatePower(float sceneRadius) const noexcept;
+
+private:
+    DistantLight(TXContext &tx, kira::Properties const &props);
+
+    Vec3f direction_{0.0F, -1.0F, 0.0F};
+    Spectrum irradiance_{1.0F, 1.0F, 1.0F};
+    float angle_{};
+};
+
+struct DistantLight::Impl {
+    Vec3f direction;
+    Spectrum irradiance;
+    float oneMinusCosHalfAngle;
+
+    /// \brief Averages the full irradiance over directions uniform in solid angle.
+    ///
+    /// Only direct sampling reaches this light. Its conditional mass stays one
+    /// even when the cone has a positive opening angle.
+    [[nodiscard]] KIRA_HOST_DEVICE DirectLightSample sampleDirect(Vec2f const &u) const noexcept;
+};
+
+KIRA_HOST_DEVICE inline DirectLightSample
+DistantLight::Impl::sampleDirect(Vec2f const &u) const noexcept {
+    Vec3f wi{-direction};
+    if (oneMinusCosHalfAngle > 0.0F) {
+        // The squared disk radius is uniform. Keep 1 - cos(theta) for narrow cones.
+        Vec2f const disk{uniformSampleDisk(u)};
+        float const offset{disk.norm2() * oneMinusCosHalfAngle};
+        float const scale{std::sqrt(oneMinusCosHalfAngle * (2.0F - offset))};
+        wi = Frame{wi}.toWorld({disk.x() * scale, disk.y() * scale, 1.0F - offset});
+    }
+    return {
+        .radiance = irradiance,
+        .wi = wi,
+        .pdf = 1.0F,
+        .delta = true,
+        .type = LightType::Distant,
+    };
+}
+
+template <> inline constexpr bool isEnumFlags<DistantLight::DirtyBits> = true;
+
 static_assert(std::is_standard_layout_v<DirectLightSample>);
 static_assert(std::is_trivially_copyable_v<DirectLightSample>);
 static_assert(std::is_standard_layout_v<LightHandle>);
@@ -163,4 +243,6 @@ static_assert(std::is_standard_layout_v<LightSamplingContext>);
 static_assert(std::is_trivially_copyable_v<LightSamplingContext>);
 static_assert(std::is_standard_layout_v<PointLight::Impl>);
 static_assert(std::is_trivially_copyable_v<PointLight::Impl>);
+static_assert(std::is_standard_layout_v<DistantLight::Impl>);
+static_assert(std::is_trivially_copyable_v<DistantLight::Impl>);
 } // namespace flux

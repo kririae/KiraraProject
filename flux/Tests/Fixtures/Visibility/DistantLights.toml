@@ -1,0 +1,48 @@
+[camera]
+position = [-2.0, 0.0, 2.0]
+look_at = [0.0, 0.0, 0.0]
+fov = 3.0
+
+[film]
+resolution = [8, 8]
+
+[integrator]
+max_depth = 2
+light_sampler = "tree"
+
+[envmap]
+scale = [1.0, 0.0, 0.0]
+
+[[light]]
+type = "distant"
+direction = [1.0, 0.0, -1.0]
+irradiance = [0.0, 0.0, 3.14159265]
+angle = 0.0
+
+# The whole green cone clears the panel. Its mean cosine is (4/5) * (1 + cos(45°)) / 2.
+[[light]]
+type = "distant"
+direction = [-3.0, 0.0, -4.0]
+irradiance = [0.0, 3.14159265, 0.0]
+angle = 90.0
+
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/CheckerPlane.ply"
+bsdf = { type = "diffuse", R = 1.0 }
+
+# This panel blocks the blue sun and replaces part of the sky with identical red radiance.
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/CheckerPlane.ply"
+transform = [0.5, 0.0, 0.0, -1.0, 0.0, -0.5, 0.0, 0.0, 0.0, 0.0, -0.5, 1.0]
+visibility = "secondary"
+light = { type = "area", emission = [1.0, 0.0, 0.0] }
+
+# The camera-only panel overlaps the green cone without casting a shadow or lighting the receiver.
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/CheckerPlane.ply"
+transform = [0.5, 0.0, 0.0, 0.75, 0.0, -0.5, 0.0, 0.0, 0.0, 0.0, -0.5, 0.5]
+visibility = "camera"
+light = { type = "area", emission = [0.0, 0.0, 1.0] }

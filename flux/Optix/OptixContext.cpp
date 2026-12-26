@@ -477,6 +477,7 @@ void OptixContext::pImpl::buildIas() {
             .gas = gases.at(primitive.getGeometryIndex()),
             .sbtOffset = OptixSbt::getInstanceOffset(bsdfType, GeometryType::TriangleMesh),
             .transform = table.transforms[index],
+            .visibility = primitive.visibility,
         });
     }
 

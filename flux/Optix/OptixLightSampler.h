@@ -75,6 +75,7 @@ private:
 
     // Per-light data.
     DeviceBuffer<PointLight::Impl> points_{getStream(), pool_};
+    DeviceBuffer<DistantLight::Impl> distantLights_{getStream(), pool_};
     DeviceBuffer<float> primVolumeScales_{getStream(), pool_};
     DeviceBuffer<EnvMapLight::Impl> envMap_{getStream(), pool_};
 

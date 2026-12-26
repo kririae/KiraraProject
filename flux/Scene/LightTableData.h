@@ -19,7 +19,8 @@ struct LightSampler;
 struct LightTable {
     /// Point lights by point-light index.
     PointLight::Impl const *points{};
-    /// Volume scale of each primitive, by primitive index.
+    DistantLight::Impl const *distantLights{};
+    /// Volume scales for direct light sampling, by primitive index.
     float const *primVolumeScales{};
     EnvMapLight::Impl const *envMap{};
 };
@@ -32,9 +33,9 @@ struct LightTableData final : private Noncopyable {
     struct {
         /// Point lights in Context ID order.
         std::vector<PointLight::Impl> points;
+        std::vector<DistantLight::Impl> distantLights;
 
-        /// \c Primitive::getVolumeScale of each primitive by primitive index, or zero for a
-        /// primitive that is not a light.
+        /// Volume scale of each emitter visible to secondary rays, by primitive index.
         std::vector<float> primVolumeScales;
     } lights;
 
@@ -72,12 +73,12 @@ struct LightTableData final : private Noncopyable {
 public:
     /// \brief Rebuilds the light data from \p context.
     ///
-    /// Every primitive for which \c Primitive::isLight is true is a light. At most \p maxSlots
+    /// Camera-only emitters keep their EDF without entering the sampler. At most \p maxSlots
     /// lights get a slot, and emitting primitives lose theirs first. \p maxSlots is bounded by
     /// \c LightPowerDistribution::maxLightCount. \p envMapPower is empty when no
     /// environment map is active.
     void build(
-        Context const &context, std::optional<float> envMapPower,
+        Context const &context, float sceneRadius, std::optional<float> envMapPower,
         std::uint32_t maxSlots = LightPowerDistribution::maxLightCount
     );
 
