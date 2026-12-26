@@ -70,7 +70,7 @@ private:
             PackedRayFootprint footprint;
             std::uint32_t depth;
             bool active;
-            bool prevDelta;
+            bool prevBSDFDelta;
         } path;                              // (7)
         PreliminaryIntersection preliminary; // (8)
     };
@@ -133,7 +133,7 @@ public:
                 .footprint = state.footprint,
                 .depth = state.depth,
                 .active = state.active,
-                .prevDelta = state.prevDelta
+                .prevBSDFDelta = state.prevBSDFDelta
             }
         }; // (7)
         at(Preliminary, slot) = Packet{.preliminary = hit.preliminary}; // (8)
@@ -168,7 +168,7 @@ public:
             .footprint = path.footprint,
             .depth = path.depth,
             .active = path.active,
-            .prevDelta = path.prevDelta,
+            .prevBSDFDelta = path.prevBSDFDelta,
         };
     }
 };
