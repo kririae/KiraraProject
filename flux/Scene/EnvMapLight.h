@@ -74,13 +74,6 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum eval(Vec3f const &w, float angle = 0.0F) const noexcept;
 
     template <typename Evaluator>
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum evalAndPdf(Vec3f const &w, float &pdf) const noexcept;
-
-    template <typename Evaluator>
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
-    evalAndPdf(Vec3f const &w, float angle, float &pdf) const noexcept;
-
-    template <typename Evaluator>
     [[nodiscard]] KIRA_HOST_DEVICE DirectLightSample
     sampleDirect(LightSamplingContext const &ctx, Vec2f u) const noexcept;
 

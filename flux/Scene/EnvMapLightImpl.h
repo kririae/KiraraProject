@@ -99,22 +99,6 @@ EnvMapLight::Impl::eval(Vec3f const &w, float angle) const noexcept {
 }
 
 template <typename Evaluator>
-KIRA_HOST_DEVICE inline Spectrum
-EnvMapLight::Impl::evalAndPdf(Vec3f const &w, float &pdfValue) const noexcept {
-    return evalAndPdf<Evaluator>(w, 0.0F, pdfValue);
-}
-
-template <typename Evaluator>
-KIRA_HOST_DEVICE inline Spectrum
-EnvMapLight::Impl::evalAndPdf(Vec3f const &w, float angle, float &pdfValue) const noexcept {
-    auto const localW = toLocal(w);
-    auto const uv = directionToUV(localW);
-    auto const sinTheta = std::sqrt(localW.x() * localW.x() + localW.y() * localW.y());
-    pdfValue = pdfUV(uv, sinTheta);
-    return evalUV<Evaluator>(uv, angle, sinTheta);
-}
-
-template <typename Evaluator>
 KIRA_HOST_DEVICE inline DirectLightSample
 EnvMapLight::Impl::sampleDirect(LightSamplingContext const &ctx, Vec2f u) const noexcept {
     (void)ctx;

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <type_traits>
 
@@ -12,21 +10,10 @@
 #include "flux/Sampling/SamplerImpl.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightSampler.h"
-#include "flux/Scene/LightSamplingImpl.h"
-#include "flux/Scene/Primitive.h"
 #include "flux/Scene/RenderObject.h"
-#include "flux/Shading/BSDF.h"
-#include "flux/Shading/EDF.h"
-#include "flux/Shading/Interaction.h"
 #include "kira/Compiler.h"
 
 namespace flux {
-/// \brief Candidate contribution awaiting a visibility test.
-struct DirectLightCandidate {
-    Spectrum contribution{};
-    bool valid{};
-};
-
 /// \brief State carried by one path between radiance traversals.
 ///
 /// \verbatim
@@ -60,16 +47,16 @@ public:
     /// Whether another radiance vertex should be processed.
     bool active{true};
     /// Whether the BSDF sample that produced \c rayDirection was discrete.
-    bool prevDelta{};
+    bool prevBSDFDelta{};
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE static PathState
-    fromCameraRay(CameraRaySample const &sample) noexcept {
+    fromCameraRay(CameraRay const &cameraRay, Sampler::Impl const &sampler) noexcept {
         return {
-            .sampler = sample.sampler,
-            .rayDirection = sample.ray.direction,
-            .prevLightCtx = {.position = sample.ray.origin},
-            .footprint = sample.footprint,
+            .sampler = sampler,
+            .rayDirection = cameraRay.ray.direction,
+            .prevLightCtx = {.position = cameraRay.ray.origin},
+            .footprint = cameraRay.footprint,
         };
     }
 
@@ -91,10 +78,7 @@ class PathIntegrator final : public RenderObject {
     friend class TXContext;
 
 public:
-    /// \brief Advances one path between traversal calls.
-    ///
-    /// Renderer backends own traversal and scheduling. This type handles the
-    /// transport steps shared by those backends.
+    /// \brief The transport of a path, with light sampling and BSDF sampling combined by MIS.
     struct Impl {
         /// Maximum number of path vertices.
         ///
@@ -121,140 +105,24 @@ public:
             return firstPdf / (firstPdf + secondPdf);
         }
 
-        /// \brief Terminates a path that escaped the scene.
-        KIRA_HOST_DEVICE void onMiss(PathState &state) const noexcept { state.active = false; }
-
-        /// \brief Adds environment emission and terminates an escaped path.
-        template <typename Evaluator, typename BackendContext>
-        KIRA_HOST_DEVICE void
-        onMiss(PathState &state, BackendContext const &backend) const noexcept {
-            auto const *envMap = backend.lightSampler.table.envMap;
-            if (!envMap || state.depth >= maxDepth) {
-                state.active = false;
-                return;
-            }
-
-            auto radiance = Spectrum{};
-            auto weight = 1.0F;
-            auto const coneAngle = state.footprint.unpack().angle();
-            if (state.depth > 0 && !state.prevDelta) {
-                float envMapPdf;
-                radiance = envMap->template evalAndPdf<Evaluator>(
-                    state.rayDirection, coneAngle, envMapPdf
-                );
-                auto const selectPmf = backend.lightSampler.pmf(
-                    state.prevLightCtx, {.type = LightType::EnvMap, .index = 0}
-                );
-                weight = misWeight(state.prevBSDFPdf, selectPmf * envMapPdf);
-            } else
-                radiance = envMap->template eval<Evaluator>(state.rayDirection, coneAngle);
-
-            state.radiance = state.radiance + state.throughput * radiance * weight;
-            state.active = false;
-        }
+        /// \brief Adds the emission of the environment, and ends the path.
+        template <typename Evaluator, typename Scene>
+        KIRA_HOST_DEVICE void onMiss(PathState &path, Scene const &scene) const noexcept;
 
         [[nodiscard]] KIRA_HOST_DEVICE bool canContinue(PathState const &state) const noexcept {
             return state.depth + 1 < maxDepth;
         }
 
-        /// \brief Terminates a surface path that has no scattering model.
-        KIRA_HOST_DEVICE void onSurfaceHit(PathState &state) const noexcept {
-            state.active = false;
-        }
-
-        /// \brief Samples one light for next-event estimation.
+        /// \brief Shades the surface that the path hits, and samples the next direction.
         ///
-        /// Light selection and the position on the light come from one 3D sample. The
-        /// returned PDF includes light selection.
-        template <typename Evaluator, typename BackendContext>
-        [[nodiscard]] KIRA_HOST_DEVICE DirectLightSample sampleDirectLight(
-            PathState &state, BackendContext const &backend, EDF::Dispatcher const &edfDispatcher,
-            LightSamplingContext const &ctx, bool hasEnvMap
-        ) const noexcept {
-            auto const u = state.sampler.get3D(SampleUse::Light, state.depth);
-            auto const uSelect = u.x();
-            auto const uLight = Vec2f{u.y(), u.z()};
-            return flux::sampleDirectLight<Evaluator>(
-                backend, edfDispatcher, ctx, uSelect, uLight, hasEnvMap
-            );
-        }
-
-        [[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE DirectLightCandidate
-        makeDirectLightCandidate(
-            Spectrum const &throughput, DirectLightSample const &lightSample,
-            BSDFEvaluation const &evaluation
-        ) const noexcept {
-            if (lightSample.pdf <= 0.0F || evaluation.value.norm2() == 0.0F)
-                return {};
-
-            auto mis = 1.0F;
-            if (!lightSample.delta)
-                mis = misWeight(lightSample.pdf, evaluation.pdf);
-            return {
-                .contribution =
-                    throughput * evaluation.value * lightSample.radiance * (mis / lightSample.pdf),
-                .valid = true,
-            };
-        }
-
-        /// \brief Adds emission at the current surface with the BSDF-sampling MIS weight.
-        ///
-        /// A shader EDF evaluates with zero texture derivatives.
-        template <typename Evaluator, typename BackendContext>
-        KIRA_HOST_DEVICE void onEmitterHit(
-            PathState &state, BackendContext const &backend, EDF::Dispatcher const &edfDispatcher,
-            Primitive::Impl const &prim, SurfaceInteraction const &isect, Vec3f const &wo
-        ) const noexcept {
-            if (!prim.hasEDF() || state.depth >= maxDepth)
-                return;
-
-            auto weight = 1.0F;
-            if (state.depth > 0 && !state.prevDelta) {
-                auto const lightPdf = backend.pdfDirectLight(state.prevLightCtx, isect);
-                weight = misWeight(state.prevBSDFPdf, lightPdf);
-            }
-
-            auto const emission = edfDispatcher.evaluate<Evaluator>(
-                backend.table.getEDF(prim.getEDFIndex()), isect, wo
-            );
-            state.radiance = state.radiance + state.throughput * emission * weight;
-        }
-
-        /// \brief Applies a BSDF sample at the current surface.
-        ///
-        /// Replaces what \p state carries from the previous vertex, even if the path ends here.
-        ///
-        /// \param wi World-space direction toward the next path vertex.
-        KIRA_HOST_DEVICE void onSurfaceHit(
-            PathState &state, SurfaceInteraction const &isect, Vec3f const &wi,
-            BSDFSample const &sample
-        ) const noexcept {
-            state.prevLightCtx = {
-                .position = isect.position,
-                .normal = isect.geometricNormal,
-            };
-            state.prevBSDFPdf = sample.pdf;
-            state.prevDelta = sample.isDelta();
-            state.regularization.update(sample);
-            state.rayDirection = wi;
-            state.throughput = state.throughput * sample.weight;
-            state.eta *= sample.eta;
-            ++state.depth;
-
-            if (sample.pdf <= 0.0F || state.throughput.hmax() == 0.0F) {
-                state.active = false;
-                return;
-            }
-
-            auto const continueProb = state.throughput.hmax() * state.eta * state.eta;
-            if (state.depth < rrDepth || continueProb >= 1.0F)
-                return;
-            if (state.sampler.get1D(SampleUse::Terminate, state.depth) >= continueProb) {
-                state.active = false;
-                return;
-            }
-            state.throughput = state.throughput / continueProb;
-        }
+        /// Returns the radiance that the path gains if nothing blocks \p shadowRay, even if the
+        /// path ends. \p shadowRay is valid only if the radiance is not black. The path carries
+        /// the data of this vertex even if the BSDF sample ends it.
+        /// \pre \p hit is the intersection of \c PathState::getRay with \p scene.
+        template <typename Evaluator, typename Scene, typename Hit>
+        [[nodiscard]] KIRA_HOST_DEVICE Spectrum onSurfaceHit(
+            PathState &path, Scene const &scene, Hit const &hit, Ray &shadowRay
+        ) const noexcept;
     };
 
     [[nodiscard]] Impl getImpl() const noexcept { return impl_; }
@@ -283,8 +151,6 @@ private:
     LightSamplerType lightSamplerType_;
 };
 
-static_assert(std::is_standard_layout_v<DirectLightCandidate>);
-static_assert(std::is_trivially_copyable_v<DirectLightCandidate>);
 static_assert(std::is_standard_layout_v<PathState>);
 static_assert(std::is_trivially_copyable_v<PathState>);
 static_assert(sizeof(PathState) <= 112, "PathState carry-over grew");

@@ -6,15 +6,17 @@
 #include "flux/Scene/TriangleMeshImpl.h"
 
 namespace {
-KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
+KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
     auto const &params = optixLaunchParams;
     auto const integrator = flux::GuideIntegrator{
         .maxDepth = params.guideMaxDepth,
         .filterGlossy = params.integrator.filterGlossy,
-        .bsdfDispatcher = params.bsdfDispatcher,
-        .edfDispatcher = params.edfDispatcher,
     };
-    auto state = flux::GuideState{sampleCameraRay(index)};
+
+    flux::Sampler::Impl sampler;
+    auto const cameraRay = sampleCameraRay(pathIndex, sampler);
+
+    auto state = flux::GuideState{cameraRay, sampler};
     while (state.depth < integrator.maxDepth) {
         flux::OptixContext::Impl::Hit hit;
         if (!params.scene.intersect(state.ray, hit, params.shaderReorder)) {
@@ -29,10 +31,10 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
             break;
     }
 
-    auto const pixel = params.getLaunchSample(index).pixel;
-    auto const weight = params.getSampleWeight();
-    params.film.accumulate<flux::AlbedoChannel>(pixel, state.albedo * weight);
-    params.film.accumulate<flux::NormalChannel>(pixel, state.normal * weight);
+    auto const pixel = params.getPixelSample(pathIndex).pixel;
+    auto const sampleWeight = params.getSampleWeight();
+    params.film.accumulate<flux::AlbedoChannel>(pixel, state.albedo * sampleWeight);
+    params.film.accumulate<flux::NormalChannel>(pixel, state.normal * sampleWeight);
 }
 } // namespace
 
@@ -42,9 +44,9 @@ extern "C" __global__ void __raygen__guides() { // NOLINT
     for (std::uint64_t slot = optixGetLaunchIndex().x; slot < optixLaunchParams.activePathCount;
          slot += optixGetLaunchDimensions().x) {
         auto const activeIndex = static_cast<std::uint32_t>(slot);
-        traceGuides(
-            optixLaunchParams.activePixels ? optixLaunchParams.getActivePathIndex(activeIndex)
-                                           : activeIndex
-        );
+        auto const pathIndex = optixLaunchParams.activePixels
+                                   ? optixLaunchParams.getActivePathIndex(activeIndex)
+                                   : activeIndex;
+        traceGuides(pathIndex);
     }
 }

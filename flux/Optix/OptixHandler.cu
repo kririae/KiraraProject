@@ -331,10 +331,13 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
 
     auto const launch = [&](OptixPathTable &output, std::uint32_t workItems) {
         auto const width{getLaunchSize(workItems)};
-        bool const drain{params.nextInputSlot && !params.nextCameraPath && width == workItems};
-        params.suspendedPaths = drain ? OptixPathTable::Impl{} : output.getImpl();
+        auto &next{params.surfaceHits.next};
+        bool const drain{
+            params.surfaceHits.curr.nextTicket && !params.nextCameraPath && width == workItems
+        };
+        next.paths = drain ? OptixPathTable::Impl{} : output.getImpl();
         if (drain)
-            params.outputKeys = nullptr;
+            next.sortKeys = nullptr;
 
         launchParams.copyFromHost({&params, 1}, deletionQueue);
         program.launch(stream, devicePointer(launchParams.data()), sizeof(params), width);
@@ -356,7 +359,7 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
     DeviceBuffer<std::uint32_t> keys{stream, pool};
     if (keyBits != 0) {
         keys.resize(capacity);
-        params.outputKeys = keys.data();
+        params.surfaceHits.next.sortKeys = keys.data();
     }
     auto pending{launch(first, params.nextCameraPath ? capacity : params.chunkCount)};
     if (pending == 0)
@@ -375,7 +378,7 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
         order.resize(pending);
         sortedKeys.resize(pending);
         launchLinearKernel(pending, InitializeSlots{slots.data()}, stream);
-        params.inputOrder = order.data();
+        params.surfaceHits.curr.slots = order.data();
     }
 
     auto const sortKeys = [&] {
@@ -402,13 +405,13 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
 
     // (3) Resume
     params.nextChunk = nullptr;
-    params.nextInputSlot = nextInputSlot.data();
+    params.surfaceHits.curr.nextTicket = nextInputSlot.data();
     auto *input{&first};
     auto *output{&second};
     while (pending != 0) {
         sortKeys();
         nextInputSlot.zero();
-        params.pathsToResume = input->getImpl();
+        params.surfaceHits.curr.paths = input->getImpl();
         pending = launch(*output, pending);
         input->clear();
         std::swap(input, output);
@@ -453,8 +456,11 @@ RenderStats OptixHandler::pImpl::render(
     // The stream orders normalization, parameter upload, and OptiX work.
     chunkCounter.zero();
     auto scene = optixContext.getImpl();
+    scene.table.bsdfDispatcher.types = moduleSpec.bsdfTypes;
+    scene.table.edfDispatcher.types = moduleSpec.edfTypes;
     scene.lightSampler.type = moduleSpec.lightSamplerType;
     scene.lightSampler.isEnvMapOnly = moduleSpec.isEnvMapOnly;
+    scene.lightSampler.hasEnvMap = moduleSpec.hasEnvMap;
 
     auto pathIntegrator = integrator;
     if (!film.hasChannel<ColorChannel>())
@@ -467,14 +473,6 @@ RenderStats OptixHandler::pImpl::render(
         .sampler = sampler,
         .integrator = pathIntegrator,
         .guideMaxDepth = integrator.maxDepth,
-        .bsdfDispatcher =
-            {
-                .types = moduleSpec.bsdfTypes,
-            },
-        .edfDispatcher =
-            {
-                .types = moduleSpec.edfTypes,
-            },
         .accumulatedSamples = accumulatedSamples,
         .sampleOffset = sampleOffset,
         .targetSamples = buffer.targetSamples,
@@ -490,7 +488,6 @@ RenderStats OptixHandler::pImpl::render(
         .chunkCount = chunkCount,
         .shaderReorder = moduleSpec.shaderReorder,
         .canSuspend = moduleSpec.canSuspend,
-        .hasEnvMap = moduleSpec.hasEnvMap,
     };
 
     if (film.hasPathOutputs() && params.canSuspend)

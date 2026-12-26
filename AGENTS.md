@@ -43,4 +43,4 @@ Before you act, raise each problem that would change the work, such as a false p
 ## Commit
 
 - Before you create, change, reorder, or land a commit, follow [commit](.agents/skills/commit/SKILL.md), and read [workflow](docs/workflow.md).
-- Before you create or remove a worktree, read [workflow](docs/workflow.md).
+- Before you create or remove a worktree, or open a pull request, read [workflow](docs/workflow.md).

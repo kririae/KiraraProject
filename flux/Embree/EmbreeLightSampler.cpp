@@ -91,6 +91,7 @@ LightSampler EmbreeLightSampler::getImpl() const noexcept {
         .primVolumeScales = tableData_.lights.primVolumeScales.data(),
         .envMap = envMap_ ? &*envMap_ : nullptr,
     };
+    sampler.hasEnvMap = envMap_.has_value();
     return sampler;
 }
 } // namespace flux

@@ -40,6 +40,12 @@ main=$(git worktree list --porcelain | sed -n "1s/^worktree //p")
 mkdir -p "$main/.scratch"
 ln -s "$main/.scratch" "$path/.scratch"
 
+# Share the external benchmark scenes, if the main worktree has them.
+scenes=flux/Tests/Fixtures/External
+if [[ -d $main/$scenes && -d $path/${scenes%/*} ]]; then
+    ln -s "$(readlink -f "$main/$scenes")" "$path/$scenes"
+fi
+
 # vcpkg never runs in the new worktree. Its submodule stays empty.
 options=(-DCMAKE_TOOLCHAIN_FILE="$toolchain" -DVCPKG_MANIFEST_INSTALL=OFF
          -DVCPKG_INSTALLED_DIR="$installed")

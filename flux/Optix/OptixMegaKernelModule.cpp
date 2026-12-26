@@ -108,14 +108,16 @@ void OptixMegaKernelModule::buildModule(std::span<char const> ir) {
         },
         OptixModuleCompileBoundValueEntry{
             .pipelineParamOffsetInBytes =
-                offsetof(OptixLaunchParams, bsdfDispatcher) + offsetof(BSDF::Dispatcher, types),
+                offsetof(OptixLaunchParams, scene) + offsetof(OptixContext::Impl, table) +
+                offsetof(SceneTable, bsdfDispatcher) + offsetof(BSDF::Dispatcher, types),
             .sizeInBytes = sizeof(spec_.bsdfTypes),
             .boundValuePtr = &spec_.bsdfTypes,
             .annotation = "Visible BSDF implementation mask",
         },
         OptixModuleCompileBoundValueEntry{
             .pipelineParamOffsetInBytes =
-                offsetof(OptixLaunchParams, edfDispatcher) + offsetof(EDF::Dispatcher, types),
+                offsetof(OptixLaunchParams, scene) + offsetof(OptixContext::Impl, table) +
+                offsetof(SceneTable, edfDispatcher) + offsetof(EDF::Dispatcher, types),
             .sizeInBytes = sizeof(spec_.edfTypes),
             .boundValuePtr = &spec_.edfTypes,
             .annotation = "Visible EDF implementation mask",
@@ -141,7 +143,9 @@ void OptixMegaKernelModule::buildModule(std::span<char const> ir) {
             .annotation = "Path suspension",
         },
         OptixModuleCompileBoundValueEntry{
-            .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, hasEnvMap),
+            .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, scene) +
+                                          offsetof(OptixContext::Impl, lightSampler) +
+                                          offsetof(LightSampler, hasEnvMap),
             .sizeInBytes = sizeof(spec_.hasEnvMap),
             .boundValuePtr = &spec_.hasEnvMap,
             .annotation = "Active environment map presence",

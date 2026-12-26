@@ -13,19 +13,22 @@ namespace flux {
 /// \brief Fraction of its length by which a visibility ray stops before its end.
 inline constexpr float shadowEpsilon = 1.0e-6F;
 
-/// \brief Ray traced by the renderer.
+/// \brief The points from \c minDistance to \c maxDistance along a direction.
 struct Ray {
-    /// Ray origin in world space.
     Vec3f origin;
 
-    /// *Normalized* ray direction in world space.
+    /// Unit direction, or zero for an empty ray.
     Vec3f direction;
 
-    /// Minimum trace distance.
     float minDistance{0.0F};
 
-    /// Maximum trace distance.
     float maxDistance{std::numeric_limits<float>::max()};
+
+public:
+    /// \brief Returns the point at \p distance.
+    [[nodiscard]] KIRA_HOST_DEVICE Vec3f operator()(float distance) const noexcept {
+        return origin + direction * distance;
+    }
 };
 
 /// \brief Offsets a surface point to avoid self-intersection.

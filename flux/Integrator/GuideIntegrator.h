@@ -25,8 +25,8 @@ struct GuideState {
     Vec3f normal{};
 
 public:
-    KIRA_HOST_DEVICE explicit GuideState(CameraRaySample const &camera) noexcept
-        : ray(camera.ray), footprint(camera.footprint), sampler(camera.sampler) {}
+    KIRA_HOST_DEVICE GuideState(CameraRay const &cameraRay, Sampler::Impl const &sampler) noexcept
+        : ray(cameraRay.ray), footprint(cameraRay.footprint), sampler(sampler) {}
 };
 
 /// \brief Resolves denoising features along a specular chain.
@@ -37,8 +37,6 @@ public:
 struct GuideIntegrator {
     std::uint32_t maxDepth;
     float filterGlossy;
-    BSDF::Dispatcher bsdfDispatcher;
-    EDF::Dispatcher edfDispatcher;
 
 public:
     template <typename Evaluator>
@@ -67,7 +65,7 @@ public:
                 state.regularization.computeMinMicrofacetAlpha(filterGlossy)
             );
             auto const u = state.sampler.get3D(SampleUse::Bsdf, state.depth);
-            result = bsdfDispatcher.sampleGuide<Evaluator>(
+            result = table.bsdfDispatcher.sampleGuide<Evaluator>(
                 table.getBSDF(primitive.getBSDFIndex()), ctx, frame.toLocal(-state.ray.direction),
                 u.x(), {u.y(), u.z()}
             );
@@ -78,7 +76,7 @@ public:
             if (primitive.hasEDF()) {
                 auto const &edf = table.getEDF(primitive.getEDFIndex());
                 addEmission(
-                    state, edfDispatcher.evaluate<Evaluator>(edf, isect, -state.ray.direction)
+                    state, table.edfDispatcher.evaluate<Evaluator>(edf, isect, -state.ray.direction)
                 );
             }
             return false;

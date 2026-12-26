@@ -34,26 +34,24 @@ struct SampledLight {
     float pmf{};
 };
 
-/// \brief Path vertex data used to select and sample lights.
+/// \brief The reference point from which lights are sampled, in world space.
 struct LightSamplingContext {
-    /// World-space receiving position.
     Vec3f position{};
-    /// World-space geometric normal at a surface vertex.
+    /// Geometric normal if the point lies on a surface, and zero otherwise.
     Vec3f normal{};
 };
 
-/// \brief Result of sampling incident radiance from one selected light.
+/// \brief Incident radiance sampled from a light at a reference point, in world space.
 ///
-/// \c wi points from the surface toward the light. A zero PDF marks an invalid
-/// sample. Scene sampling includes light selection in \c pdf.
+/// A zero PDF marks an invalid sample.
 struct DirectLightSample {
-    /// Incident radiance along \c wi.
+    /// Radiance from the light at the reference point, before visibility.
     Spectrum radiance{};
-    /// World-space direction from the surface toward the light.
+    /// Unit direction from the reference point toward the light.
     Vec3f wi{};
-    /// World-space target for Point and Primitive samples.
+    /// The sampled point. An environment map has none.
     Vec3f position{};
-    /// World-space geometric normal of the light's surface at \c position.
+    /// Geometric normal at \c position if the point lies on a surface, and zero otherwise.
     Vec3f normal{};
     /// Solid-angle density, or discrete mass for a delta light.
     float pdf{};
@@ -127,7 +125,7 @@ public:
     /// \brief Samples incident radiance at \p ctx.
     ///
     /// A point light has one discrete direction, so a valid sample has unit
-    /// conditional mass and \c delta set. A coincident receiving position
+    /// conditional mass and \c delta set. A coincident reference point
     /// produces an invalid sample.
     [[nodiscard]] KIRA_HOST_DEVICE DirectLightSample
     sampleDirect(LightSamplingContext const &ctx) const noexcept;

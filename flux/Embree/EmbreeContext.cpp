@@ -14,7 +14,6 @@
 #include "flux/Embree/EmbreeUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/GeometryImpl.h"
-#include "flux/Scene/LightSamplingImpl.h"
 #include "flux/Scene/TriangleMeshImpl.h"
 #include "flux/Shading/EDF.h"
 #include "kira/Anyhow.h"
@@ -276,7 +275,9 @@ EmbreeContext::Impl EmbreeContext::getImpl() const noexcept {
                 .geometries = geometryImpls_.data(),
                 .primitives = table_.primitives.data(),
                 .bsdfs = table_.bsdfs.data(),
+                .bsdfDispatcher = {.types = allBSDFTypes},
                 .edfs = table_.edfs.data(),
+                .edfDispatcher = {.types = edfTypeBit(EDFType::Constant)},
             },
         .transforms = table_.transforms.data(),
         .normalTransforms = normalTransforms_.data(),
@@ -335,7 +336,7 @@ EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) cons
     auto const geometricNormal =
         transformVec(normalTransform.data(), hit.geometricNormal).normalize();
     return {
-        .position = ray.origin + ray.direction * hit.preliminary.distance,
+        .position = ray(hit.preliminary.distance),
         .geometricNormal = geometricNormal,
         .shadingNormal = faceForward(
             transformVec(normalTransform.data(), shadingNormal).normalize(), geometricNormal
@@ -346,12 +347,6 @@ EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) cons
         .primitiveIndex = hit.primitiveIndex,
         .elementIndex = hit.preliminary.elementIndex,
     };
-}
-
-float EmbreeContext::Impl::pdfDirectLight(
-    LightSamplingContext const &ctx, SurfaceInteraction const &isect
-) const noexcept {
-    return flux::pdfDirectLight(*this, ctx, isect);
 }
 
 } // namespace flux

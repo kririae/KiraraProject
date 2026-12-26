@@ -1,4 +1,4 @@
-#include "flux/Integrator/PathIntegrator.h"
+#include "flux/Integrator/PathIntegratorImpl.h"
 #include "flux/Optix/OptixContext.cuh"
 #include "flux/Optix/OptixEvaluator.cuh"
 #include "flux/Optix/OptixInteraction.cuh"
@@ -7,29 +7,19 @@
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/FilmImpl.h"
 #include "flux/Scene/TriangleMeshImpl.h"
-#include "flux/Shading/BSDFImpl.h"
-#include "flux/Shading/Frame.h"
 
 namespace {
 [[nodiscard]] KIRA_DEVICE __forceinline__ flux::PathState startPath(std::uint32_t index) noexcept {
-    return flux::PathState::fromCameraRay(sampleCameraRay(index));
+    flux::Sampler::Impl sampler;
+    auto const cameraRay{sampleCameraRay(index, sampler)};
+    return flux::PathState::fromCameraRay(cameraRay, sampler);
 }
-
-/// \brief What one path vertex asks of the shadow ray.
-///
-/// A zero \c mask traces without visiting any instance, so a lane with no light candidate holds
-/// the traversal site without contributing anything. Such a lane leaves \c ray zeroed, which
-/// keeps it out of the continuation frame.
-struct ShadowQuery {
-    flux::Ray ray;
-    flux::Spectrum contribution;
-    unsigned int mask;
-};
 
 [[nodiscard]] KIRA_DEVICE bool
 shouldSuspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
     auto const &params{optixLaunchParams};
-    if (!params.canSuspend || !params.suspendedPaths.count || !params.integrator.canContinue(path))
+    if (!params.canSuspend || !params.surfaceHits.next.paths.count ||
+        !params.integrator.canContinue(path))
         return false;
 
     auto const &table{params.scene.table};
@@ -110,14 +100,15 @@ public:
     ///
     /// A full batch fits even if every path suspends. In a smaller table each lane
     /// keeps one slot in reserve and can refill only while there are spare slots.
-    /// \pre The lane owns the path. The launch meets the contract of \c suspendedPaths.
+    /// \pre The lane owns the path. The launch meets the contract of \c SurfaceHits::next.
     [[nodiscard]] KIRA_DEVICE Phase
     suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
         auto const &params{optixLaunchParams};
-        auto const &output{params.suspendedPaths};
+        auto const &next{params.surfaceHits.next};
+        auto const &output{next.paths};
         auto const ticket{output.append(pathIndex_, path, hit)};
-        if (params.outputKeys)
-            params.outputKeys[ticket] = getSortKey(hit);
+        if (next.sortKeys)
+            next.sortKeys[ticket] = getSortKey(hit);
 
         auto const spare{output.capacity - optixGetLaunchDimensions().x};
         bool const canRefill{output.capacity >= params.activePathCount || ticket < spare};
@@ -126,7 +117,8 @@ public:
     }
 
     [[nodiscard]] KIRA_DEVICE bool canResume() const noexcept {
-        return optixLaunchParams.canSuspend && optixLaunchParams.nextInputSlot && !inputExhausted_;
+        return optixLaunchParams.canSuspend && optixLaunchParams.surfaceHits.curr.nextTicket &&
+               !inputExhausted_;
     }
 
     /// \brief Claims an unshaded hit for a free lane and restores its path.
@@ -138,15 +130,16 @@ public:
         if (!canResume())
             return false;
 
-        auto const &input{params.pathsToResume};
-        auto const ticket{atomicAdd(params.nextInputSlot, 1ULL)};
+        auto const &curr{params.surfaceHits.curr};
+        auto const &input{curr.paths};
+        auto const ticket{atomicAdd(curr.nextTicket, 1ULL)};
         if (ticket >= *input.count) {
             inputExhausted_ = true;
             return false;
         }
 
         auto const index{static_cast<std::uint32_t>(ticket)};
-        auto const slot{params.inputOrder ? params.inputOrder[index] : index};
+        auto const slot{curr.slots ? curr.slots[index] : index};
         outPath = input.load(slot, params.sampler.type, pathIndex_, outHit);
         phase_ = Phase::Running;
         return true;
@@ -167,90 +160,28 @@ private:
     std::uint32_t pathIndex_{};
 };
 
-/// \brief Shades the vertex \p hit of path \p index and returns its shadow request.
-///
-/// Reaches no traversal site, so an early return here cannot desynchronize a warp: the caller
-/// traces the shadow ray either way.
-[[nodiscard]] KIRA_DEVICE __forceinline__ ShadowQuery shade(
-    flux::PathState &state, flux::OptixContext::Impl::Hit const &hit, std::uint32_t index
+/// \brief Writes the depth and the IDs of the surface that the camera ray of a path hits.
+KIRA_DEVICE __forceinline__ void writeFirstHit(
+    std::uint32_t pathIndex, flux::Ray const &ray, flux::OptixContext::Impl::Hit const &hit
 ) noexcept {
-    auto const sampleWeight = optixLaunchParams.getSampleWeight();
-
-    // NVCC generates a faster path when the unpacked footprint stays in this scope.
-    auto const &isect = optixLaunchParams.scene.makeSurfaceInteraction(state.getRay(), hit);
-    auto footprint = state.footprint.unpack();
-    footprint.propagate(hit.preliminary.distance);
-
-    auto const &primitive = optixLaunchParams.scene.table.getPrimitive(isect.primitiveIndex);
-    auto const isPrimary = state.depth == 0;
-    auto const wo = -state.rayDirection;
-    optixLaunchParams.integrator.onEmitterHit<OptixEvaluator>(
-        state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher, primitive, isect, wo
+    auto const &params{optixLaunchParams};
+    auto const pixel{params.getPixelSample(pathIndex).pixel};
+    auto const depth{params.camera.getDepth(ray(hit.preliminary.distance))};
+    params.film.accumulate<flux::DepthChannel>(
+        pixel, flux::Vec2f{depth, 1.0F} * params.getSampleWeight()
     );
-    if (isPrimary) {
-        auto const pixel = optixLaunchParams.getLaunchSample(index).pixel;
-        auto const depth = optixLaunchParams.camera.getDepth(isect.position);
-        optixLaunchParams.film.accumulate<flux::DepthChannel>(
-            pixel, flux::Vec2f{depth, 1.0F} * sampleWeight
-        );
-        if (optixLaunchParams.accumulatedSamples == 0 &&
-            index < optixLaunchParams.film.width * optixLaunchParams.film.height) {
-            optixLaunchParams.film.set<flux::ObjectIdChannel>(pixel, primitive.objectId);
-            optixLaunchParams.film.set<flux::InstanceIdChannel>(pixel, primitive.instanceId);
-        }
+
+    if (params.accumulatedSamples == 0 && pathIndex < params.film.width * params.film.height) {
+        auto const &primitive{params.scene.table.getPrimitive(hit.primitiveIndex)};
+        params.film.set<flux::ObjectIdChannel>(pixel, primitive.objectId);
+        params.film.set<flux::InstanceIdChannel>(pixel, primitive.instanceId);
     }
-    if (!primitive.hasBSDF() || !optixLaunchParams.integrator.canContinue(state)) {
-        optixLaunchParams.integrator.onSurfaceHit(state);
-        return ShadowQuery{};
-    }
-
-    auto const directLight = optixLaunchParams.integrator.sampleDirectLight<OptixEvaluator>(
-        state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher,
-        {.position = isect.position, .normal = isect.geometricNormal}, optixLaunchParams.hasEnvMap
-    );
-
-    auto const frame = flux::Frame{isect.shadingNormal};
-    auto const localWo = frame.toLocal(wo);
-    auto const localLightWi = frame.toLocal(directLight.wi);
-
-    // Split the sample before the BSDF dispatch. NVCC generates a much slower launch when the
-    // direction is built in the dispatched call's arguments.
-    auto const u = state.sampler.get3D(flux::SampleUse::Bsdf, state.depth);
-    auto const uLobe = u.x();
-    auto const uDirection = flux::Vec2f{u.y(), u.z()};
-    auto const &bsdf = optixLaunchParams.scene.table.getBSDF(primitive.getBSDFIndex());
-    auto const ctx = flux::makeShadingContext(
-        isect, state.rayDirection, footprint,
-        state.regularization.computeMinMicrofacetAlpha(optixLaunchParams.integrator.filterGlossy)
-    );
-    auto const result = optixLaunchParams.bsdfDispatcher.execute<OptixEvaluator>(
-        bsdf, ctx, localWo, localLightWi, directLight.pdf > 0.0F, uLobe, uDirection
-    );
-
-    auto const candidate = optixLaunchParams.integrator.makeDirectLightCandidate(
-        state.throughput, directLight, result.evaluation
-    );
-    optixLaunchParams.integrator.onSurfaceHit(
-        state, isect, frame.toWorld(result.sample.wi), result.sample
-    );
-    result.sample.scatterFootprint(footprint);
-    state.footprint = flux::PackedRayFootprint::pack(footprint);
-
-    if (!candidate.valid)
-        return ShadowQuery{};
-    return ShadowQuery{
-        .ray = directLight.type == flux::LightType::EnvMap
-                   ? isect.spawnRay(directLight.wi)
-                   : isect.spawnRayTo(directLight.position, directLight.normal),
-        .contribution = candidate.contribution,
-        .mask = 255U,
-    };
 }
 
 ///
 KIRA_DEVICE __forceinline__ void
 accumulateRadiance(std::uint32_t pathIndex, flux::Spectrum const &radiance) noexcept {
-    auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
+    auto const sample = optixLaunchParams.getPixelSample(pathIndex);
     flux::Spectrum *colorTarget{optixLaunchParams.film.channels.get<flux::ColorChannel>().data};
     if (optixLaunchParams.classAColor != nullptr &&
         flux::isAdaptiveClassASample(sample.accumulatedSampleIndex))
@@ -290,15 +221,15 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
         flux::OptixContext::Impl::Hit hit;
         bool hitSurface{params.scene.intersect(ray, hit, params.shaderReorder, hadRay ? 255U : 0U)};
 
+        if (hitSurface && path.depth == 0)
+            writeFirstHit(scheduler.getPathIndex(), ray, hit);
+
         // (3) Suspension or miss
         if (hitSurface && shouldSuspend(path, hit)) {
             if (scheduler.suspend(path, hit) == PathScheduler::Phase::Retired)
                 return;
         } else if (hadRay && !hitSurface) {
-            if (params.hasEnvMap)
-                params.integrator.onMiss<OptixEvaluator>(path, params.scene);
-            else
-                params.integrator.onMiss(path);
+            params.integrator.onMiss<OptixEvaluator>(path, params.scene);
 
             // A miss has no pending shadow contribution. Its lane can resume immediately.
             if (scheduler.canResume()) {
@@ -315,14 +246,16 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
         }
 
         // (5) Shading
-        ShadowQuery query{};
+        flux::Ray shadowRay{};
+        flux::Spectrum Ld{};
         if (scheduler.hasPath() && hitSurface)
-            query = shade(path, hit, scheduler.getPathIndex());
+            Ld = params.integrator.onSurfaceHit<OptixEvaluator>(path, params.scene, hit, shadowRay);
 
         // (6) A zero mask keeps a lane that can refill at the same traversal site as its peers.
-        auto const visible{params.scene.isVisible(query.ray, query.mask)};
-        if (query.mask != 0U && visible)
-            path.radiance = path.radiance + query.contribution;
+        bool const hasShadowRay{Ld.hmax() != 0.0F};
+        auto const visible{params.scene.isVisible(shadowRay, hasShadowRay ? 255U : 0U)};
+        if (hasShadowRay && visible)
+            path.radiance = path.radiance + Ld;
 
         // (7) Completion
         if (scheduler.hasPath() && !path.active) {
