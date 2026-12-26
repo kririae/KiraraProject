@@ -1090,23 +1090,27 @@ TEST_F(RenderTests, LeavesTheBackgroundWhenTheDomeLightIsRemoved) {
     EXPECT_EQ(centerChannel(buffer_, 0), 0.0F);
 }
 
-TEST_F(RenderTests, UsesShaderReorderingOnlyForTheSERSetting) {
+TEST_F(RenderTests, SchedulesShaderReorderingAndWavefrontByTheSetting) {
     auto const &key{HdFLuxRenderSettingsTokens->pathScheduling};
     auto const context{param().GetContext()};
     EXPECT_EQ(delegate_->GetRenderSetting(key), VtValue{TfToken{"wavefront"}});
     EXPECT_FALSE(context->getActiveIntegrator()->usesShaderReorder());
+    EXPECT_TRUE(context->getActiveIntegrator()->usesWavefront());
 
     delegate_->SetRenderSetting(key, VtValue{TfToken{"ser"}});
     syncIndex();
     EXPECT_TRUE(context->getActiveIntegrator()->usesShaderReorder());
+    EXPECT_FALSE(context->getActiveIntegrator()->usesWavefront());
 
     delegate_->SetRenderSetting(key, VtValue{std::string{"wavefront"}});
     syncIndex();
     EXPECT_FALSE(context->getActiveIntegrator()->usesShaderReorder());
+    EXPECT_TRUE(context->getActiveIntegrator()->usesWavefront());
 
     delegate_->SetRenderSetting(key, VtValue{TfToken{"megakernel"}});
     syncIndex();
     EXPECT_FALSE(context->getActiveIntegrator()->usesShaderReorder());
+    EXPECT_FALSE(context->getActiveIntegrator()->usesWavefront());
 }
 
 TEST_F(RenderTests, RendersTheNextFrameWithAMaxDepthChangedAfterTheImageWasRendered) {
