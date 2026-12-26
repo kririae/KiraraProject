@@ -18,6 +18,7 @@
 
 #include "flux/Hydra/AovMapping.h"
 #include "flux/Hydra/AreaLight.h"
+#include "flux/Hydra/DistantLight.h"
 #include "flux/Hydra/DomeLight.h"
 #include "flux/Hydra/Instancer.h"
 #include "flux/Hydra/Material.h"
@@ -205,7 +206,7 @@ pxr::TfTokenVector const &HdFLuxRenderDelegate::GetSupportedSprimTypes() const {
         pxr::HdPrimTypeTokens->camera,      pxr::HdPrimTypeTokens->domeLight,
         pxr::HdPrimTypeTokens->rectLight,   pxr::HdPrimTypeTokens->diskLight,
         pxr::HdPrimTypeTokens->sphereLight, pxr::HdPrimTypeTokens->cylinderLight,
-        pxr::HdPrimTypeTokens->material,
+        pxr::HdPrimTypeTokens->material,    pxr::HdPrimTypeTokens->distantLight,
     };
     return Types;
 }
@@ -255,6 +256,8 @@ HdFLuxRenderDelegate::CreateSprim(pxr::TfToken const &typeId, pxr::SdfPath const
         return new pxr::HdCamera(sprimId);
     if (typeId == pxr::HdPrimTypeTokens->domeLight)
         return new HdFLuxDomeLight(sprimId);
+    if (typeId == pxr::HdPrimTypeTokens->distantLight)
+        return new HdFLuxDistantLight(sprimId);
     if (typeId == pxr::HdPrimTypeTokens->rectLight || typeId == pxr::HdPrimTypeTokens->diskLight ||
         typeId == pxr::HdPrimTypeTokens->sphereLight ||
         typeId == pxr::HdPrimTypeTokens->cylinderLight)
