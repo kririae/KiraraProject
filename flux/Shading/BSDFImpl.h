@@ -13,21 +13,18 @@ namespace flux {
 template <typename Function>
 KIRA_HOST_DEVICE inline auto
 BSDF::Dispatcher::dispatch(BSDF::Impl const &bsdf, Function const &function) const noexcept {
-    auto selectedType = bsdf.type;
-    if (types == bsdfTypeBit(BSDFType::Diffuse))
-        selectedType = BSDFType::Diffuse;
-    else if (types == bsdfTypeBit(BSDFType::Principled))
-        selectedType = BSDFType::Principled;
-    else if (types == bsdfTypeBit(BSDFType::Shader))
-        selectedType = BSDFType::Shader;
+    auto const matches = [&](BSDFType type) {
+        auto const bit = bsdfTypeBit(type);
+        return (types & bit) != 0 && (types == bit || bsdf.type == type);
+    };
 
-    if (selectedType == BSDFType::Diffuse)
-        return function(bsdf.storage.diffuse);
-    else if (selectedType == BSDFType::Principled)
-        return function(bsdf.storage.principled);
-    else if (selectedType == BSDFType::Shader)
+    static_assert(static_cast<unsigned>(BSDFType::Count) == 3);
+    if (matches(BSDFType::Shader))
         return function(bsdf.storage.shader);
-    KIRA_UNREACHABLE();
+    if (matches(BSDFType::Principled))
+        return function(bsdf.storage.principled);
+    // The last implementation has no mask test. It must never be the shader.
+    return function(bsdf.storage.diffuse);
 }
 
 #ifdef _MSC_VER
