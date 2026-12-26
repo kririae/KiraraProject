@@ -198,7 +198,7 @@ endif()
 add_library(
     flux_mtlx STATIC
     Shading/Mtlx/FLuxShaderGenerator.cpp Shading/Mtlx/FLuxShaderGraphRefactor.cpp Shading/Mtlx/FLuxSourceCodeNode.cpp
-    Shading/Mtlx/MtlxShaderGenerator.cpp Shading/Mtlx/MtlxEmission.cpp)
+    Shading/Mtlx/MtlxShaderGenerator.cpp)
 krr_embed(
     flux_mtlx flux::mtlxLibraries
     OUTPUT flux/Shading/Mtlx/MtlxLibraries.inc
