@@ -65,7 +65,10 @@ OptixMegaKernelModuleSpec OptixMegaKernelModule::makeSpec(Context const &context
             edfTypes |= edfTypeBit(primitive->getEDF()->getType());
 
     bool const hasEnvMap{context.getActiveEnvMap() != nullptr};
-    bool const isEnvMapOnly{hasEnvMap && edfTypes == 0 && context.getObjects<PointLight>().empty()};
+    bool isEnvMapOnly{hasEnvMap && edfTypes == 0};
+    for (auto const &light : context.getObjects<Light>())
+        isEnvMapOnly &= light->getType() == LightType::EnvMap;
+
     return {
         .samplerType = sampler->getType(),
         .lightSamplerType = integrator->getLightSamplerType(),
