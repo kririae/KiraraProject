@@ -42,6 +42,7 @@ void ConstantEDF::setRadiance(Spectrum const &radiance) {
 EDF::Impl ConstantEDF::getImpl() const {
     return {
         .type = EDFType::Constant,
+        .twoSided = isTwoSided(),
         .storage = {.constant = {.radiance = radiance_}},
     };
 }
@@ -83,12 +84,8 @@ void ShaderEDF::setShader(
 EDF::Impl ShaderEDF::getImpl() const {
     return {
         .type = EDFType::Shader,
-        .storage = {
-            .shader = {
-                .index = getContext()->getIndex<EDF>(getContextId()),
-                .twoSided = asset_->getSpec().twoSidedEmission,
-            },
-        },
+        .twoSided = isTwoSided(),
+        .storage = {.shader = {.index = getContext()->getIndex<EDF>(getContextId())}},
     };
 }
 } // namespace flux

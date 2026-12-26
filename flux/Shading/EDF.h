@@ -32,14 +32,6 @@ static_assert(static_cast<std::uint8_t>(EDFType::Count) < std::numeric_limits<ED
     return EDFTypeMask{1} << static_cast<std::uint8_t>(type);
 }
 
-/// \brief World-space surface orientation used to evaluate emission.
-///
-/// \c wo points away from the surface in world space.
-struct EDFQuery {
-    Vec3f geometricNormal{};
-    Vec3f wo{};
-};
-
 /// \brief Host-side base for surface emission models.
 class EDF : public RenderObject {
     friend class TXContext;
@@ -166,19 +158,15 @@ private:
     std::vector<Ref<ImageTexture const>> textures_;
 };
 
+/// \brief Constant emission implementation.
 struct ConstantEDF::Impl {
     Spectrum radiance;
-
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum evaluate(EDFQuery const &query) const noexcept {
-        return query.geometricNormal.dot(query.wo) > 0.0F ? radiance : Spectrum{};
-    }
 };
 
 /// \brief Shader emission implementation.
 struct ShaderEDF::Impl {
     /// The EDF's own index in the context.
     std::uint32_t index;
-    bool twoSided;
 };
 
 /// \brief Stores one EDF implementation.
@@ -187,6 +175,9 @@ struct ShaderEDF::Impl {
 /// radiance, which emits nothing.
 struct EDF::Impl {
     EDFType type;
+
+    /// Whether the surface also emits from the side that its geometric normal points away from.
+    bool twoSided{};
 
     union Storage {
         ConstantEDF::Impl constant;
@@ -217,16 +208,15 @@ public:
         else if ((types & edfTypeBit(EDFType::Shader)) == 0)
             selectedType = EDFType::Constant;
 
+        if (!edf.twoSided && !(isect.geometricNormal.dot(wo) > 0.0F))
+            return {};
+
         if (selectedType == EDFType::Constant)
-            return edf.storage.constant.evaluate(
-                {.geometricNormal = isect.geometricNormal, .wo = wo}
+            return edf.storage.constant.radiance;
+        if (selectedType == EDFType::Shader)
+            return Evaluator::evaluateShaderEDF(
+                edf.storage.shader.index, isect.uv, isect.shadingNormal, wo
             );
-        if (selectedType == EDFType::Shader) {
-            auto const &shader = edf.storage.shader;
-            if (!shader.twoSided && !(isect.geometricNormal.dot(wo) > 0.0F))
-                return {};
-            return Evaluator::evaluateShaderEDF(shader.index, isect.uv, isect.shadingNormal, wo);
-        }
         KIRA_UNREACHABLE();
     }
 };
