@@ -43,7 +43,7 @@ void setShader(
 ) {
     auto const textures = createTextures(context, instance.textures);
     bsdf.setShader(instance.spec, instance.words, textures);
-    edf.setShader(instance.spec, instance.words, textures);
+    edf.setShader(instance.spec, instance.words, instance.constantRadiance, textures);
 }
 
 [[nodiscard]] std::vector<std::optional<HdFLuxMaterialXXml>>
@@ -77,7 +77,9 @@ void HdFLuxMaterial::Sync(
         auto const context = param.GetContext();
         auto const &fallback = param.GetFallbackShaderInstance();
         if (!bsdf_) {
-            edf_ = context->create<flux::ShaderEDF>(fallback.spec, fallback.words);
+            edf_ = context->create<flux::ShaderEDF>(
+                fallback.spec, fallback.words, fallback.constantRadiance
+            );
             bsdf_ = context->create<flux::ShaderBSDF>(fallback.spec, fallback.words);
         }
 

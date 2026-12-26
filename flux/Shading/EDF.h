@@ -43,8 +43,8 @@ public:
     /// Kind whose index map holds EDFs.
     static constexpr IndexedKind indexedKind = IndexedKind::EDF;
 
-    /// \brief Returns the concrete implementation type.
-    [[nodiscard]] EDFType getType() const noexcept { return type_; }
+    /// \brief Returns the type of the implementation that \c getImpl gives.
+    [[nodiscard]] virtual EDFType getType() const noexcept = 0;
 
     [[nodiscard]] std::optional<IndexedKind> getIndexedKind() const noexcept override {
         return indexedKind;
@@ -60,13 +60,11 @@ public:
     [[nodiscard]] virtual bool isTwoSided() const noexcept = 0;
 
 protected:
-    /// \brief Creates an EDF of \p type in \p tx.
-    EDF(TXContext &tx, EDFType type) : RenderObject(tx), type_(type) {}
+    /// \brief Creates an EDF in \p tx.
+    explicit EDF(TXContext &tx) : RenderObject(tx) {}
 
 private:
     [[nodiscard]] static Ref<EDF> create(TXContext &tx, kira::Properties const &props);
-
-    EDFType type_;
 };
 
 /// \brief One-sided constant radiance emission.
@@ -90,6 +88,7 @@ public:
     [[nodiscard]] Spectrum const &getRadiance() const noexcept { return radiance_; }
     void setRadiance(Spectrum const &radiance);
 
+    [[nodiscard]] EDFType getType() const noexcept override { return EDFType::Constant; }
     [[nodiscard]] EDF::Impl getImpl() const override;
     [[nodiscard]] float estimateLuminance() const noexcept override;
     [[nodiscard]] bool isTwoSided() const noexcept override { return false; }
@@ -101,6 +100,9 @@ private:
 };
 
 /// \brief The EDF that a shader gives.
+///
+/// An EDF whose constant radiance is known has the constant implementation, so no backend runs
+/// its shader.
 class ShaderEDF final : public EDF {
     friend class TXContext;
 
@@ -121,23 +123,29 @@ public:
         return textures_;
     }
 
-    /// \brief Replaces the shader of the EDF, with the words and textures it reads.
+    /// \brief Returns the radiance that the EDF emits at every point in every direction, if it is
+    /// known to be the same.
+    [[nodiscard]] std::optional<Spectrum> const &getConstantRadiance() const noexcept {
+        return constantRadiance_;
+    }
+
+    /// \brief Replaces the shader of the EDF, with the words and textures that it reads and the
+    /// constant radiance that it gives.
     ///
     /// \throw std::invalid_argument If a texture is null or not of the context of the EDF.
     void setShader(
         ShaderAssetSpec const &spec, std::vector<std::uint32_t> words,
-        std::vector<Ref<ImageTexture const>> textures
+        std::optional<Spectrum> constantRadiance, std::vector<Ref<ImageTexture const>> textures
     );
+
+    [[nodiscard]] EDFType getType() const noexcept override {
+        return constantRadiance_ ? EDFType::Constant : EDFType::Shader;
+    }
 
     [[nodiscard]] EDF::Impl getImpl() const override;
 
-    /// \brief Returns false only if the source of the shader provably gives no emission.
-    [[nodiscard]] bool mayEmit() const noexcept { return asset_->getSpec().mayEmit; }
-
-    /// Does not estimate the emission, so every shader EDF that may emit reports luminance 1.
-    [[nodiscard]] float estimateLuminance() const noexcept override {
-        return mayEmit() ? 1.0F : 0.0F;
-    }
+    /// Reports luminance 1 for an emission that is not known to be constant.
+    [[nodiscard]] float estimateLuminance() const noexcept override;
 
     [[nodiscard]] bool isTwoSided() const noexcept override {
         return asset_->getSpec().twoSidedEmission;
@@ -150,11 +158,12 @@ private:
     ///        of \p tx.
     ShaderEDF(
         TXContext &tx, ShaderAssetSpec const &spec, std::vector<std::uint32_t> words,
-        std::vector<Ref<ImageTexture const>> textures = {}
+        std::optional<Spectrum> constantRadiance, std::vector<Ref<ImageTexture const>> textures = {}
     );
 
     Ref<ShaderAsset const> asset_;
     std::vector<std::uint32_t> words_;
+    std::optional<Spectrum> constantRadiance_;
     std::vector<Ref<ImageTexture const>> textures_;
 };
 

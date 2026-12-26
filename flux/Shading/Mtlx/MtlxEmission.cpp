@@ -3,99 +3,63 @@
 #include <MaterialXCore/Types.h>
 #include <MaterialXGenShader/ShaderNode.h>
 
-#include <algorithm>
-#include <initializer_list>
 #include <optional>
-#include <string>
-#include <utility>
 
 #include "flux/Shading/Mtlx/FLuxShaderGraphRefactor.h"
 
 namespace flux {
 namespace {
-template <class Vector> [[nodiscard]] bool isZeroVector(Vector const &vector) {
-    return std::all_of(vector.data(), vector.data() + Vector::numElements(), [](float channel) {
-        return channel == 0.0F;
-    });
+/// \brief The node that computes the input \p name of \p node, or null if no node does.
+[[nodiscard]] MaterialX::ShaderNode const *
+getSourceNode(MaterialX::ShaderNode const &node, char const *name) {
+    auto const *source = node.getInput(name)->getConnection();
+    return source && !source->getNode()->isAGraph() ? source->getNode() : nullptr;
 }
 
-/// \brief Whether a literal is zero in every channel.
-[[nodiscard]] bool isZero(MaterialX::Value const &value) {
-    if (value.isA<float>())
-        return value.asA<float>() == 0.0F;
-    if (value.isA<MaterialX::Color3>())
-        return isZeroVector(value.asA<MaterialX::Color3>());
-    if (value.isA<MaterialX::Vector3>())
-        return isZeroVector(value.asA<MaterialX::Vector3>());
-    return false;
-}
-
-[[nodiscard]] std::optional<ZeroProof>
-findZeroProof(MaterialX::ShaderGraph const &graph, MaterialX::ShaderNode const &node);
-
-/// \brief A proof that the value on \p input is zero, or \c std::nullopt if none is found.
-[[nodiscard]] std::optional<ZeroProof>
-findZeroProof(MaterialX::ShaderGraph const &graph, MaterialX::ShaderInput const &input) {
-    auto const *source = input.getConnection();
-    if (source && !source->getNode()->isAGraph())
-        return findZeroProof(graph, *source->getNode());
-    if (!source && input.getType() == MaterialX::Type::EDF)
-        return ZeroProof{};
-
-    auto const value = source ? source->getValue() : input.getValue();
-    if (!value || !isZero(*value))
+/// \brief The value of the input \p name of \p node, or \c std::nullopt if a node computes it.
+///
+/// A float fills each channel.
+[[nodiscard]] std::optional<Spectrum>
+getLiteral(MaterialX::ShaderNode const &node, char const *name) {
+    if (getSourceNode(node, name))
         return std::nullopt;
-    return ZeroProof{source ? source->getPath() : input.getPath()};
-}
 
-/// \brief A proof that the value of \p node is zero, or \c std::nullopt if none is found.
-[[nodiscard]] std::optional<ZeroProof>
-findZeroProof(MaterialX::ShaderGraph const &graph, MaterialX::ShaderNode const &node) {
-    auto const category = getDocumentNodeCategory(graph, node);
-    auto const allZero = [&](std::initializer_list<char const *> names) {
-        auto proof = std::optional<ZeroProof>{std::in_place};
-        for (auto const *name : names) {
-            auto const part = findZeroProof(graph, *node.getInput(name));
-            if (!part)
-                return std::optional<ZeroProof>{};
-            proof->insert(part->begin(), part->end());
-        }
-        return proof;
-    };
-
-    if (category == "constant")
-        return allZero({"value"});
-    if (category == "convert")
-        return allZero({"in"});
-    if (category == "uniform_edf")
-        return allZero({"color"});
-    if (category == "conical_edf" || category == "measured_edf")
-        return ZeroProof{};
-    if (category == "add" || category == "subtract")
-        return allZero({"in1", "in2"});
-    if (category == "multiply") {
-        auto proof = allZero({"in1"});
-        return proof ? proof : allZero({"in2"});
+    auto const &input = *node.getInput(name);
+    auto const *socket = input.getConnection();
+    auto const value = socket ? socket->getValue() : input.getValue();
+    if (value && value->isA<float>()) {
+        auto const scalar = value->asA<float>();
+        return Spectrum{scalar, scalar, scalar};
     }
-    if (category == "divide")
-        return allZero({"in1"});
-    if (category == "mix")
-        return allZero({"fg", "bg"});
-    if (category == "generalized_schlick_edf") {
-        auto proof = allZero({"base"});
-        return proof ? proof : allZero({"color0", "color90"});
+    if (value && value->isA<MaterialX::Color3>()) {
+        auto const &color = value->asA<MaterialX::Color3>();
+        return Spectrum{color[0], color[1], color[2]};
     }
     return std::nullopt;
 }
 } // namespace
 
-std::optional<ZeroProof> findZeroProof(MaterialX::ShaderGraph const &graph) {
-    auto const surface =
-        std::ranges::find_if(graph.getNodes(), [](MaterialX::ShaderNode const *node) {
-        return node->hasClassification(MaterialX::ShaderNode::Classification::SURFACE);
-    });
-    if (surface == graph.getNodes().end())
-        return ZeroProof{};
-    return findZeroProof(graph, *(*surface)->getInput("edf"));
+std::optional<Spectrum> findConstantRadiance(MaterialX::ShaderGraph const &graph) {
+    auto const &material = *graph.getOutputSocket()->getConnection()->getNode();
+    auto const *surface = getSourceNode(material, "surfaceshader");
+    auto const *edf = surface ? getSourceNode(*surface, "edf") : nullptr;
+    if (!edf)
+        return Spectrum{};
+
+    auto const category = getDocumentNodeCategory(graph, *edf);
+    if (category == "conical_edf" || category == "measured_edf")
+        return Spectrum{};
+    if (category != "uniform_edf")
+        return std::nullopt;
+
+    auto const *color = getSourceNode(*edf, "color");
+    if (!color)
+        return getLiteral(*edf, "color");
+    if (getDocumentNodeCategory(graph, *color) != "multiply")
+        return std::nullopt;
+
+    auto const in1 = getLiteral(*color, "in1");
+    auto const in2 = getLiteral(*color, "in2");
+    return in1 && in2 ? std::optional<Spectrum>{*in1 * *in2} : std::nullopt;
 }
 } // namespace flux
