@@ -103,14 +103,18 @@ TEST(TomlSceneTests, BindsTheShaderBSDFAndEDFOfAMaterialToItsPrimitive) {
         char const *document;
         std::string primitiveProperties;
         bool throws;
-        bool mayEmit;
+        flux::Spectrum radiance;
     };
     auto const light = std::string{"light = { emission = [1.0, 1.0, 1.0] }\n"};
     auto const rows = std::vector<Row>{
-        {"a material that emits", emittingDocument, "material = \"m\"\n", false, true},
-        {"a material that emits nothing", quietDocument, "material = \"m\"\n", false, false},
-        {"a material and a BSDF", quietDocument, "material = \"m\"\nbsdf = \"b\"\n", true, false},
-        {"a material and a light", quietDocument, "material = \"m\"\n" + light, true, false},
+        {"a material that emits",
+         emittingDocument,
+         "material = \"m\"\n",
+         false,
+         {1.0F, 1.0F, 1.0F}},
+        {"a material that emits nothing", quietDocument, "material = \"m\"\n", false, {}},
+        {"a material and a BSDF", quietDocument, "material = \"m\"\nbsdf = \"b\"\n", true, {}},
+        {"a material and a light", quietDocument, "material = \"m\"\n" + light, true, {}},
     };
 
     auto const geometry = std::filesystem::path{FLUX_TEST_FIXTURES_DIR} / "Cbox/geometry/light.ply";
@@ -139,9 +143,9 @@ TEST(TomlSceneTests, BindsTheShaderBSDFAndEDFOfAMaterialToItsPrimitive) {
         ASSERT_NE(bsdf, nullptr);
         ASSERT_NE(edf, nullptr);
         ASSERT_EQ(bsdf->getType(), flux::BSDFType::Shader);
-        ASSERT_EQ(edf->getType(), flux::EDFType::Shader);
-        auto const &shaderEDF = static_cast<flux::ShaderEDF const &>(*edf);
-        EXPECT_EQ(shaderEDF.mayEmit(), row.mayEmit);
-        EXPECT_EQ(static_cast<flux::ShaderBSDF const &>(*bsdf).getAsset(), shaderEDF.getAsset());
+        auto const *const shaderEDF = dynamic_cast<flux::ShaderEDF const *>(edf.get());
+        ASSERT_NE(shaderEDF, nullptr);
+        EXPECT_EQ(shaderEDF->getConstantRadiance(), row.radiance);
+        EXPECT_EQ(static_cast<flux::ShaderBSDF const &>(*bsdf).getAsset(), shaderEDF->getAsset());
     }
 }

@@ -34,6 +34,12 @@ struct TestImageTextureEvaluator {
     ) noexcept {
         KIRA_UNREACHABLE();
     }
+
+    [[nodiscard]] KIRA_HOST_DEVICE static flux::Spectrum evaluateShaderEDF(
+        std::uint32_t, flux::Vec2f const &, flux::Vec3f const &, flux::Vec3f const &
+    ) noexcept {
+        KIRA_UNREACHABLE();
+    }
 };
 
 [[nodiscard]] flux::Texture::Impl constantTexture(flux::Spectrum const &value) {
@@ -513,19 +519,15 @@ TEST(ShadingTests, EvaluatesOneSidedConstantEmission) {
     props.set("radiance", flux::Spectrum{1.0F, 2.0F, 3.0F});
     auto edf = context->create<flux::ConstantEDF>(props);
     auto const impl = edf->getImpl();
+    auto const dispatcher = flux::EDF::Dispatcher{.types = flux::edfTypeBit(impl.type)};
+    auto const isect = flux::SurfaceInteraction{.geometricNormal = {0.0F, 0.0F, 1.0F}};
 
     EXPECT_EQ(
-        impl.storage.constant.evaluate({
-            .geometricNormal = {0.0F, 0.0F, 1.0F},
-            .wo = {0.0F, 0.0F, 1.0F},
-        }),
+        dispatcher.evaluate<TestImageTextureEvaluator>(impl, isect, {0.0F, 0.0F, 1.0F}),
         (flux::Spectrum{1.0F, 2.0F, 3.0F})
     );
     EXPECT_EQ(
-        impl.storage.constant.evaluate({
-            .geometricNormal = {0.0F, 0.0F, 1.0F},
-            .wo = {0.0F, 0.0F, -1.0F},
-        }),
+        dispatcher.evaluate<TestImageTextureEvaluator>(impl, isect, {0.0F, 0.0F, -1.0F}),
         flux::Spectrum{}
     );
 }

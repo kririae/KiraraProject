@@ -2,9 +2,11 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
+#include "flux/Core/MathUtils.h"
 #include "flux/Core/ResolvedPath.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/ShaderAsset.h"
@@ -48,21 +50,22 @@ TEST(ShaderAssetTests, ShadesABSDFAndAnEDFFromOneAsset) {
     flux::ShaderAssetSpec const spec{.source = "a"};
 
     auto const bsdf = context->create<flux::ShaderBSDF>(spec, std::vector<std::uint32_t>{});
-    auto const edf = context->create<flux::ShaderEDF>(spec, std::vector<std::uint32_t>{});
+    auto const edf =
+        context->create<flux::ShaderEDF>(spec, std::vector<std::uint32_t>{}, std::nullopt);
 
     EXPECT_EQ(bsdf->getAsset(), edf->getAsset());
 }
 
-TEST(ShaderAssetTests, EstimatesZeroLuminanceForAShaderEDFOnlyIfItCannotEmit) {
+TEST(ShaderAssetTests, EstimatesTheLuminanceOfAShaderEDFFromItsConstantRadiance) {
     auto context = flux::Context::create();
-    auto const emits = context->create<flux::ShaderEDF>(
-        flux::ShaderAssetSpec{.source = "emits"}, std::vector<std::uint32_t>{}
-    );
-    auto const emitsNothing = context->create<flux::ShaderEDF>(
-        flux::ShaderAssetSpec{.source = "emitsNothing", .mayEmit = false},
-        std::vector<std::uint32_t>{}
-    );
+    auto const spec = flux::ShaderAssetSpec{.source = "a"};
+    auto const words = std::vector<std::uint32_t>{};
+    auto const varying = context->create<flux::ShaderEDF>(spec, words, std::nullopt);
+    auto const dark = context->create<flux::ShaderEDF>(spec, words, flux::Spectrum{});
+    auto const bright =
+        context->create<flux::ShaderEDF>(spec, words, flux::Spectrum{1.0F, 2.0F, 3.0F});
 
-    EXPECT_EQ(emits->estimateLuminance(), 1.0F);
-    EXPECT_EQ(emitsNothing->estimateLuminance(), 0.0F);
+    EXPECT_EQ(varying->estimateLuminance(), 1.0F);
+    EXPECT_EQ(dark->estimateLuminance(), 0.0F);
+    EXPECT_EQ(bright->estimateLuminance(), flux::luminance(flux::Spectrum{1.0F, 2.0F, 3.0F}));
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
 #include "flux/Core/Object.h"
@@ -52,6 +53,7 @@ private:
         float weightSum{};
         DeviceBuffer<float> cdf;
         DeviceBuffer<float> rows;
+        DeviceBuffer<std::uint16_t> searchBounds;
     };
 
     /// \brief Builds the sampling distribution of \p image for \p key.

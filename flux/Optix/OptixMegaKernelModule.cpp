@@ -10,6 +10,7 @@
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/EnvMapLight.h"
+#include "flux/Scene/Light.h"
 #include "flux/Scene/Primitive.h"
 #include "kira/Anyhow.h"
 
@@ -63,6 +64,11 @@ OptixMegaKernelModuleSpec OptixMegaKernelModule::makeSpec(Context const &context
         if (primitive->isLight())
             edfTypes |= edfTypeBit(primitive->getEDF()->getType());
 
+    bool const hasEnvMap{context.getActiveEnvMap() != nullptr};
+    bool isEnvMapOnly{hasEnvMap && edfTypes == 0};
+    for (auto const &light : context.getObjects<Light>())
+        isEnvMapOnly &= light->getType() == LightType::EnvMap;
+
     return {
         .samplerType = sampler->getType(),
         .lightSamplerType = integrator->getLightSamplerType(),
@@ -71,7 +77,8 @@ OptixMegaKernelModuleSpec OptixMegaKernelModule::makeSpec(Context const &context
         .shaderReorder = integrator->usesShaderReorder(),
         .canSuspend = integrator->usesWavefront() &&
                       (bsdfTypes & OptixLaunchParams::suspendableBSDFTypes) != 0,
-        .hasEnvMap = static_cast<bool>(context.getActiveEnvMap()),
+        .hasEnvMap = hasEnvMap,
+        .isEnvMapOnly = isEnvMapOnly,
         .chunkSize = integrator->getChunkSize(),
     };
 }
@@ -112,6 +119,14 @@ void OptixMegaKernelModule::buildModule(std::span<char const> ir) {
             .sizeInBytes = sizeof(spec_.edfTypes),
             .boundValuePtr = &spec_.edfTypes,
             .annotation = "Visible EDF implementation mask",
+        },
+        OptixModuleCompileBoundValueEntry{
+            .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, scene) +
+                                          offsetof(OptixContext::Impl, lightSampler) +
+                                          offsetof(LightSampler, isEnvMapOnly),
+            .sizeInBytes = sizeof(spec_.isEnvMapOnly),
+            .boundValuePtr = &spec_.isEnvMapOnly,
+            .annotation = "Environment map is the only light",
         },
         OptixModuleCompileBoundValueEntry{
             .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, shaderReorder),

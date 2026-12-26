@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -107,7 +108,9 @@ uniformEmissionDocument(std::string const &color, std::string const &thinWalled)
 }
 
 /// \brief A uniform emission that a Schlick factor scales by \c color0 at normal incidence.
-constexpr auto schlickEmissionDocument = R"mtlx(<?xml version="1.0"?>
+[[nodiscard]] std::string schlickEmissionDocument(std::string const &thinWalled) {
+    return fmt::format(
+        R"mtlx(<?xml version="1.0"?>
 <materialx version="1.39">
   <uniform_edf name="e" type="EDF">
     <input name="color" type="color3" value="0.5, 1, 2" />
@@ -119,11 +122,15 @@ constexpr auto schlickEmissionDocument = R"mtlx(<?xml version="1.0"?>
   </generalized_schlick_edf>
   <surface name="s" type="surfaceshader">
     <input name="edf" type="EDF" nodename="rim" />
+    <input name="thin_walled" type="boolean" value="{}" />
   </surface>
   <surfacematerial name="M" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="s" />
   </surfacematerial>
-</materialx>)mtlx";
+</materialx>)mtlx",
+        thinWalled
+    );
+}
 
 /// \brief A conductor whose Fresnel reflectance is 1 at every angle.
 [[nodiscard]] std::string fullReflectanceConductorDocument(float alpha) {
@@ -329,7 +336,8 @@ renderEmissionMean(std::string const &document, float side, float fov) {
     context->setActiveIntegrator(context->create<flux::PathIntegrator>(integratorProperties));
     auto const mesh = context->create<flux::TriangleMesh>(largeTriangleData());
     auto const bsdf = context->create<flux::ShaderBSDF>(instance.spec, instance.words);
-    auto const edf = context->create<flux::ShaderEDF>(instance.spec, instance.words);
+    auto const edf =
+        context->create<flux::ShaderEDF>(instance.spec, instance.words, instance.constantRadiance);
     kira::Properties properties;
     properties.set("geometry_ctx_id", static_cast<std::int64_t>(mesh->getContextId()));
     properties.set("bsdf_ctx_id", static_cast<std::int64_t>(bsdf->getContextId()));
@@ -486,7 +494,7 @@ makeShaderEDF(flux::Context &context, std::string const &document) {
     for (auto const &spec : instance.textures)
         textures.push_back(context.create<flux::ImageTexture>(spec));
     return context.create<flux::ShaderEDF>(
-        instance.spec, std::move(instance.words), std::move(textures)
+        instance.spec, std::move(instance.words), instance.constantRadiance, std::move(textures)
     );
 }
 } // namespace
@@ -523,9 +531,16 @@ TEST(
          60.0F,
          {0.25F, 0.5F, 2.0F},
          1e-5F},
-        {"Schlick at normal incidence",
-         schlickEmissionDocument,
+        {"Schlick front",
+         schlickEmissionDocument("false"),
          1.0F,
+         1.0F,
+         {0.25F, 0.25F, 2.0F},
+         1e-4F},
+        {"Schlick back", schlickEmissionDocument("false"), -1.0F, 1.0F, {}, 0.0F},
+        {"thin-walled Schlick back",
+         schlickEmissionDocument("true"),
+         -1.0F,
          1.0F,
          {0.25F, 0.25F, 2.0F},
          1e-4F},
@@ -947,7 +962,7 @@ TEST(OptixShaderTests, CompilesMaterialXShaderWithVectorZeroConstantThroughNvrtc
     flux::MtlxShaderGenerator const generator{FLUX_MATERIALX_DIR};
     auto const result = generator.generate(document, "M", {});
     ASSERT_TRUE(result.instance);
-    EXPECT_FALSE(result.instance->spec.mayEmit);
+    EXPECT_EQ(result.instance->constantRadiance, flux::Spectrum{});
     EXPECT_NE(result.instance->spec.source.find("const float3 "), std::string::npos);
     EXPECT_NE(result.instance->spec.source.find("float3(0, 0, 0)"), std::string::npos);
 

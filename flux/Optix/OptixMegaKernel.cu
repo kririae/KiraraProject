@@ -86,7 +86,7 @@ public:
 
         if (phase_ == Phase::Initial) {
             auto const lane{optixGetLaunchIndex().x};
-            pathIndex_ = params.activePixels ? params.getActivePathIndex(lane) : lane * chunkSize;
+            pathIndex_ = params.getCameraPathIndex(params.activePixels ? lane : lane * chunkSize);
         } else if (!params.activePixels && (pathIndex_ + 1U) % chunkSize != 0) {
             if (pathIndex_ + 1U == params.pathCount)
                 return false;
@@ -96,8 +96,10 @@ public:
             auto const ticket{atomicAdd(params.nextChunk, 1U)};
             if (ticket >= params.chunkCount - width)
                 return false;
-            pathIndex_ = params.activePixels ? params.getActivePathIndex(width + ticket)
-                                             : params.getChunkBegin(ticket, width, chunkSize);
+            pathIndex_ = params.getCameraPathIndex(
+                params.activePixels ? width + ticket
+                                    : params.getChunkBegin(ticket, width, chunkSize)
+            );
         }
 
         phase_ = Phase::Running;
@@ -231,10 +233,8 @@ private:
     optixLaunchParams.integrator.onSurfaceHit(
         state, isect, frame.toWorld(result.sample.wi), result.sample
     );
-    if (state.active) {
-        result.sample.scatterFootprint(footprint);
-        state.footprint = flux::PackedRayFootprint::pack(footprint);
-    }
+    result.sample.scatterFootprint(footprint);
+    state.footprint = flux::PackedRayFootprint::pack(footprint);
 
     if (!candidate.valid)
         return ShadowQuery{};

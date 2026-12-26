@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <regex>
 #include <string>
 #include <string_view>
@@ -462,6 +463,27 @@ constexpr auto emissionNodesDocument = R"mtlx(<?xml version="1.0"?>
   </surfacematerial>
 </materialx>)mtlx";
 
+/// \brief A material whose two surfaces emit, and that lists the back one first.
+constexpr auto backSurfaceDocument = R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <uniform_edf name="green" type="EDF">
+    <input name="color" type="color3" value="0, 1, 0" />
+  </uniform_edf>
+  <surface name="back" type="surfaceshader">
+    <input name="edf" type="EDF" nodename="green" />
+  </surface>
+  <uniform_edf name="red" type="EDF">
+    <input name="color" type="color3" value="1, 0, 0" />
+  </uniform_edf>
+  <surface name="front" type="surfaceshader">
+    <input name="edf" type="EDF" nodename="red" />
+  </surface>
+  <surfacematerial name="M" type="material">
+    <input name="backsurfaceshader" type="surfaceshader" nodename="back" />
+    <input name="surfaceshader" type="surfaceshader" nodename="front" />
+  </surfacematerial>
+</materialx>)mtlx";
+
 /// \brief A material whose uniform emission is black.
 constexpr auto blackUniformDocument = R"mtlx(<?xml version="1.0"?>
 <materialx version="1.39">
@@ -819,23 +841,23 @@ TEST(MtlxGeneratorTests, AFloatImageIsLinearWhateverItsFileSays) {
     EXPECT_EQ(instance.textures[0].image.colorSpace, flux::linearRec709);
 }
 
-TEST(MtlxGeneratorTests, ASourceMayEmitUnlessItsEmissionIsProvablyZero) {
+TEST(MtlxGeneratorTests, FindsTheRadianceOfAnEmissionThatNoImageFeeds) {
     struct Row {
         char const *name;
         std::string document;
-        bool mayEmit;
-        bool reportsUnsupportedEDF;
+        std::optional<flux::Spectrum> constantRadiance;
+        bool warns;
     };
     auto const rows = std::vector<Row>{
         {"no emission",
-         standardSurfaceDocument(R"(<input name="emission" type="float" value="0" />)"), false,
-         false},
+         standardSurfaceDocument(R"(<input name="emission" type="float" value="0" />)"),
+         flux::Spectrum{}, false},
         {"a literal emission",
          standardSurfaceDocument(
              R"(<input name="emission" type="float" value="2" />
                 <input name="emission_color" type="color3" value="1, 0.5, 0" />)"
          ),
-         true, false},
+         flux::Spectrum{2.0F, 1.0F, 0.0F}, false},
         {"an image as the emission color",
          standardSurfaceDocument(
              R"(<input name="emission" type="float" value="1" />
@@ -844,10 +866,12 @@ TEST(MtlxGeneratorTests, ASourceMayEmitUnlessItsEmissionIsProvablyZero) {
                   <input name="file" type="filename" value="a.png" />
                 </image>)"
          ),
-         true, false},
-        {"a black uniform EDF", blackUniformDocument, false, false},
-        {"the defaults of UsdPreviewSurface", usdPreviewSurfaceDocument, false, false},
-        {"a conical EDF", conicalDocument, false, true},
+         std::nullopt, false},
+        {"a black uniform EDF", blackUniformDocument, flux::Spectrum{}, false},
+        {"the defaults of UsdPreviewSurface", usdPreviewSurfaceDocument, flux::Spectrum{}, false},
+        {"a conical EDF", conicalDocument, flux::Spectrum{}, true},
+        {"a back surface listed first", backSurfaceDocument, flux::Spectrum{1.0F, 0.0F, 0.0F},
+         true},
     };
 
     for (auto const &row : rows) {
@@ -855,21 +879,10 @@ TEST(MtlxGeneratorTests, ASourceMayEmitUnlessItsEmissionIsProvablyZero) {
         auto const result = tryGenerate(row.document);
 
         ASSERT_TRUE(result.instance);
-        EXPECT_EQ(result.instance->spec.mayEmit, row.mayEmit);
-        if (row.reportsUnsupportedEDF)
+        EXPECT_EQ(result.instance->constantRadiance, row.constantRadiance);
+        if (row.warns)
             EXPECT_EQ(result.diagnostics.size(), 1U);
     }
-}
-
-TEST(MtlxGeneratorTests, AMaterialThatEmitsNothingSharesNoSourceWithOneThatEmits) {
-    auto const dark =
-        generate(standardSurfaceDocument(R"(<input name="emission" type="float" value="0" />)"));
-    auto const bright =
-        generate(standardSurfaceDocument(R"(<input name="emission" type="float" value="2" />)"));
-
-    EXPECT_FALSE(dark.spec.mayEmit);
-    EXPECT_TRUE(bright.spec.mayEmit);
-    EXPECT_NE(dark.spec.source, bright.spec.source);
 }
 
 TEST(MtlxGeneratorTests, AThinWalledSurfaceSharesNoSourceWithAClosedOne) {
@@ -888,7 +901,7 @@ TEST(MtlxGeneratorTests, AThinWalledSurfaceSharesNoSourceWithAClosedOne) {
 TEST(MtlxGeneratorTests, CompilesTheEdfNodesToOneConcreteType) {
     auto const instance = generate(emissionNodesDocument);
 
-    EXPECT_TRUE(instance.spec.mayEmit);
+    EXPECT_EQ(instance.constantRadiance, std::nullopt);
     expectOneConcreteType(instance, edfEntrySource);
 }
 
@@ -915,7 +928,7 @@ TEST(MtlxGeneratorTests, APreviewSurfaceGeneratesAndWarnsOnlyOfTheInputsThatItDr
     struct Row {
         char const *name;
         std::string document;
-        bool mayEmit;
+        std::optional<flux::Spectrum> constantRadiance;
         std::vector<std::string> diagnostics;
         std::size_t textures;
     };
@@ -934,7 +947,8 @@ TEST(MtlxGeneratorTests, APreviewSurfaceGeneratesAndWarnsOnlyOfTheInputsThatItDr
              <input name="normal" type="vector3" value="0.6, 0.2, 0.8" />
              <input name="displacement" type="float" value="0.1" />
              <input name="occlusion" type="float" value="0.5" />)"),
-         true, std::vector<std::string>{"s/opacity", "s/displacement"}, 0},
+         flux::Spectrum{1.0F, 0.5F, 0.25F}, std::vector<std::string>{"s/opacity", "s/displacement"},
+         0},
         {"textures through a primvar reader and a transform",
          previewSurfaceDocument(
              R"(<input name="diffuseColor" type="color3" nodename="tex" output="rgb" />
@@ -954,7 +968,7 @@ TEST(MtlxGeneratorTests, APreviewSurfaceGeneratesAndWarnsOnlyOfTheInputsThatItDr
                   <input name="scale" type="color4" value="2, 2, 2, 1" />
                 </UsdUVTexture>)"
          ),
-         false, std::vector<std::string>{}, 1},
+         flux::Spectrum{}, std::vector<std::string>{}, 1},
     };
 
     for (auto const &row : rows) {
@@ -962,7 +976,7 @@ TEST(MtlxGeneratorTests, APreviewSurfaceGeneratesAndWarnsOnlyOfTheInputsThatItDr
         auto const result = tryGenerate(row.document);
 
         ASSERT_TRUE(result.instance);
-        EXPECT_EQ(result.instance->spec.mayEmit, row.mayEmit);
+        EXPECT_EQ(result.instance->constantRadiance, row.constantRadiance);
         ASSERT_EQ(result.diagnostics.size(), row.diagnostics.size());
         for (auto i = std::size_t{}; i < row.diagnostics.size(); ++i)
             EXPECT_NE(result.diagnostics[i].find(row.diagnostics[i]), std::string::npos);
@@ -1150,7 +1164,7 @@ TEST(MtlxGeneratorTests, DefaultOpenPbrSurfaceElidesCoatFuzzMixAndUniformEdf) {
     auto const defaultBody = defaultSurface.spec.source.substr(defaultPos);
     auto const coatedBody = coatedSurface.spec.source.substr(coatedPos);
 
-    EXPECT_FALSE(defaultSurface.spec.mayEmit);
+    EXPECT_EQ(defaultSurface.constantRadiance, flux::Spectrum{});
     EXPECT_NE(defaultBody.find("return EmptyEDF();"), std::string::npos);
     EXPECT_EQ(defaultBody.find("makeUniformEDF"), std::string::npos);
     EXPECT_EQ(defaultBody.find("makeGeneralizedSchlickEDF"), std::string::npos);
@@ -1165,7 +1179,7 @@ TEST(MtlxGeneratorTests, DefaultOpenPbrSurfaceElidesCoatFuzzMixAndUniformEdf) {
 
 TEST(MtlxGeneratorTests, NonEmissiveMaterialEmitsEmptyEdfAndElidesZeroColorEdf) {
     auto const black = generate(blackUniformDocument);
-    EXPECT_FALSE(black.spec.mayEmit);
+    EXPECT_EQ(black.constantRadiance, flux::Spectrum{});
     EXPECT_NE(black.spec.source.find("return EmptyEDF();"), std::string::npos);
     EXPECT_EQ(black.spec.source.find("makeUniformEDF"), std::string::npos);
     expectOneConcreteType(black, edfEntrySource);
@@ -1186,7 +1200,7 @@ TEST(MtlxGeneratorTests, NonEmissiveMaterialEmitsEmptyEdfAndElidesZeroColorEdf) 
     <input name="surfaceshader" type="surfaceshader" nodename="s" />
   </surfacematerial>
 </materialx>)mtlx");
-    EXPECT_FALSE(zeroScaledEdf.spec.mayEmit);
+    EXPECT_EQ(zeroScaledEdf.constantRadiance, flux::Spectrum{});
     EXPECT_EQ(zeroScaledEdf.spec.source.find("makeUniformEDF"), std::string::npos);
     EXPECT_EQ(zeroScaledEdf.spec.source.find("makeMultiplyEDF"), std::string::npos);
     expectOneConcreteType(zeroScaledEdf, edfEntrySource);
@@ -1196,7 +1210,7 @@ TEST(MtlxGeneratorTests, NonEmissiveMaterialEmitsEmptyEdfAndElidesZeroColorEdf) 
         R"(<input name="coat_weight" type="float" value="0.5" />
            <input name="emission_luminance" type="float" value="0" />)"
     ));
-    EXPECT_FALSE(darkCoated.spec.mayEmit);
+    EXPECT_EQ(darkCoated.constantRadiance, flux::Spectrum{});
     EXPECT_NE(darkCoated.spec.source.find("return EmptyEDF();"), std::string::npos);
     EXPECT_EQ(darkCoated.spec.source.find("makeGeneralizedSchlickEDF"), std::string::npos);
     expectOneConcreteType(darkCoated, edfEntrySource);

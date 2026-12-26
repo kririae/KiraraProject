@@ -1,9 +1,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <numbers>
 #include <optional>
+#include <utility>
 
+#include "flux/Core/HostBuffer.h"
 #include "flux/Core/MathUtils.h"
 #include "flux/Optix/KernelUtils.cuh"
 #include "flux/Optix/OptixImageTexture.cuh"
@@ -126,10 +130,24 @@ OptixLightSampler::EnvMapDistribution OptixLightSampler::buildEnvMapDistribution
         ),
         .cdf = DeviceBuffer<float>(getStream(), pool_),
         .rows = DeviceBuffer<float>(getStream(), pool_),
+        .searchBounds = DeviceBuffer<std::uint16_t>(getStream(), pool_),
     };
     if (distribution.weightSum > 0.0F) {
-        distribution.cdf.copyFromHost({hostWeights.data(), hostWeights.size()}, deletionQueue_);
+        auto const host = Distribution2D{
+            .condCDF = hostWeights.data(),
+            .rowCDF = hostRows.data(),
+            .extent = extent,
+        };
+        auto bounds = host.buildSearchBounds();
+        distribution.cdf = std::move(weights);
+        distribution.cdf.copyFromHost(
+            std::make_shared<HostBuffer<float>>(std::move(hostWeights)), deletionQueue_
+        );
         distribution.rows.copyFromHost({hostRows.data(), hostRows.size()}, deletionQueue_);
+        if (!bounds.empty())
+            distribution.searchBounds.copyFromHost(
+                std::make_shared<HostBuffer<std::uint16_t>>(std::move(bounds)), deletionQueue_
+            );
     }
     return distribution;
 }
@@ -149,6 +167,7 @@ float OptixLightSampler::uploadEnvMap(
                 .condCDF = distribution->cdf.data(),
                 .rowCDF = distribution->rows.data(),
                 .extent = distribution->extent,
+                .searchBounds = distribution->searchBounds.data(),
             };
     } else {
         auto const texture = envMap.getTexture()->getImpl();

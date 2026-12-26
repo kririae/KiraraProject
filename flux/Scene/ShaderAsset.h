@@ -2,10 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "flux/Core/ConcurrentPool.h"
+#include "flux/Core/Math.h"
 #include "flux/Core/Object.h"
 #include "flux/Shading/Texture.h"
 
@@ -14,10 +16,6 @@ namespace flux {
 struct ShaderAssetSpec {
     /// \brief The Slang module that declares \c makeBSDF and \c makeEDF.
     std::string source;
-
-    /// \brief False only if the source provably gives an EDF that emits nothing, whatever the
-    /// words, assuming that every value is finite.
-    bool mayEmit{true};
 
     bool twoSidedEmission{true};
 };
@@ -49,6 +47,10 @@ struct ShaderInstance {
 
     /// \brief The textures that the source samples. Texture k is the one that slot k samples.
     std::vector<ImageTextureSpec> textures;
+
+    /// \brief The radiance that the EDF emits at every point in every direction, if it is known
+    /// to be the same. The \c makeEDF of the source then gives the empty EDF.
+    std::optional<Spectrum> constantRadiance;
 };
 
 /// \brief Shares ShaderAsset objects by source.
