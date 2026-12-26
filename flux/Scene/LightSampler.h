@@ -24,6 +24,7 @@ struct LightSampler {
     std::uint32_t const *primSlots{};
     std::uint32_t envMapSlot{LightTableData::invalidSlot};
     LightSamplerType type{};
+    bool hasDistantLights{};
     LightPowerDistribution power{};
     LightPowerDistribution root{};
     LightTree tree{};

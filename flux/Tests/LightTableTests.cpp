@@ -114,7 +114,7 @@ TEST(LightTableTests, BuildsEmptyTablesFromAnEmptyContext) {
     auto const context = flux::Context::create();
 
     auto table = flux::LightTableData{};
-    table.build(*context, std::nullopt);
+    table.build(*context, 1.0F, std::nullopt);
 
     EXPECT_TRUE(table.lights.points.empty());
     EXPECT_TRUE(table.lights.primVolumeScales.empty());
@@ -134,7 +134,7 @@ TEST(LightTableTests, GivesASlotToAShaderEDFOnlyIfItsShaderMayEmit) {
     auto scene = flux::SceneTableData{};
     scene.build(*context);
     auto table = flux::LightTableData{};
-    table.build(*context, std::nullopt);
+    table.build(*context, 1.0F, std::nullopt);
 
     expectConsistentSlots(scene, table);
     EXPECT_NEAR(getPmf(table, table.slots.primSlots[0]), 0.5F, 1.0e-6F);
@@ -158,7 +158,7 @@ TEST(LightTableTests, IndexesEmittersByPrimitiveIndexAroundAHole) {
     auto scene = flux::SceneTableData{};
     scene.build(*context);
     auto table = flux::LightTableData{};
-    table.build(*context, 1.0F);
+    table.build(*context, 1.0F, 1.0F);
 
     // The hidden emitter at index 2 is a hole and gets no slot.
     ASSERT_EQ(scene.primitives.size(), 4);
@@ -188,15 +188,15 @@ TEST(LightTableTests, RebuildingMatchesABuildFromScratch) {
     makePointLight(*context);
 
     auto table = flux::LightTableData{};
-    table.build(*context, 1.0F);
+    table.build(*context, 1.0F, 1.0F);
 
     hidden->setVisible(false);
-    table.build(*context, std::nullopt);
+    table.build(*context, 1.0F, std::nullopt);
     auto scene = flux::SceneTableData{};
     scene.build(*context);
 
     auto fresh = flux::LightTableData{};
-    fresh.build(*context, std::nullopt);
+    fresh.build(*context, 1.0F, std::nullopt);
 
     expectConsistentSlots(scene, table);
     EXPECT_EQ(table.lights.points.size(), fresh.lights.points.size());
@@ -225,7 +225,7 @@ TEST(LightTableTests, GivesTheInfiniteLightsTheSlotsBeforeTheTree) {
     auto scene = flux::SceneTableData{};
     scene.build(*context);
     auto table = flux::LightTableData{};
-    table.build(*context, treePower);
+    table.build(*context, 1.0F, treePower);
 
     expectConsistentSlots(scene, table);
     EXPECT_EQ(table.slots.envMapSlot, 0);
@@ -239,7 +239,7 @@ TEST(LightTableTests, WeighsTheTreeInTheRootByThePositivePowersOfItsLights) {
     (void)makePointLight(*context, {0.0F, 0.0F, 0.0F});
 
     auto table = flux::LightTableData{};
-    table.build(*context, 1.0F);
+    table.build(*context, 1.0F, 1.0F);
 
     EXPECT_EQ(table.slots.tree.leaves.size(), 1);
     EXPECT_EQ(table.slots.rootCDF, (std::vector<float>{1.0F, 1.0F}));
@@ -267,7 +267,7 @@ TEST(LightTableTests, TreeSamplerSelectsEachLightWithItsPMF) {
         });
 
     auto table = flux::LightTableData{};
-    table.build(*context, 2.0F);
+    table.build(*context, 1.0F, 2.0F);
     auto const sampler = getLightSampler(table, flux::LightSamplerType::Tree);
 
     auto const lights = std::array{
@@ -324,7 +324,7 @@ TEST(LightTableTests, BoundsEachLightInWorldSpace) {
     (void)makePointLight(*context);
 
     auto table = flux::LightTableData{};
-    table.build(*context, std::nullopt);
+    table.build(*context, 1.0F, std::nullopt);
     auto const &tree = table.slots.tree;
     ASSERT_EQ(table.slots.firstBoundedSlot, 0);
 
@@ -349,7 +349,7 @@ TEST(LightTableTests, TreeSamplerSelectsABlackEnvironmentMapAloneAsThePowerSampl
     auto context = flux::Context::create();
 
     auto table = flux::LightTableData{};
-    table.build(*context, 0.0F);
+    table.build(*context, 1.0F, 0.0F);
 
     auto const envMap = flux::LightHandle{.type = flux::LightType::EnvMap, .index = 0};
     auto const ctx = flux::LightSamplingContext{};
@@ -373,7 +373,7 @@ TEST(LightTableTests, GivesNoSlotAndNoDeviceEDFToAnEmitterThatEmitsNothing) {
     auto scene = flux::SceneTableData{};
     scene.build(*context);
     auto table = flux::LightTableData{};
-    table.build(*context, std::nullopt);
+    table.build(*context, 1.0F, std::nullopt);
 
     expectConsistentSlots(scene, table);
     EXPECT_FALSE(scene.primitives[0].hasEDF());
@@ -394,7 +394,7 @@ TEST(LightTableTests, DropsEmittersBeforeOtherLightsAtTheCap) {
     auto scene = flux::SceneTableData{};
     scene.build(*context);
     auto table = flux::LightTableData{};
-    table.build(*context, 1.0F, 3);
+    table.build(*context, 1.0F, 1.0F, 3);
 
     // The point light and the environment map keep their slots; one emitter fits.
     expectConsistentSlots(scene, table);
@@ -420,7 +420,7 @@ TEST(LightTableTests, DropsPointLightsPastTheCap) {
     auto scene = flux::SceneTableData{};
     scene.build(*context);
     auto table = flux::LightTableData{};
-    table.build(*context, 1.0F, 2);
+    table.build(*context, 1.0F, 1.0F, 2);
 
     expectConsistentSlots(scene, table);
     EXPECT_EQ(table.lights.points.size(), 2);
@@ -436,7 +436,7 @@ TEST(LightTableTests, AssignsNoSlotWithAZeroCap) {
     makePointLight(*context);
 
     auto table = flux::LightTableData{};
-    table.build(*context, 1.0F, 0);
+    table.build(*context, 1.0F, 1.0F, 0);
 
     EXPECT_TRUE(table.slots.handles.empty());
     EXPECT_TRUE(table.slots.cdf.empty());

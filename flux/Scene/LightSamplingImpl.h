@@ -114,6 +114,11 @@ template <typename Evaluator, typename Scene>
         sample.pdf *= selected.pmf;
         return sample;
     }
+    if (light.type == LightType::Distant && scene.lightSampler.hasDistantLights) {
+        auto sample = scene.lightSampler.table.distantLights[light.index].sampleDirect(uLight);
+        sample.pdf *= selected.pmf;
+        return sample;
+    }
     if (light.type == LightType::Primitive) {
         auto sample =
             detail::samplePrimLight<Evaluator>(scene, edfDispatcher, ctx, light.index, uLight);

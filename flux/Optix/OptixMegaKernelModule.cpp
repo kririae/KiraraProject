@@ -72,6 +72,7 @@ OptixMegaKernelModuleSpec OptixMegaKernelModule::makeSpec(Context const &context
         .canSuspend = integrator->usesWavefront() &&
                       (bsdfTypes & OptixLaunchParams::suspendableBSDFTypes) != 0,
         .hasEnvMap = static_cast<bool>(context.getActiveEnvMap()),
+        .hasDistantLights = !context.getObjects<DistantLight>().empty(),
         .chunkSize = integrator->getChunkSize(),
     };
 }
@@ -130,6 +131,14 @@ void OptixMegaKernelModule::buildModule(std::span<char const> ir) {
             .sizeInBytes = sizeof(spec_.hasEnvMap),
             .boundValuePtr = &spec_.hasEnvMap,
             .annotation = "Active environment map presence",
+        },
+        OptixModuleCompileBoundValueEntry{
+            .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, scene) +
+                                          offsetof(OptixContext::Impl, lightSampler) +
+                                          offsetof(LightSampler, hasDistantLights),
+            .sizeInBytes = sizeof(spec_.hasDistantLights),
+            .boundValuePtr = &spec_.hasDistantLights,
+            .annotation = "Distant light presence",
         },
         OptixModuleCompileBoundValueEntry{
             .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, chunkSize),
