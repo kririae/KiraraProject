@@ -727,7 +727,6 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
     generator->emitLineBreak(*stage);
     generator->emitFunctionDefinitions(graph, context, *stage);
 
-    auto const zeroProof = findZeroProof(graph);
     auto declarations = std::vector<std::string>{};
     auto words = std::vector<std::uint32_t>{};
     auto textures = std::vector<ImageTextureSpec>{};
@@ -759,8 +758,7 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
             continue;
         }
         auto const count = wordCount(socket->getType());
-        if (!count || !isAuthored(document, socket->getPath()) ||
-            (zeroProof && zeroProof->contains(socket->getPath()))) {
+        if (!count || !isAuthored(document, socket->getPath())) {
             declarations.push_back(makeConstantDeclaration(*generator, *socket));
             continue;
         }
@@ -778,7 +776,8 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
     emitEntryFunction(
         *generator, context, graph, declarations, "IBSDF", "makeBSDF", "material", *stage
     );
-    if (zeroProof) {
+    auto const constantRadiance = findConstantRadiance(graph);
+    if (constantRadiance) {
         generator->emitLine("public IEDF makeEDF(uint* words, ShadingContext ctx)", *stage, false);
         stage->beginScope();
         generator->emitLine("return EmptyEDF();", *stage, false);
@@ -794,11 +793,11 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
         .spec =
             {
                 .source = stage->getSourceCode(),
-                .mayEmit = !zeroProof,
                 .twoSidedEmission = isTwoSidedEmission(graph),
             },
         .words = std::move(words),
         .textures = std::move(textures),
+        .constantRadiance = constantRadiance,
     };
 }
 } // namespace flux

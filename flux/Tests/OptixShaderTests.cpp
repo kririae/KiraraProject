@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -329,7 +330,8 @@ renderEmissionMean(std::string const &document, float side, float fov) {
     context->setActiveIntegrator(context->create<flux::PathIntegrator>(integratorProperties));
     auto const mesh = context->create<flux::TriangleMesh>(largeTriangleData());
     auto const bsdf = context->create<flux::ShaderBSDF>(instance.spec, instance.words);
-    auto const edf = context->create<flux::ShaderEDF>(instance.spec, instance.words);
+    auto const edf =
+        context->create<flux::ShaderEDF>(instance.spec, instance.words, instance.constantRadiance);
     kira::Properties properties;
     properties.set("geometry_ctx_id", static_cast<std::int64_t>(mesh->getContextId()));
     properties.set("bsdf_ctx_id", static_cast<std::int64_t>(bsdf->getContextId()));
@@ -486,7 +488,7 @@ makeShaderEDF(flux::Context &context, std::string const &document) {
     for (auto const &spec : instance.textures)
         textures.push_back(context.create<flux::ImageTexture>(spec));
     return context.create<flux::ShaderEDF>(
-        instance.spec, std::move(instance.words), std::move(textures)
+        instance.spec, std::move(instance.words), instance.constantRadiance, std::move(textures)
     );
 }
 } // namespace
@@ -947,7 +949,7 @@ TEST(OptixShaderTests, CompilesMaterialXShaderWithVectorZeroConstantThroughNvrtc
     flux::MtlxShaderGenerator const generator{FLUX_MATERIALX_DIR};
     auto const result = generator.generate(document, "M", {});
     ASSERT_TRUE(result.instance);
-    EXPECT_FALSE(result.instance->spec.mayEmit);
+    EXPECT_EQ(result.instance->constantRadiance, flux::Spectrum{});
     EXPECT_NE(result.instance->spec.source.find("const float3 "), std::string::npos);
     EXPECT_NE(result.instance->spec.source.find("float3(0, 0, 0)"), std::string::npos);
 

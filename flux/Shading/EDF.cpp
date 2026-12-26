@@ -16,10 +16,14 @@ namespace {
 [[nodiscard]] Spectrum boundRadiance(Spectrum radiance) {
     for (auto &value : radiance)
         if (value < 0.0F) {
-            LogWarn("ConstantEDF: radiance component {} is negative, using 0", value);
+            LogWarn("EDF: radiance component {} is negative, using 0", value);
             value = 0.0F;
         }
     return radiance;
+}
+
+[[nodiscard]] std::optional<Spectrum> boundRadiance(std::optional<Spectrum> const &radiance) {
+    return radiance ? std::optional{boundRadiance(*radiance)} : std::nullopt;
 }
 } // namespace
 
@@ -30,8 +34,7 @@ Ref<EDF> EDF::create(TXContext &tx, kira::Properties const &props) {
     throw kira::Anyhow("EDF: type must be 'constant', got '{}'", type);
 }
 
-ConstantEDF::ConstantEDF(TXContext &tx, kira::Properties const &props)
-    : EDF(tx, EDFType::Constant) {
+ConstantEDF::ConstantEDF(TXContext &tx, kira::Properties const &props) : EDF(tx) {
     radiance_ = boundRadiance(props.use_or<Spectrum>("radiance", radiance_));
 }
 
@@ -51,10 +54,10 @@ float ConstantEDF::estimateLuminance() const noexcept { return luminance(radianc
 
 ShaderEDF::ShaderEDF(
     TXContext &tx, ShaderAssetSpec const &spec, std::vector<std::uint32_t> words,
-    std::vector<Ref<ImageTexture const>> textures
+    std::optional<Spectrum> constantRadiance, std::vector<Ref<ImageTexture const>> textures
 )
-    : EDF(tx, EDFType::Shader), asset_(tx.getShaderAssetPool().getOrCreate(spec)),
-      words_(std::move(words)), textures_(std::move(textures)) {
+    : EDF(tx), asset_(tx.getShaderAssetPool().getOrCreate(spec)), words_(std::move(words)),
+      constantRadiance_(boundRadiance(constantRadiance)), textures_(std::move(textures)) {
     checkShaderTextures(textures_, [&](ImageTexture const &texture) {
         return tx.contains(texture);
     });
@@ -62,7 +65,7 @@ ShaderEDF::ShaderEDF(
 
 void ShaderEDF::setShader(
     ShaderAssetSpec const &spec, std::vector<std::uint32_t> words,
-    std::vector<Ref<ImageTexture const>> textures
+    std::optional<Spectrum> constantRadiance, std::vector<Ref<ImageTexture const>> textures
 ) {
     auto *const context = getContext();
     if (!context)
@@ -72,16 +75,29 @@ void ShaderEDF::setShader(
     });
 
     auto asset = context->getShaderAssetPool().getOrCreate(spec);
-    if (asset == asset_ && words == words_ && textures == textures_)
+    constantRadiance = boundRadiance(constantRadiance);
+    if (asset == asset_ && words == words_ && textures == textures_ &&
+        constantRadiance == constantRadiance_)
         return;
 
     markDirty(DirtyBits::Shader);
     asset_ = std::move(asset);
     words_ = std::move(words);
+    constantRadiance_ = constantRadiance;
     textures_ = std::move(textures);
 }
 
+float ShaderEDF::estimateLuminance() const noexcept {
+    return constantRadiance_ ? luminance(*constantRadiance_) : 1.0F;
+}
+
 EDF::Impl ShaderEDF::getImpl() const {
+    if (constantRadiance_)
+        return {
+            .type = EDFType::Constant,
+            .twoSided = isTwoSided(),
+            .storage = {.constant = {.radiance = *constantRadiance_}},
+        };
     return {
         .type = EDFType::Shader,
         .twoSided = isTwoSided(),

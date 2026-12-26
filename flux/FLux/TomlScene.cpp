@@ -70,7 +70,9 @@ createMaterial(TXContext &tx, MtlxShaderGenerator &generator, kira::Properties &
 
     return {
         .bsdf = tx.create<ShaderBSDF>(instance->spec, instance->words, textures),
-        .edf = tx.create<ShaderEDF>(instance->spec, instance->words, textures),
+        .edf = tx.create<ShaderEDF>(
+            instance->spec, instance->words, instance->constantRadiance, textures
+        ),
     };
 }
 } // namespace

@@ -339,7 +339,7 @@ TEST(EmbreePipelineTests, RejectsAVisibleShaderEDF) {
     flux::test::setActiveDefaults(*context);
     auto const mesh = context->create<flux::TriangleMesh>(triangleData());
     auto const edf = context->create<flux::ShaderEDF>(
-        flux::ShaderAssetSpec{.source = "a"}, std::vector<std::uint32_t>{}
+        flux::ShaderAssetSpec{.source = "a"}, std::vector<std::uint32_t>{}, std::nullopt
     );
     kira::Properties properties;
     properties.set("geometry_ctx_id", static_cast<std::int64_t>(mesh->getContextId()));

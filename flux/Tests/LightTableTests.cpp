@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "TestUtils.h"
@@ -47,10 +48,10 @@ namespace {
     return context.create<flux::ConstantEDF>(properties);
 }
 
-[[nodiscard]] flux::Ref<flux::EDF> makeShaderEDF(flux::Context &context, bool mayEmit) {
+[[nodiscard]] flux::Ref<flux::EDF>
+makeShaderEDF(flux::Context &context, std::optional<flux::Spectrum> const &constantRadiance) {
     return context.create<flux::ShaderEDF>(
-        flux::ShaderAssetSpec{.source = mayEmit ? "emits" : "emitsNothing", .mayEmit = mayEmit},
-        std::vector<std::uint32_t>{}
+        flux::ShaderAssetSpec{.source = "a"}, std::vector<std::uint32_t>{}, constantRadiance
     );
 }
 
@@ -124,12 +125,12 @@ TEST(LightTableTests, BuildsEmptyTablesFromAnEmptyContext) {
     EXPECT_EQ(table.slots.envMapSlot, flux::LightTableData::invalidSlot);
 }
 
-TEST(LightTableTests, GivesASlotToAShaderEDFOnlyIfItsShaderMayEmit) {
+TEST(LightTableTests, GivesASlotToAShaderEDFUnlessItIsKnownToEmitNothing) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
-    (void)makePrimitive(*context, mesh, makeShaderEDF(*context, true));
+    (void)makePrimitive(*context, mesh, makeShaderEDF(*context, std::nullopt));
     (void)makePrimitive(*context, mesh, makeEDF(*context, {2.0F, 2.0F, 2.0F}));
-    (void)makePrimitive(*context, mesh, makeShaderEDF(*context, false));
+    (void)makePrimitive(*context, mesh, makeShaderEDF(*context, flux::Spectrum{}));
 
     auto scene = flux::SceneTableData{};
     scene.build(*context);
