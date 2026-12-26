@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "flux/Core/Ray.h"
 #include "flux/Integrator/CameraSampling.h"
 #include "flux/Integrator/PathRegularization.h"
 #include "flux/Scene/EnvMapLightImpl.h"
@@ -21,6 +22,7 @@ struct GuideState {
     Spectrum throughput{1.0F, 1.0F, 1.0F};
     PathRegularization regularization{};
     std::uint32_t depth{};
+    RayVisibility visibility{RayVisibility::Camera};
     Spectrum albedo{};
     Vec3f normal{};
 
@@ -92,6 +94,8 @@ public:
             sample.pdf <= 0.0F || sample.weight.norm2() == 0.0F)
             return false;
 
+        if (!sample.isDelta())
+            state.visibility = RayVisibility::Secondary;
         state.regularization.update(sample);
         state.ray = isect.spawnRay(frame.toWorld(sample.wi));
         sample.scatterFootprint(footprint);

@@ -411,7 +411,7 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
             .direction = -sampled.geometricNormal,
         };
         flux::EmbreeContext::Hit hit{};
-        ASSERT_TRUE(scene.intersect(ray, hit));
+        ASSERT_TRUE(scene.intersect(ray, hit, flux::RayVisibility::Secondary));
         auto const hitInteraction = scene.makeSurfaceInteraction(ray, hit);
 
         EXPECT_EQ(hit.primitiveIndex, primitiveIndex);
@@ -452,7 +452,7 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
 
         auto const ray = flux::Ray{.origin = receiver.position, .direction = light.wi};
         flux::EmbreeContext::Hit hit{};
-        ASSERT_TRUE(scene.intersect(ray, hit));
+        ASSERT_TRUE(scene.intersect(ray, hit, flux::RayVisibility::Secondary));
         auto const hitInteraction = scene.makeSurfaceInteraction(ray, hit);
         EXPECT_NEAR(scene.pdfDirectLight(receiver, hitInteraction), light.pdf, 1e-4F * light.pdf);
         EXPECT_NEAR((hitInteraction.geometricNormal - light.normal).norm(), 0.0F, 1e-5F);

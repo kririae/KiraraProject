@@ -10,6 +10,14 @@
 #include "kira/Compiler.h"
 
 namespace flux {
+/// \brief Camera rays keep their class through delta events.
+/// Shadow rays and paths after a non-delta scatter share secondary visibility.
+enum class RayVisibility : std::uint8_t {
+    Camera = 1,
+    Secondary = 2,
+    All = Camera | Secondary,
+};
+
 /// \brief Fraction of its length by which a visibility ray stops before its end.
 inline constexpr float shadowEpsilon = 1.0e-6F;
 
