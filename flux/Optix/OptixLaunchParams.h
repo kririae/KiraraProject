@@ -137,26 +137,44 @@ public:
         return batchIndex * pixelCount + pixelIndex;
     }
 
-    /// \brief Maps a camera claim to its full path index.
+    /// \brief Maps the slot that a lane claims to the index of the camera path that it traces.
+    ///
+    /// The path index alone decides the pixel and the sample of a path, so this mapping decides
+    /// only the order in which lanes take the paths of a batch. Each path of an active pixel has
+    /// exactly one slot.
+    ///
+    /// Consecutive slots hold samples of the same pixel. The slots form rounds, and a round holds
+    /// up to \c groupSize samples of every active pixel. A batch of 40 samples for two active
+    /// pixels has two rounds:
+    ///
+    /// \verbatim
+    /// slot      0..31    32..63 |  64..71    72..79
+    /// pixel         0         1 |       0         1
+    /// sample    0..31     0..31 |  32..39    32..39
+    /// \endverbatim
+    ///
+    /// A launch that can suspend paths, that claims several paths at once, or that has few samples
+    /// per pixel takes the paths in the order of their indices, which is one sample of every active
+    /// pixel after another.
     ///
     /// \pre \p slot is smaller than \c activePathCount.
     [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE std::uint32_t
     getCameraPathIndex(std::uint32_t slot) const noexcept {
-        if (suspendedPaths.count || chunkSize != 1 || batchSize < 4)
+        if (canSuspend || chunkSize != 1 || batchSize < 4)
             return activePixels ? getActivePathIndex(slot) : slot;
 
-        // Visit every active pixel before starting the next group of samples.
+        // At most this many consecutive slots share a pixel, whatever the batch size.
         constexpr std::uint32_t groupSize{32};
-        std::uint32_t firstSample{};
-        if (batchSize > groupSize) {
-            firstSample = slot / groupSize / activePixelCount * groupSize;
-            slot -= firstSample * activePixelCount;
-        }
 
-        auto const samples = std::min(groupSize, batchSize - firstSample);
-        auto const pixel = slot / samples;
+        // Every round before the last one is full.
+        auto const firstSample = slot / groupSize / activePixelCount * groupSize;
+        auto const slotInRound = slot - firstSample * activePixelCount;
+        auto const samplesPerPixel = std::min(groupSize, batchSize - firstSample);
+
+        auto const pixel = slotInRound / samplesPerPixel;
+        auto const sample = firstSample + slotInRound % samplesPerPixel;
         auto const pixelIndex = activePixels ? activePixels[pixel] : pixel;
-        return (firstSample + slot % samples) * (film.width * film.height) + pixelIndex;
+        return sample * (film.width * film.height) + pixelIndex;
     }
 
     /// \brief Decodes a path index into the sample it renders.
