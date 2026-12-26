@@ -108,7 +108,9 @@ uniformEmissionDocument(std::string const &color, std::string const &thinWalled)
 }
 
 /// \brief A uniform emission that a Schlick factor scales by \c color0 at normal incidence.
-constexpr auto schlickEmissionDocument = R"mtlx(<?xml version="1.0"?>
+[[nodiscard]] std::string schlickEmissionDocument(std::string const &thinWalled) {
+    return fmt::format(
+        R"mtlx(<?xml version="1.0"?>
 <materialx version="1.39">
   <uniform_edf name="e" type="EDF">
     <input name="color" type="color3" value="0.5, 1, 2" />
@@ -120,11 +122,15 @@ constexpr auto schlickEmissionDocument = R"mtlx(<?xml version="1.0"?>
   </generalized_schlick_edf>
   <surface name="s" type="surfaceshader">
     <input name="edf" type="EDF" nodename="rim" />
+    <input name="thin_walled" type="boolean" value="{}" />
   </surface>
   <surfacematerial name="M" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="s" />
   </surfacematerial>
-</materialx>)mtlx";
+</materialx>)mtlx",
+        thinWalled
+    );
+}
 
 /// \brief A conductor whose Fresnel reflectance is 1 at every angle.
 [[nodiscard]] std::string fullReflectanceConductorDocument(float alpha) {
@@ -525,9 +531,16 @@ TEST(
          60.0F,
          {0.25F, 0.5F, 2.0F},
          1e-5F},
-        {"Schlick at normal incidence",
-         schlickEmissionDocument,
+        {"Schlick front",
+         schlickEmissionDocument("false"),
          1.0F,
+         1.0F,
+         {0.25F, 0.25F, 2.0F},
+         1e-4F},
+        {"Schlick back", schlickEmissionDocument("false"), -1.0F, 1.0F, {}, 0.0F},
+        {"thin-walled Schlick back",
+         schlickEmissionDocument("true"),
+         -1.0F,
          1.0F,
          {0.25F, 0.25F, 2.0F},
          1e-4F},
