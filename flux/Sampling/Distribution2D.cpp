@@ -61,4 +61,29 @@ float buildCDF2D(Vec2u extent, std::span<float> weights, std::span<float> rowCDF
         std::min(sum, static_cast<double>(std::numeric_limits<float>::max()))
     );
 }
+
+std::vector<std::uint16_t> Distribution2D::buildSearchBounds() const {
+    constexpr auto maxSize = std::numeric_limits<std::uint16_t>::max();
+    if (extent.x() < searchBins || extent.x() > maxSize || extent.y() > maxSize)
+        return {};
+
+    constexpr auto stride = searchBins + 1U;
+    std::vector<std::uint16_t> bounds((extent.y() + 1U) * stride);
+    auto const build = [](float const *cdf, std::uint32_t size, std::uint16_t *ranks) {
+        // The upper-bound rank at each bin edge bounds both neighboring searches.
+        std::uint32_t index{};
+        for (std::uint32_t i{1}; i <= searchBins; ++i) {
+            auto const edge = static_cast<float>(i) / searchBins;
+            while (index < size && !(edge < cdf[index]))
+                ++index;
+            ranks[i] = static_cast<std::uint16_t>(index);
+        }
+    };
+
+    build(rowCDF, extent.y(), bounds.data());
+    tbb::parallel_for(0U, extent.y(), [&](std::uint32_t row) {
+        build(condCDF + row * extent.x(), extent.x(), bounds.data() + (row + 1U) * stride);
+    });
+    return bounds;
+}
 } // namespace flux
