@@ -337,23 +337,25 @@ HdContainerDataSourceHandle makeUnsupportedMaterial() {
     );
 }
 
-/// Holds an array that the test can change after the scene read it.
-class EditableArray final : public HdTypedSampledDataSource<VtVec3fArray> {
+/// Holds a value that the test can change after the scene read it.
+template <typename Value> class Editable final : public HdTypedSampledDataSource<Value> {
 public:
-    explicit EditableArray(VtVec3fArray array) : array_{std::move(array)} {}
+    using Time = HdSampledDataSource::Time;
 
-    void set(VtVec3fArray array) { array_ = std::move(array); }
+    explicit Editable(Value value) : value_{std::move(value)} {}
 
-    VtValue GetValue(Time) override { return VtValue{array_}; }
+    void set(Value value) { value_ = std::move(value); }
 
-    VtVec3fArray GetTypedValue(Time) override { return array_; }
+    VtValue GetValue(Time) override { return VtValue{value_}; }
+
+    Value GetTypedValue(Time) override { return value_; }
 
     bool GetContributingSampleTimesForInterval(Time, Time, std::vector<Time> *) override {
         return false;
     }
 
 private:
-    VtVec3fArray array_;
+    Value value_;
 };
 
 /// Syncs, prepares, and executes one render pass, as testHdPrman does.
@@ -740,7 +742,7 @@ TEST_F(RenderTests, WritesThePrimIdAndTheInstanceIdOfTheHitsAndMinusOneWhereNoth
 
 TEST_F(RenderTests, MovesTheHitWhenOnlyThePointsChange) {
     auto *const normal = bindNormal();
-    auto const points = std::make_shared<EditableArray>(makeQuad(0.0F));
+    auto const points = std::make_shared<Editable<VtVec3fArray>>(makeQuad(0.0F));
     scene_->AddPrims({{meshPath, HdPrimTypeTokens->mesh, makeMesh(points)}});
     executeToConvergence();
     EXPECT_NEAR(centerNormal(normal)[2], 1.0F, 1e-4F);
@@ -756,7 +758,7 @@ TEST_F(RenderTests, MovesTheHitWhenOnlyThePointsChange) {
 TEST_F(RenderTests, RendersTheNewNormalsWhenOnlyTheNormalsChange) {
     auto *const normal = bindNormal();
     auto const normals =
-        std::make_shared<EditableArray>(VtVec3fArray(4, GfVec3f{0.0F, 0.6F, 0.8F}));
+        std::make_shared<Editable<VtVec3fArray>>(VtVec3fArray(4, GfVec3f{0.0F, 0.6F, 0.8F}));
     scene_->AddPrims(
         {{meshPath, HdPrimTypeTokens->mesh,
           withFaceVaryingNormals(makeMesh(makeQuad(0.0F)), normals)}}
@@ -895,7 +897,7 @@ TEST_F(RenderTests, RendersTheFallbackOnlyWhileTheShaderOfTheMaterialCannotBeGen
 
 TEST_F(RenderTests, KeepsTheMaterialOfAMeshThatLosesItsPointsAndGetsThemAgain) {
     auto *const albedo = bindAlbedo();
-    auto const points = std::make_shared<EditableArray>(makeQuad(0.0F));
+    auto const points = std::make_shared<Editable<VtVec3fArray>>(makeQuad(0.0F));
     scene_->AddPrims(
         {{materialPath, HdPrimTypeTokens->material, makeMaterial(red)},
          {meshPath, HdPrimTypeTokens->mesh, bindMaterial(makeMesh(points))}}
@@ -928,7 +930,7 @@ TEST_F(RenderTests, KeepsRenderingWhenTheMeshContentIsInvalid) {
 
 TEST_F(RenderTests, KeepsTheTransformOfAMeshThatLosesItsPointsAndGetsThemAgain) {
     auto *const normal = bindNormal();
-    auto const points = std::make_shared<EditableArray>(makeQuad(0.0F));
+    auto const points = std::make_shared<Editable<VtVec3fArray>>(makeQuad(0.0F));
     scene_->AddPrims({{meshPath, HdPrimTypeTokens->mesh, translateAlongX(makeMesh(points), 1.5)}});
     executeToConvergence();
     EXPECT_NEAR(vectorAt(normal, 48)[2], 1.0F, 1e-4F);
@@ -948,8 +950,10 @@ TEST_F(RenderTests, KeepsTheTransformOfAMeshThatLosesItsPointsAndGetsThemAgain) 
 }
 
 namespace {
-/// It emits toward +Z.
-HdContainerDataSourceHandle makeNormalizedLight(float size, double scale) {
+/// It emits toward +Z. It authors \c inputs:karma:light:renderlightgeo only if
+/// \p renderLightGeometry is true.
+HdContainerDataSourceHandle
+makeNormalizedLight(float size, double scale, bool renderLightGeometry) {
     return HdRetainedContainerDataSource::New(
         HdLightSchema::GetSchemaToken(),
         HdRetainedContainerDataSource::New(
@@ -957,7 +961,7 @@ HdContainerDataSourceHandle makeNormalizedLight(float size, double scale) {
             HdLightTokens->width, HdRetainedTypedSampledDataSource<float>::New(size),
             HdLightTokens->height, HdRetainedTypedSampledDataSource<float>::New(size),
             TfToken{"inputs:karma:light:renderlightgeo"},
-            HdRetainedTypedSampledDataSource<bool>::New(true)
+            renderLightGeometry ? HdRetainedTypedSampledDataSource<bool>::New(true) : nullptr
         ),
         HdXformSchema::GetSchemaToken(),
         HdXformSchema::Builder()
@@ -979,17 +983,45 @@ float centerChannel(HdRenderBuffer *buffer, int channel) {
 } // namespace
 
 TEST_F(RenderTests, DividesTheRadianceOfAnEditedNormalizedLightByItsNewArea) {
-    scene_->AddPrims({{lightPath, HdPrimTypeTokens->rectLight, makeNormalizedLight(1.0F, 1.0)}});
+    scene_->AddPrims(
+        {{lightPath, HdPrimTypeTokens->rectLight, makeNormalizedLight(1.0F, 1.0, false)}}
+    );
+    executeToConvergence();
+    EXPECT_EQ(centerChannel(buffer_, 0), 0.0F);
+
+    scene_->AddPrims(
+        {{lightPath, HdPrimTypeTokens->rectLight, makeNormalizedLight(1.0F, 1.0, true)}}
+    );
+    scene_->DirtyPrims({{lightPath, HdLightSchema::GetDefaultLocator()}});
     executeToConvergence();
     EXPECT_EQ(centerChannel(buffer_, 0), 1.0F);
 
-    scene_->AddPrims({{lightPath, HdPrimTypeTokens->rectLight, makeNormalizedLight(2.0F, 2.0)}});
+    scene_->AddPrims(
+        {{lightPath, HdPrimTypeTokens->rectLight, makeNormalizedLight(2.0F, 2.0, true)}}
+    );
     scene_->DirtyPrims(
         {{lightPath, HdLightSchema::GetDefaultLocator()},
          {lightPath, HdXformSchema::GetDefaultLocator()}}
     );
     executeToConvergence();
     EXPECT_EQ(centerChannel(buffer_, 0), 0.0625F);
+
+    // Without its transform, the light emits toward -Z. The camera sees through it, and the light
+    // still lights the receiver behind it.
+    auto receiver = makeQuad(0.0F);
+    for (auto &point : receiver)
+        point[2] = -2.0F;
+    scene_->AddPrims(
+        {{meshPath, HdPrimTypeTokens->mesh, makeMesh(receiver)},
+         {lightPath, HdPrimTypeTokens->rectLight,
+          translateAlongX(makeNormalizedLight(1.0F, 1.0, false), 0.0)}}
+    );
+    scene_->DirtyPrims(
+        {{lightPath, HdLightSchema::GetDefaultLocator()},
+         {lightPath, HdXformSchema::GetDefaultLocator()}}
+    );
+    executeToConvergence();
+    EXPECT_GT(centerChannel(buffer_, 0), 0.0F);
 }
 
 namespace {
@@ -1385,4 +1417,70 @@ TEST_F(RenderTests, LightsAQuadWithADistantLightWhileItIsVisible) {
     // albedo * intensity / pi.
     auto const normalized = fallbackAlbedo * intensity / std::numbers::pi_v<float>;
     EXPECT_NEAR(centerChannel(buffer_, 0), normalized, 1e-4F * normalized);
+}
+
+namespace {
+/// Returns \p prim with the constant primvar \c karma:object:rendervisibility of \p value.
+HdContainerDataSourceHandle withRenderVisibility(
+    HdContainerDataSourceHandle const &prim,
+    HdTypedSampledDataSource<std::string>::Handle const &value
+) {
+    return HdOverlayContainerDataSource::New(
+        HdRetainedContainerDataSource::New(
+            HdPrimvarsSchema::GetSchemaToken(),
+            HdRetainedContainerDataSource::New(
+                TfToken{"karma:object:rendervisibility"},
+                HdPrimvarSchema::Builder()
+                    .SetPrimvarValue(value)
+                    .SetInterpolation(
+                        HdPrimvarSchema::BuildInterpolationDataSource(
+                            HdPrimvarSchemaTokens->constant
+                        )
+                    )
+                    .Build()
+            )
+        ),
+        prim
+    );
+}
+} // namespace
+
+TEST_F(RenderTests, FollowsEditsOfTheRayVisibilityPrimvarOfAMesh) {
+    SdfPath const receiverPath{"/receiver"};
+    auto const visibility = std::make_shared<Editable<std::string>>("*");
+    auto points = makeQuad(0.0F);
+    for (auto &point : points)
+        point[2] = 2.0F;
+
+    // The mesh at z = 2 shadows the receiver at z = 0 from a light that travels along -Z.
+    scene_->AddPrims(
+        {{meshPath, HdPrimTypeTokens->mesh, withRenderVisibility(makeMesh(points), visibility)},
+         {receiverPath, HdPrimTypeTokens->mesh, makeMesh(makeQuad(0.0F))},
+         {lightPath, HdPrimTypeTokens->distantLight, makeDistantLight(0.0F, 1.0F, true)}}
+    );
+
+    // The camera at z = 5 looks at the lit mesh, or past it at the receiver. The camera at z = 1
+    // sees only the receiver.
+    auto const expectSeen = [&](std::string const &value, bool litFromAbove, bool litBetween) {
+        SCOPED_TRACE(value);
+        visibility->set(value);
+        scene_->DirtyPrims(
+            {{meshPath, HdPrimvarsSchema::GetDefaultLocator().Append(
+                            TfToken{"karma:object:rendervisibility"}
+                        )}}
+        );
+
+        executeToConvergence();
+        EXPECT_EQ(centerChannel(buffer_, 0) > 0.0F, litFromAbove);
+
+        moveCamera(1.0);
+        executeToConvergence();
+        EXPECT_EQ(centerChannel(buffer_, 0) > 0.0F, litBetween);
+        moveCamera(5.0);
+    };
+
+    expectSeen("*", true, false);
+    expectSeen("-primary", false, false);
+    expectSeen("primary", true, true);
+    expectSeen("unknown", true, false);
 }
