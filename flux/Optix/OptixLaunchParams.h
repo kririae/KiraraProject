@@ -93,25 +93,29 @@ struct OptixLaunchParams {
     /// Whether paths may suspend at hits with suspendable BSDFs.
     bool canSuspend;
 
-    /// Cleared output for incoming paths and hits awaiting shading.
-    /// Reserve a slot per launch lane. Multi-path camera chunks require a slot per active path.
-    /// To drain all work in a launch, reserve a slot for each input path.
-    /// An empty view keeps the entire path on the lane.
-    OptixPathTable::Impl suspendedPaths{};
+    /// \brief Unshaded surface hits that a launch resumes and suspends.
+    struct SurfaceHits {
+        struct {
+            /// Hits from a completed launch of this batch with the same sampler. A launch that
+            /// resumes them leaves camera chunks unbound.
+            OptixPathTable::Impl paths;
+            /// Maps each successful ticket to a slot in \c paths. Null uses append order.
+            std::uint32_t const *slots;
+            /// Zeroed claim counter for \c paths, or null for no input. Failed claims can advance
+            /// it beyond the 32-bit slot range.
+            unsigned long long *nextTicket;
+        } curr;
 
-    /// Optional shader BSDF slot per appended hit, with the same capacity as \c suspendedPaths.
-    std::uint32_t *outputKeys{};
-
-    /// Unshaded surface hits from a completed launch of this batch with the same sampler.
-    /// A consumer leaves camera chunks unbound. Any suspension output must be a separate table.
-    OptixPathTable::Impl pathsToResume{};
-
-    /// Maps each successful input ticket to a slot in \c pathsToResume. Null uses append order.
-    std::uint32_t const *inputOrder{};
-
-    /// Zeroed claim counter for \c pathsToResume, or null for no input.
-    /// Failed claims can advance the counter beyond the 32-bit slot range.
-    unsigned long long *nextInputSlot{};
+        struct {
+            /// Cleared output for incoming paths and hits awaiting shading, distinct from the
+            /// current table. Reserve a slot per launch lane. Multi-path camera chunks require a
+            /// slot per active path. To drain all work in a launch, reserve a slot for each input
+            /// path. An empty view keeps the entire path on the lane.
+            OptixPathTable::Impl paths;
+            /// Optional shader BSDF slot per appended hit, with the same capacity as \c paths.
+            std::uint32_t *sortKeys;
+        } next;
+    } surfaceHits{};
 
     /// Shared active-path cursor for a batch spanning several camera launches.
     /// After the input runs out, lanes claim one path at a time until this counter reaches

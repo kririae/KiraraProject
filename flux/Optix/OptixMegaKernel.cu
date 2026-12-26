@@ -18,7 +18,8 @@ namespace {
 [[nodiscard]] KIRA_DEVICE bool
 shouldSuspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
     auto const &params{optixLaunchParams};
-    if (!params.canSuspend || !params.suspendedPaths.count || !params.integrator.canContinue(path))
+    if (!params.canSuspend || !params.surfaceHits.next.paths.count ||
+        !params.integrator.canContinue(path))
         return false;
 
     auto const &table{params.scene.table};
@@ -99,14 +100,15 @@ public:
     ///
     /// A full batch fits even if every path suspends. In a smaller table each lane
     /// keeps one slot in reserve and can refill only while there are spare slots.
-    /// \pre The lane owns the path. The launch meets the contract of \c suspendedPaths.
+    /// \pre The lane owns the path. The launch meets the contract of \c SurfaceHits::next.
     [[nodiscard]] KIRA_DEVICE Phase
     suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
         auto const &params{optixLaunchParams};
-        auto const &output{params.suspendedPaths};
+        auto const &next{params.surfaceHits.next};
+        auto const &output{next.paths};
         auto const ticket{output.append(pathIndex_, path, hit)};
-        if (params.outputKeys)
-            params.outputKeys[ticket] = getSortKey(hit);
+        if (next.sortKeys)
+            next.sortKeys[ticket] = getSortKey(hit);
 
         auto const spare{output.capacity - optixGetLaunchDimensions().x};
         bool const canRefill{output.capacity >= params.activePathCount || ticket < spare};
@@ -115,7 +117,8 @@ public:
     }
 
     [[nodiscard]] KIRA_DEVICE bool canResume() const noexcept {
-        return optixLaunchParams.canSuspend && optixLaunchParams.nextInputSlot && !inputExhausted_;
+        return optixLaunchParams.canSuspend && optixLaunchParams.surfaceHits.curr.nextTicket &&
+               !inputExhausted_;
     }
 
     /// \brief Claims an unshaded hit for a free lane and restores its path.
@@ -127,15 +130,16 @@ public:
         if (!canResume())
             return false;
 
-        auto const &input{params.pathsToResume};
-        auto const ticket{atomicAdd(params.nextInputSlot, 1ULL)};
+        auto const &curr{params.surfaceHits.curr};
+        auto const &input{curr.paths};
+        auto const ticket{atomicAdd(curr.nextTicket, 1ULL)};
         if (ticket >= *input.count) {
             inputExhausted_ = true;
             return false;
         }
 
         auto const index{static_cast<std::uint32_t>(ticket)};
-        auto const slot{params.inputOrder ? params.inputOrder[index] : index};
+        auto const slot{curr.slots ? curr.slots[index] : index};
         outPath = input.load(slot, params.sampler.type, pathIndex_, outHit);
         phase_ = Phase::Running;
         return true;
