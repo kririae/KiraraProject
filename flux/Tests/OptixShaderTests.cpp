@@ -17,6 +17,8 @@
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixHandler.h"
+#include "flux/Optix/OptixMegaKernelIr.h"
+#include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixShaderCompiler.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Context.h"
@@ -615,6 +617,7 @@ TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixelsAcrossChunkBoundaries) 
     constexpr flux::Spectrum red{1.0F, 0.0F, 0.0F};
     constexpr flux::Spectrum green{0.0F, 1.0F, 0.0F};
     addHalf(-0.5F, 0.0F, generateSmoothDiffuse(), red);
+    EXPECT_TRUE(flux::OptixMegaKernelModule::makeSpec(*context).canSuspend);
     addHalf(0.0F, 0.5F, *metal.instance, green);
 
     // Looking along +Z puts the green half at screen left.
@@ -640,12 +643,82 @@ TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixelsAcrossChunkBoundaries) 
     checkPixels(1e-9);
 
     // Five slots leave one hit in the final wave of these sixteen paths.
-    integrator.set("max_depth", 1U);
+    integrator.set("max_depth", 2U);
     context->setActiveIntegrator(context->create<flux::PathIntegrator>(integrator));
     handler.sync();
     handler.setWavefrontCapacity(5);
     checkPixels(2.0);
     checkPixels(1e-9);
+}
+
+TEST(OptixShaderTests, WavefrontMatchesMegakernelOnBuiltInAndShaderBSDFs) {
+    if (!flux::test::hasCudaMemoryPoolSupport())
+        GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
+
+    auto const context{flux::Context::create()};
+    flux::test::setActiveDefaults(*context);
+    context->setActiveEnvMap(context->create<flux::EnvMapLight>(kira::Properties{}));
+    auto const setWavefront{[&](bool wavefront) {
+        kira::Properties properties;
+        properties.set("wavefront", wavefront);
+        context->setActiveIntegrator(context->create<flux::PathIntegrator>(properties));
+    }};
+    auto const addPrimitive{[&](flux::TriangleMesh::Data data, flux::Ref<flux::BSDF> const &bsdf) {
+        auto const mesh{context->create<flux::TriangleMesh>(std::move(data))};
+        auto const primitive{context->create<flux::Primitive>(mesh)};
+        primitive->setBSDF(bsdf);
+        return primitive;
+    }};
+
+    // The camera sees only the built-in floor. The paths that it reflects to the shader ceiling
+    // suspend there, and some of them return to the floor.
+    setWavefront(true);
+    (void)addPrimitive(largeTriangleData(), context->create<flux::DiffuseBSDF>(kira::Properties{}));
+    EXPECT_FALSE(flux::OptixMegaKernelModule::makeSpec(*context).canSuspend);
+    auto const shader{generateSmoothDiffuse()};
+    auto const ceiling{addPrimitive(
+        emitterRectangleData(-2.0F, 2.0F),
+        context->create<flux::ShaderBSDF>(shader.spec, shader.words)
+    )};
+    ceiling->setTransform({1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 4.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 2.0F});
+    EXPECT_TRUE(flux::OptixMegaKernelModule::makeSpec(*context).canSuspend);
+
+    kira::Properties cameraProperties;
+    cameraProperties.set("position", flux::Vec3f{0.0F, 0.0F, 1.0F});
+    cameraProperties.set("look_at", flux::Vec3f{0.0F, 0.0F, 0.0F});
+    cameraProperties.set("fov", 60.0F);
+    auto const camera{flux::Camera::create(cameraProperties)};
+    flux::OptixDeviceSession const session{0};
+    auto const render{[&](flux::OptixHandler &handler) {
+        flux::OptixAccumulationBuffer buffer{
+            session, flux::FilmSpec{{4, 4}, flux::FilmChannels::Color}
+        };
+        handler.render(*camera, buffer, 4);
+        flux::Film film{buffer.getSpec()};
+        buffer.download(film);
+        auto const color{film.getChannel<flux::ColorChannel>()};
+        return std::vector<flux::Spectrum>{color.begin(), color.end()};
+    }};
+    auto const checkIr{[&](std::span<char const> ir) {
+        setWavefront(false);
+        flux::OptixHandler megakernel{session, context, ir};
+        auto const expected{render(megakernel)};
+
+        setWavefront(true);
+        flux::OptixHandler wavefront{session, context, ir};
+        // Five slots take the sixty-four paths in several waves.
+        wavefront.setWavefrontCapacity(5);
+        for (double const waves : {2.0, 1e-9}) {
+            wavefront.setLaunchWaves(waves);
+            auto const actual{render(wavefront)};
+            for (std::size_t pixel{}; pixel < expected.size(); ++pixel)
+                for (int axis = 0; axis < 3; ++axis)
+                    EXPECT_NEAR(actual[pixel][axis], expected[pixel][axis], 1e-5F) << pixel;
+        }
+    }};
+    checkIr(flux::getOptixMegaKernelIr());
+    if (session.supportsRayQueryInRaygen())
+        checkIr(flux::getOptixRayQueryKernelIr(session));
 }
 
 TEST(OptixShaderTests, ASmoothMaterialXDiffuseReflectsTheEnvironmentTimesItsColor) {
