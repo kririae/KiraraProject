@@ -43,6 +43,7 @@ add_library(
     ResolvedPath.cpp
     AreaLight.cpp
     Camera.cpp
+    DistantLight.cpp
     DomeLight.cpp
     Instancer.cpp
     Material.cpp
