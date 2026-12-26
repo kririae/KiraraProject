@@ -9,9 +9,9 @@
 namespace flux {
 template <typename Evaluator, typename Scene>
 KIRA_HOST_DEVICE void
-PathIntegrator::Impl::onMiss(PathState &path, Scene const &scene, bool hasEnvMap) const noexcept {
+PathIntegrator::Impl::onMiss(PathState &path, Scene const &scene) const noexcept {
     path.active = false;
-    if (!hasEnvMap || path.depth >= maxDepth)
+    if (!scene.lightSampler.hasEnvMap || path.depth >= maxDepth)
         return;
 
     auto const &envMap{*scene.lightSampler.table.envMap};
@@ -34,8 +34,7 @@ PathIntegrator::Impl::onMiss(PathState &path, Scene const &scene, bool hasEnvMap
 
 template <typename Evaluator, typename Scene, typename Hit>
 KIRA_HOST_DEVICE KIRA_FORCEINLINE Spectrum PathIntegrator::Impl::onSurfaceHit(
-    PathState &path, Scene const &scene, Hit const &hit, BSDF::Dispatcher const &bsdfDispatcher,
-    EDF::Dispatcher const &edfDispatcher, bool hasEnvMap, Ray &shadowRay
+    PathState &path, Scene const &scene, Hit const &hit, Ray &shadowRay
 ) const noexcept {
     // NVCC generates a faster path when the unpacked footprint stays in this scope.
     auto const &isect = scene.makeSurfaceInteraction(path.getRay(), hit);
@@ -50,10 +49,10 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE Spectrum PathIntegrator::Impl::onSurfaceHit(
         // Light sampling cannot produce a camera ray or a delta direction.
         float weight{1.0F};
         if (path.depth > 0 && !path.prevBSDFDelta)
-            weight = misWeight(path.prevBSDFPdf, scene.pdfDirectLight(path.prevLightCtx, isect));
+            weight = misWeight(path.prevBSDFPdf, pdfDirectLight(scene, path.prevLightCtx, isect));
 
         // A shader EDF evaluates with zero texture derivatives.
-        auto const radiance{edfDispatcher.evaluate<Evaluator>(
+        auto const radiance{scene.table.edfDispatcher.template evaluate<Evaluator>(
             scene.table.getEDF(primitive.getEDFIndex()), isect, wo
         )};
         path.radiance = path.radiance + path.throughput * radiance * weight;
@@ -70,9 +69,7 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE Spectrum PathIntegrator::Impl::onSurfaceHit(
         .position = isect.position, .normal = isect.geometricNormal
     };
     auto const uLight{path.sampler.get3D(SampleUse::Light, path.depth)};
-    DirectLightSample const lightSample{sampleDirectLight<Evaluator>(
-        scene, edfDispatcher, lightCtx, uLight.x(), {uLight.y(), uLight.z()}, hasEnvMap
-    )};
+    DirectLightSample const lightSample{sampleDirectLight<Evaluator>(scene, lightCtx, uLight)};
 
     // -------------------------- BSDF evaluation and sampling -------------------------
     Frame const frame{isect.shadingNormal};
@@ -89,7 +86,7 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE Spectrum PathIntegrator::Impl::onSurfaceHit(
         isect, path.rayDirection, footprint,
         path.regularization.computeMinMicrofacetAlpha(filterGlossy)
     );
-    auto const result = bsdfDispatcher.execute<Evaluator>(
+    auto const result = scene.table.bsdfDispatcher.template execute<Evaluator>(
         bsdf, shadingCtx, localWo, localLightWi, lightSample.pdf > 0.0F, uLobe, uDirection
     );
     auto const &[bsdfEval, bsdfSample] = result;

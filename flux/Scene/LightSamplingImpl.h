@@ -49,16 +49,12 @@ computeAreaScale(Scene const &scene, std::uint32_t primIndex, Vec3f const &world
 
 /// \brief Samples primitive \p primIndex, which \p scene holds as a light.
 ///
-/// The pdf of the sample is the true density over solid angle at the context position, and equals
-/// the one that \c pdfDirectLight returns for a hit at the same point. The radiance of the sample
-/// is the radiance that a hit at the sampled point computes toward the same direction. Both
-/// reconstruct the point with \c Geometry::Impl::computeInteraction and evaluate the EDF at it
-/// with \p edfDispatcher and zero texture derivatives. MIS weights the two strategies by their
-/// densities, so it is unbiased only while both hold.
+/// The PDF of the sample is the density over solid angle at the reference point, given that the
+/// primitive was selected. The radiance of the sample is the one that a hit at the sampled point
+/// emits toward the reference point.
 template <typename Evaluator, typename Scene>
 [[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE DirectLightSample samplePrimLight(
-    Scene const &scene, EDF::Dispatcher const &edfDispatcher, LightSamplingContext const &ctx,
-    std::uint32_t primIndex, Vec2f const &u
+    Scene const &scene, LightSamplingContext const &ctx, std::uint32_t primIndex, Vec2f const &u
 ) noexcept {
     auto const &prim = scene.table.getPrimitive(primIndex);
     auto const &geometry = scene.table.getGeometry(prim.getGeometryIndex());
@@ -86,10 +82,11 @@ template <typename Evaluator, typename Scene>
     if (!(cosLight > 0.0F) || !(areaScale > 0.0F))
         return {};
 
+    auto const &edf = scene.table.getEDF(prim.getEDFIndex());
+
     // Convert the geometry-space area density to world-space solid angle.
     return {
-        .radiance =
-            edfDispatcher.evaluate<Evaluator>(scene.table.getEDF(prim.getEDFIndex()), isect, -wi),
+        .radiance = scene.table.edfDispatcher.template evaluate<Evaluator>(edf, isect, -wi),
         .wi = wi,
         .position = p,
         .normal = n,
@@ -99,39 +96,33 @@ template <typename Evaluator, typename Scene>
 }
 } // namespace detail
 
+/// \brief Samples a light, and the radiance from it. The PDF includes the selection of the light.
 template <typename Evaluator, typename Scene>
-[[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE DirectLightSample sampleDirectLight(
-    Scene const &scene, EDF::Dispatcher const &edfDispatcher, LightSamplingContext const &ctx,
-    float uSelect, Vec2f const &uLight, bool hasEnvMap
-) noexcept {
-    auto const selected = scene.lightSampler.sample(ctx, uSelect);
+[[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE DirectLightSample
+sampleDirectLight(Scene const &scene, LightSamplingContext const &ctx, Vec3f const &u) noexcept {
+    auto const uPoint = Vec2f{u.y(), u.z()};
+    auto const selected = scene.lightSampler.sample(ctx, u.x());
     if (selected.pmf <= 0.0F)
         return {};
 
     auto const light = selected.light;
-    if (light.type == LightType::Point) {
-        auto sample = scene.lightSampler.table.points[light.index].sampleDirect(ctx);
-        sample.pdf *= selected.pmf;
-        return sample;
-    }
-    if (light.type == LightType::Primitive) {
-        auto sample =
-            detail::samplePrimLight<Evaluator>(scene, edfDispatcher, ctx, light.index, uLight);
-        sample.pdf *= selected.pmf;
-        return sample;
-    }
-    if (light.type == LightType::EnvMap && hasEnvMap) {
-        auto sample =
-            scene.lightSampler.table.envMap->template sampleDirect<Evaluator>(ctx, uLight);
-        sample.pdf *= selected.pmf;
-        return sample;
-    }
+    auto const &lights = scene.lightSampler.table;
 
-    return {};
+    DirectLightSample sample{};
+    if (light.type == LightType::Point)
+        sample = lights.points[light.index].sampleDirect(ctx);
+    else if (light.type == LightType::Primitive)
+        sample = detail::samplePrimLight<Evaluator>(scene, ctx, light.index, uPoint);
+    else if (scene.lightSampler.hasEnvMap)
+        sample = lights.envMap->template sampleDirect<Evaluator>(ctx, uPoint);
+
+    sample.pdf *= selected.pmf;
+    return sample;
 }
 
+/// \brief Returns the PDF with which \c sampleDirectLight samples the point \p isect of a light.
 template <typename Scene>
-[[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE float pdfDirectLight(
+[[nodiscard]] KIRA_HOST_DEVICE inline float pdfDirectLight(
     Scene const &scene, LightSamplingContext const &ctx, SurfaceInteraction const &isect
 ) noexcept {
     auto const primIndex = isect.primitiveIndex;

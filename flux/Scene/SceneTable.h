@@ -26,8 +26,14 @@ struct SceneTable {
     /// BSDFs indexed by the indices assigned by Context.
     BSDF::Impl const *bsdfs{};
 
+    /// Dispatches over the types in \c bsdfs.
+    BSDF::Dispatcher bsdfDispatcher{};
+
     /// EDFs indexed by the indices assigned by Context.
     EDF::Impl const *edfs{};
+
+    /// Dispatches over the types in \c edfs.
+    EDF::Dispatcher edfDispatcher{};
 
 public:
     /// \brief Returns the primitive at \p index.

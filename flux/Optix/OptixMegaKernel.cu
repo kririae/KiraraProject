@@ -225,7 +225,7 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
             if (scheduler.suspend(path, hit) == PathScheduler::Phase::Retired)
                 return;
         } else if (hadRay && !hitSurface) {
-            params.integrator.onMiss<OptixEvaluator>(path, params.scene, params.hasEnvMap);
+            params.integrator.onMiss<OptixEvaluator>(path, params.scene);
 
             // A miss has no pending shadow contribution. Its lane can resume immediately.
             if (scheduler.canResume()) {
@@ -245,10 +245,7 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
         flux::Ray shadowRay{};
         flux::Spectrum Ld{};
         if (scheduler.hasPath() && hitSurface)
-            Ld = params.integrator.onSurfaceHit<OptixEvaluator>(
-                path, params.scene, hit, params.bsdfDispatcher, params.edfDispatcher,
-                params.hasEnvMap, shadowRay
-            );
+            Ld = params.integrator.onSurfaceHit<OptixEvaluator>(path, params.scene, hit, shadowRay);
 
         // (6) A zero mask keeps a lane that can refill at the same traversal site as its peers.
         bool const hasShadowRay{Ld.hmax() != 0.0F};

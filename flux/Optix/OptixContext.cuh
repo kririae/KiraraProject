@@ -8,7 +8,6 @@
 #include "flux/Optix/OptixContext.h"
 #include "flux/Optix/OptixInteraction.cuh"
 #include "flux/Scene/GeometryImpl.h"
-#include "flux/Scene/LightSamplingImpl.h"
 #include "flux/Shading/EDF.h"
 
 #if defined(FLUX_USE_RAY_QUERY)
@@ -148,12 +147,6 @@ KIRA_DEVICE inline Vec3f OptixContext::Impl::transformNormalToObject(
         optixGetInstanceTraversableFromIAS(traversable, instanceIndices[primitiveIndex]);
     auto const *transform = optixGetInstanceTransformFromHandle(instance);
     return transformTransposeVec(transform, normal);
-}
-
-KIRA_DEVICE inline float OptixContext::Impl::pdfDirectLight(
-    LightSamplingContext const &ctx, SurfaceInteraction const &isect
-) const noexcept {
-    return flux::pdfDirectLight(*this, ctx, isect);
 }
 
 } // namespace flux

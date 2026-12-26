@@ -453,8 +453,11 @@ RenderStats OptixHandler::pImpl::render(
     // The stream orders normalization, parameter upload, and OptiX work.
     chunkCounter.zero();
     auto scene = optixContext.getImpl();
+    scene.table.bsdfDispatcher.types = moduleSpec.bsdfTypes;
+    scene.table.edfDispatcher.types = moduleSpec.edfTypes;
     scene.lightSampler.type = moduleSpec.lightSamplerType;
     scene.lightSampler.isEnvMapOnly = moduleSpec.isEnvMapOnly;
+    scene.lightSampler.hasEnvMap = moduleSpec.hasEnvMap;
 
     auto pathIntegrator = integrator;
     if (!film.hasChannel<ColorChannel>())
@@ -467,14 +470,6 @@ RenderStats OptixHandler::pImpl::render(
         .sampler = sampler,
         .integrator = pathIntegrator,
         .guideMaxDepth = integrator.maxDepth,
-        .bsdfDispatcher =
-            {
-                .types = moduleSpec.bsdfTypes,
-            },
-        .edfDispatcher =
-            {
-                .types = moduleSpec.edfTypes,
-            },
         .accumulatedSamples = accumulatedSamples,
         .sampleOffset = sampleOffset,
         .targetSamples = buffer.targetSamples,
@@ -490,7 +485,6 @@ RenderStats OptixHandler::pImpl::render(
         .chunkCount = chunkCount,
         .shaderReorder = moduleSpec.shaderReorder,
         .canSuspend = moduleSpec.canSuspend,
-        .hasEnvMap = moduleSpec.hasEnvMap,
     };
 
     if (film.hasPathOutputs() && params.canSuspend)

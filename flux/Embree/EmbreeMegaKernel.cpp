@@ -42,9 +42,6 @@ struct EmbreeEvaluator {
 };
 
 namespace {
-constexpr auto bsdfDispatcher = BSDF::Dispatcher{.types = allBSDFTypes};
-constexpr auto edfDispatcher = EDF::Dispatcher{.types = edfTypeBit(EDFType::Constant)};
-
 void traceGuides(
     EmbreeLaunchParams const &params, CameraRay const &cameraRay, Sampler::Impl const &sampler,
     Spectrum &albedoSum, Vec3f &normalSum
@@ -52,8 +49,6 @@ void traceGuides(
     auto const integrator = GuideIntegrator{
         .maxDepth = params.integrator.maxDepth,
         .filterGlossy = params.integrator.filterGlossy,
-        .bsdfDispatcher = bsdfDispatcher,
-        .edfDispatcher = edfDispatcher,
     };
 
     auto state = GuideState{cameraRay, sampler};
@@ -87,7 +82,6 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
     Vec3f normalSum{};
     Vec3f albedoSum{};
     Vec2f depthSum{};
-    auto const hasEnvMap = params.scene.lightSampler.table.envMap != nullptr;
 
     // Without color, a path only finds the depth and the IDs of its first hit.
     auto integrator = params.integrator;
@@ -111,7 +105,7 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
             auto const ray = path.getRay();
             EmbreeContext::Hit hit;
             if (!params.scene.intersect(ray, hit)) {
-                integrator.onMiss<EmbreeEvaluator>(path, params.scene, hasEnvMap);
+                integrator.onMiss<EmbreeEvaluator>(path, params.scene);
                 break;
             }
 
@@ -126,9 +120,8 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
             }
 
             Ray shadowRay{};
-            auto const Ld = integrator.onSurfaceHit<EmbreeEvaluator>(
-                path, params.scene, hit, bsdfDispatcher, edfDispatcher, hasEnvMap, shadowRay
-            );
+            auto const Ld =
+                integrator.onSurfaceHit<EmbreeEvaluator>(path, params.scene, hit, shadowRay);
             if (Ld.hmax() != 0.0F && params.scene.isVisible(shadowRay))
                 path.radiance = path.radiance + Ld;
         }

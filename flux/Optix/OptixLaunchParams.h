@@ -46,9 +46,6 @@ struct OptixLaunchParams {
     /// Guides follow the scene's depth limit even when the film omits color.
     std::uint32_t guideMaxDepth;
 
-    BSDF::Dispatcher bsdfDispatcher;
-    EDF::Dispatcher edfDispatcher;
-
     /// Samples accumulated before this batch.
     std::uint64_t accumulatedSamples;
 
@@ -95,9 +92,6 @@ struct OptixLaunchParams {
 
     /// Whether paths may suspend at hits with suspendable BSDFs.
     bool canSuspend;
-
-    /// Whether the scene has an active environment map.
-    bool hasEnvMap;
 
     /// Cleared output for incoming paths and hits awaiting shading.
     /// Reserve a slot per launch lane. Multi-path camera chunks require a slot per active path.

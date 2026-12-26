@@ -438,13 +438,11 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
     auto const worldArea = flux::cross(edgeX, edgeY).norm();
     auto const worldNormal = flux::cross(edgeX, edgeY).normalize();
 
-    auto const dispatcher =
-        flux::EDF::Dispatcher{.types = flux::edfTypeBit(flux::EDFType::Constant)};
     // The only light is selected with probability 1.
     auto const receiver = flux::LightSamplingContext{.position = {0.5F, -2.0F, 3.0F}};
     for (auto const &uLight : {flux::Vec2f{0.25F, 0.5F}, flux::Vec2f{0.7F, 0.1F}}) {
         auto const light = flux::detail::samplePrimLight<NoShaderEvaluator>(
-            scene, dispatcher, receiver, primitiveIndex, uLight
+            scene, receiver, primitiveIndex, uLight
         );
         auto const distance2 = (light.position - receiver.position).norm2();
         auto const expected = distance2 / (std::abs(worldNormal.dot(light.wi)) * worldArea);
@@ -454,7 +452,8 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
         flux::EmbreeContext::Hit hit{};
         ASSERT_TRUE(scene.intersect(ray, hit));
         auto const hitInteraction = scene.makeSurfaceInteraction(ray, hit);
-        EXPECT_NEAR(scene.pdfDirectLight(receiver, hitInteraction), light.pdf, 1e-4F * light.pdf);
+        auto const hitPdf = flux::pdfDirectLight(scene, receiver, hitInteraction);
+        EXPECT_NEAR(hitPdf, light.pdf, 1e-4F * light.pdf);
         EXPECT_NEAR((hitInteraction.geometricNormal - light.normal).norm(), 0.0F, 1e-5F);
     }
 }

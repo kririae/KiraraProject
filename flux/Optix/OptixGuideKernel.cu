@@ -11,8 +11,6 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
     auto const integrator = flux::GuideIntegrator{
         .maxDepth = params.guideMaxDepth,
         .filterGlossy = params.integrator.filterGlossy,
-        .bsdfDispatcher = params.bsdfDispatcher,
-        .edfDispatcher = params.edfDispatcher,
     };
 
     flux::Sampler::Impl sampler;

@@ -11,8 +11,6 @@
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightSampler.h"
 #include "flux/Scene/RenderObject.h"
-#include "flux/Shading/BSDF.h"
-#include "flux/Shading/EDF.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -109,8 +107,7 @@ public:
 
         /// \brief Adds the emission of the environment, and ends the path.
         template <typename Evaluator, typename Scene>
-        KIRA_HOST_DEVICE void
-        onMiss(PathState &path, Scene const &scene, bool hasEnvMap) const noexcept;
+        KIRA_HOST_DEVICE void onMiss(PathState &path, Scene const &scene) const noexcept;
 
         [[nodiscard]] KIRA_HOST_DEVICE bool canContinue(PathState const &state) const noexcept {
             return state.depth + 1 < maxDepth;
@@ -124,9 +121,7 @@ public:
         /// \pre \p hit is the intersection of \c PathState::getRay with \p scene.
         template <typename Evaluator, typename Scene, typename Hit>
         [[nodiscard]] KIRA_HOST_DEVICE Spectrum onSurfaceHit(
-            PathState &path, Scene const &scene, Hit const &hit,
-            BSDF::Dispatcher const &bsdfDispatcher, EDF::Dispatcher const &edfDispatcher,
-            bool hasEnvMap, Ray &shadowRay
+            PathState &path, Scene const &scene, Hit const &hit, Ray &shadowRay
         ) const noexcept;
     };
 

@@ -141,12 +141,6 @@ public:
     /// \brief Maps a world-space normal to the geometry space of primitive \p primitiveIndex.
     [[nodiscard]] KIRA_DEVICE Vec3f
     transformNormalToObject(std::uint32_t primitiveIndex, Vec3f const &normal) const noexcept;
-
-    /// \brief Returns the PDF of sampling \p isect from \p ctx.
-    ///
-    /// The PDF includes light selection.
-    [[nodiscard]] KIRA_DEVICE float
-    pdfDirectLight(LightSamplingContext const &ctx, SurfaceInteraction const &isect) const noexcept;
 };
 
 static_assert(std::is_standard_layout_v<OptixContext::Impl>);
