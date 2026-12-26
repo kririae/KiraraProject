@@ -233,10 +233,8 @@ private:
     optixLaunchParams.integrator.onSurfaceHit(
         state, isect, frame.toWorld(result.sample.wi), result.sample
     );
-    if (state.active) {
-        result.sample.scatterFootprint(footprint);
-        state.footprint = flux::PackedRayFootprint::pack(footprint);
-    }
+    result.sample.scatterFootprint(footprint);
+    state.footprint = flux::PackedRayFootprint::pack(footprint);
 
     if (!candidate.valid)
         return ShadowQuery{};
