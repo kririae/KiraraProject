@@ -14,8 +14,8 @@
 #include "flux/Scene/Film.h"
 
 namespace flux {
-/// \brief Pixel and sequence index assigned to one ray-generation invocation.
-struct OptixLaunchSample {
+/// \brief The pixel that one path samples, and the place of the path in its sample sequence.
+struct OptixPixelSample {
     /// Pixel receiving this sample.
     Vec2u pixel;
 
@@ -181,8 +181,8 @@ public:
     ///
     /// \pre The film dimensions are nonzero.
     /// \pre \p pathIndex is smaller than \c pathCount.
-    [[nodiscard]] KIRA_DEVICE OptixLaunchSample
-    getLaunchSample(std::uint32_t pathIndex) const noexcept {
+    [[nodiscard]] KIRA_DEVICE OptixPixelSample
+    getPixelSample(std::uint32_t pathIndex) const noexcept {
         auto const pixelCount = film.width * film.height;
         auto const batchIndex = pathIndex / pixelCount;
         auto const pixelIndex = pathIndex % pixelCount;
@@ -215,8 +215,8 @@ public:
     }
 };
 
-static_assert(std::is_standard_layout_v<OptixLaunchSample>);
-static_assert(std::is_trivially_copyable_v<OptixLaunchSample>);
+static_assert(std::is_standard_layout_v<OptixPixelSample>);
+static_assert(std::is_trivially_copyable_v<OptixPixelSample>);
 static_assert(std::is_standard_layout_v<OptixLaunchParams>);
 static_assert(std::is_trivially_copyable_v<OptixLaunchParams>);
 static_assert(offsetof(OptixLaunchParams, callable) == 0);

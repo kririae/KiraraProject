@@ -161,7 +161,7 @@ KIRA_DEVICE __forceinline__ void writeFirstHit(
     std::uint32_t pathIndex, flux::Ray const &ray, flux::OptixContext::Impl::Hit const &hit
 ) noexcept {
     auto const &params{optixLaunchParams};
-    auto const pixel{params.getLaunchSample(pathIndex).pixel};
+    auto const pixel{params.getPixelSample(pathIndex).pixel};
     auto const depth{params.camera.getDepth(ray(hit.preliminary.distance))};
     params.film.accumulate<flux::DepthChannel>(
         pixel, flux::Vec2f{depth, 1.0F} * params.getSampleWeight()
@@ -177,7 +177,7 @@ KIRA_DEVICE __forceinline__ void writeFirstHit(
 ///
 KIRA_DEVICE __forceinline__ void
 accumulateRadiance(std::uint32_t pathIndex, flux::Spectrum const &radiance) noexcept {
-    auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
+    auto const sample = optixLaunchParams.getPixelSample(pathIndex);
     flux::Spectrum *colorTarget{optixLaunchParams.film.channels.get<flux::ColorChannel>().data};
     if (optixLaunchParams.classAColor != nullptr &&
         flux::isAdaptiveClassASample(sample.accumulatedSampleIndex))

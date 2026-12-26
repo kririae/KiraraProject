@@ -12,7 +12,7 @@ namespace {
 [[nodiscard]] KIRA_DEVICE __forceinline__ flux::CameraRay
 sampleCameraRay(std::uint32_t pathIndex, flux::Sampler::Impl &sampler) noexcept {
     auto const &params{optixLaunchParams};
-    auto const sample{params.getLaunchSample(pathIndex)};
+    auto const sample{params.getPixelSample(pathIndex)};
     flux::Vec2u const resolution{params.film.width, params.film.height};
 
     sampler = params.sampler;
