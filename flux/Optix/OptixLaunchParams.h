@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -134,6 +135,28 @@ public:
         std::uint32_t const batchIndex{slot / activePixelCount};
         std::uint32_t const pixelIndex{activePixels[slot % activePixelCount]};
         return batchIndex * pixelCount + pixelIndex;
+    }
+
+    /// \brief Maps a camera claim to its full path index.
+    ///
+    /// \pre \p slot is smaller than \c activePathCount.
+    [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE std::uint32_t
+    getCameraPathIndex(std::uint32_t slot) const noexcept {
+        if (suspendedPaths.count || chunkSize != 1 || batchSize < 4)
+            return activePixels ? getActivePathIndex(slot) : slot;
+
+        // Visit every active pixel before starting the next group of samples.
+        constexpr std::uint32_t groupSize{32};
+        std::uint32_t firstSample{};
+        if (batchSize > groupSize) {
+            firstSample = slot / groupSize / activePixelCount * groupSize;
+            slot -= firstSample * activePixelCount;
+        }
+
+        auto const samples = std::min(groupSize, batchSize - firstSample);
+        auto const pixel = slot / samples;
+        auto const pixelIndex = activePixels ? activePixels[pixel] : pixel;
+        return (firstSample + slot % samples) * (film.width * film.height) + pixelIndex;
     }
 
     /// \brief Decodes a path index into the sample it renders.
