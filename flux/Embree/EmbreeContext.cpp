@@ -6,7 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <limits>
 #include <utility>
 
 #include "flux/Core/Logging.h"
@@ -42,7 +41,7 @@ namespace {
 static_assert(sizeof(Vec3f) == 3 * sizeof(float));
 static_assert(sizeof(Vec3u) == 3 * sizeof(std::uint32_t));
 
-[[nodiscard]] RTCRay makeRay(Ray const &ray) noexcept {
+[[nodiscard]] RTCRay makeRay(Ray const &ray, RayVisibility visibility) noexcept {
     RTCRay result{};
     result.org_x = ray.origin.x();
     result.org_y = ray.origin.y();
@@ -53,7 +52,7 @@ static_assert(sizeof(Vec3u) == 3 * sizeof(std::uint32_t));
     result.dir_z = ray.direction.z();
     result.time = 0.0F;
     result.tfar = ray.maxDistance;
-    result.mask = std::numeric_limits<unsigned int>::max();
+    result.mask = static_cast<unsigned int>(visibility);
     return result;
 }
 
@@ -203,6 +202,8 @@ void EmbreeContext::rebuild() try {
             sizeof(Vec3u), triangles.size()
         );
         embreeCheck(device_);
+        rtcSetGeometryMask(geometry.get(), static_cast<unsigned int>(RayVisibility::All));
+        embreeCheck(device_);
         rtcCommitGeometry(geometry.get());
         embreeCheck(device_);
         rtcAttachGeometryByID(childScene, geometry.get(), 0);
@@ -227,6 +228,10 @@ void EmbreeContext::rebuild() try {
         embreeCheck(device_);
         rtcSetGeometryInstancedScene(
             instance.get(), geometries_[table_.primitives[index].getGeometryIndex()].scene
+        );
+        embreeCheck(device_);
+        rtcSetGeometryMask(
+            instance.get(), static_cast<unsigned int>(table_.primitives[index].visibility)
         );
         embreeCheck(device_);
         rtcSetGeometryTransform(
@@ -285,12 +290,14 @@ EmbreeContext::Impl EmbreeContext::getImpl() const noexcept {
     };
 }
 
-bool EmbreeContext::Impl::intersect(Ray const &ray, Hit &hit) const noexcept {
+bool EmbreeContext::Impl::intersect(
+    Ray const &ray, Hit &hit, RayVisibility visibility
+) const noexcept {
     if (!scene)
         return false;
 
     RTCRayHit rayHit{};
-    rayHit.ray = makeRay(ray);
+    rayHit.ray = makeRay(ray, visibility);
     rayHit.hit.geomID = RTC_INVALID_GEOMETRY_ID;
     std::ranges::fill(rayHit.hit.instID, RTC_INVALID_GEOMETRY_ID);
 
@@ -315,7 +322,7 @@ bool EmbreeContext::Impl::isVisible(Ray const &ray) const noexcept {
     if (!scene)
         return true;
 
-    auto visibilityRay = makeRay(ray);
+    auto visibilityRay{makeRay(ray, RayVisibility::Secondary)};
     rtcOccluded1(scene, &visibilityRay);
     return visibilityRay.tfar >= 0.0F;
 }

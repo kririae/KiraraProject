@@ -8,6 +8,7 @@
 
 #include "flux/Core/Bounds.h"
 #include "flux/Core/EnumFlags.h"
+#include "flux/Core/Ray.h"
 #include "flux/Scene/RenderObject.h"
 #include "kira/Compiler.h"
 #include "kira/Properties.h"
@@ -22,6 +23,7 @@ struct SurfaceInteraction;
 /// \brief Places geometry and its shading models in a scene.
 ///
 /// \par Properties
+/// - \c visibility: optional "camera", "secondary" or "all" (default).
 /// - \c transform: optional row-major 3x4 geometry-to-world matrix.
 /// - \c geometry_ctx_id binds existing Geometry. Otherwise the properties
 ///   create Geometry inline.
@@ -39,7 +41,7 @@ public:
 
     /// \brief Properties of a primitive that a setter can change.
     ///
-    /// One bit per setter. A setter records its bit only when the value changes.
+    /// A setter records its bit only when the value changes.
     enum class DirtyBits : std::uint32_t { // NOLINT
         None = 0,
         Geometry = 1U << 0U,
@@ -104,6 +106,13 @@ public:
     /// \brief Includes or excludes this primitive from rendering.
     void setVisible(bool visible) { setIfDifferent(visible_, visible, DirtyBits::Visibility); }
 
+    /// \brief Returns the ray classes that can intersect this primitive when it is enabled.
+    [[nodiscard]] RayVisibility getVisibility() const noexcept { return visibility_; }
+
+    void setVisibility(RayVisibility visibility) {
+        setIfDifferent(visibility_, visibility, DirtyBits::Visibility);
+    }
+
     /// \brief Returns the object label that the host gave this primitive, or -1.
     ///
     /// Nothing indexes by a label, and primitives may share one.
@@ -161,6 +170,7 @@ private:
         1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F,
     };
     bool visible_{true};
+    RayVisibility visibility_{RayVisibility::All};
     std::int32_t objectId_{-1};
     std::int32_t instanceId_{-1};
 };
@@ -176,6 +186,7 @@ struct Primitive::Impl {
 
     /// Geometry index assigned by Context, or \c invalidGeometryIndex at a hole.
     std::uint32_t geometryIndex{invalidGeometryIndex};
+    RayVisibility visibility{RayVisibility::All};
 
     /// BSDF index assigned by Context, or \c invalidBSDFIndex.
     std::uint32_t bsdfIndex{invalidBSDFIndex};

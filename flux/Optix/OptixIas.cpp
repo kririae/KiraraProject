@@ -40,7 +40,7 @@ void OptixIas::build(OptixDeviceContext deviceContext, std::span<InstanceDesc co
         std::ranges::copy(description.transform, instance.transform);
         instance.instanceId = description.primitiveIndex;
         instance.sbtOffset = description.sbtOffset;
-        instance.visibilityMask = 255;
+        instance.visibilityMask = static_cast<unsigned int>(description.visibility);
         instance.flags = OPTIX_INSTANCE_FLAG_NONE;
         instance.traversableHandle = description.gas;
         optixInstances.push_back(instance);

@@ -81,7 +81,7 @@ void LightTableData::build(
     // Assign slots to primitives that are lights, in Context ID order. An emitter past
     // the cap stays reachable by BSDF sampling, where MIS weights it one.
     for (auto const &primitive : contextPrimitives) {
-        if (!primitive->isLight())
+        if (!primitive->isLight() || primitive->getVisibility() == RayVisibility::Camera)
             continue;
 
         auto const index = context.getIndex<Primitive>(primitive->getContextId());

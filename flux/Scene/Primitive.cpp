@@ -7,6 +7,7 @@
 #include <string>
 #include <utility>
 
+#include "flux/Core/Logging.h"
 #include "flux/Core/MathUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/Geometry.h"
@@ -46,6 +47,14 @@ namespace {
 } // namespace
 
 Primitive::Primitive(TXContext &tx, kira::Properties const &props) : RenderObject(tx) {
+    auto const visibility{props.use_or<std::string>("visibility", "all")};
+    if (visibility == "camera")
+        visibility_ = RayVisibility::Camera;
+    else if (visibility == "secondary")
+        visibility_ = RayVisibility::Secondary;
+    else if (visibility != "all")
+        LogWarn("Primitive: unknown visibility '{}', using all", visibility);
+
     if (props.contains("transform")) {
         auto const values = props.use_array_view("transform");
         if (values.size() != transform_.size())
@@ -125,6 +134,7 @@ Primitive::Impl Primitive::getImpl() const {
     auto const &context = *getContext();
     return {
         .geometryIndex = context.getIndex<Geometry>(geometry_->getContextId()),
+        .visibility = visibility_,
         .bsdfIndex = bsdf_ ? context.getIndex<BSDF>(bsdf_->getContextId()) : Impl::invalidBSDFIndex,
         .edfIndex = isLight() ? context.getIndex<EDF>(edf_->getContextId()) : Impl::invalidEDFIndex,
         .objectId = objectId_,
