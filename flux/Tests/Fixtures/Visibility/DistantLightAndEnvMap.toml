@@ -1,0 +1,26 @@
+[camera]
+position = [0.0, 0.0, 2.0]
+look_at = [0.0, 0.0, 0.0]
+fov = 20.0
+
+[film]
+resolution = [4, 4]
+
+[integrator]
+max_depth = 2
+light_sampler = "power"
+
+# Nothing in the scene emits, so these are the only two lights.
+[envmap]
+scale = [1.0, 0.0, 0.0]
+
+[[light]]
+type = "distant"
+direction = [0.0, 0.0, -1.0]
+irradiance = [0.0, 3.14159265, 0.0]
+angle = 0.0
+
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/CheckerPlane.ply"
+bsdf = { type = "diffuse", R = 1.0 }

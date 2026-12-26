@@ -62,7 +62,15 @@ if(FLUX_TEST_UV)
                 test_integration_tools.py)
     set_tests_properties(flux.Integration.ToolsTests PROPERTIES LABELS integration TIMEOUT 60)
     set(flux_render_output ${CMAKE_CURRENT_BINARY_DIR}/Integration)
-    set(flux_analytic_cases white_sphere checker mtlx_checker magnification zero_samples)
+    set(flux_analytic_cases
+        white_sphere
+        checker
+        mtlx_checker
+        magnification
+        zero_samples
+        camera_transmission
+        distant_lights
+        distant_light_and_env_map)
     set(flux_optix_only_cases mtlx_cbox mtlx_checker)
     set(flux_reference_cases)
     if(KRR_FLUX_TEST_REFERENCES)

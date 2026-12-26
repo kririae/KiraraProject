@@ -43,6 +43,30 @@ mae = 0.0
 rmse = 0.0
 
 [[case]]
+id = "camera_transmission"
+scene = "Visibility/CameraTransmission.toml"
+spp = 1
+expected = [1.0, 1.0, 0.0]
+mae = 1e-6
+rmse = 1e-6
+
+[[case]]
+id = "distant_lights"
+scene = "Visibility/DistantLights.toml"
+spp = 4096
+expected = [1.0, 0.68284271, 0.0]
+mae = 0.002
+rmse = 0.003
+
+[[case]]
+id = "distant_light_and_env_map"
+scene = "Visibility/DistantLightAndEnvMap.toml"
+spp = 4096
+expected = [1.0, 1.0, 0.0]
+mae = 0.002
+rmse = 0.003
+
+[[case]]
 id = "cbox"
 scene = "Cbox/Cbox.toml"
 reference = "Cbox/Cbox.xml"

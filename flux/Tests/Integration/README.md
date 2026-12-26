@@ -14,8 +14,8 @@ ctest --test-dir build/developer -L integration --output-on-failure
 ```
 
 Install `uv` before configuring CMake. By default, CTest checks the white
-sphere, texture minification and magnification, and a render of zero samples
-against analytical values. OptiX requires a supported NVIDIA GPU. Add
+sphere, texture filtering, ray visibility, distant lights and a render of zero
+samples against analytical values. OptiX requires a supported NVIDIA GPU. Add
 `-E '\.optix$'` to run Embree alone.
 
 Enable the comparisons against Mitsuba references:
@@ -47,7 +47,7 @@ If a reference is missing or stale, review the scene changes and rerun
 
 ## Add a case
 
-Place a FLux TOML scene and its Mitsuba XML counterpart together in `Fixtures`.
+Place the FLux TOML scene in `Fixtures`. Add its Mitsuba XML counterpart for a reference case.
 Use the same mesh and image files, and match the camera, materials, lighting,
 and render settings. Explain any necessary differences beside the scene.
 
