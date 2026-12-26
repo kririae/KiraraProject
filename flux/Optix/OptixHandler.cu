@@ -454,6 +454,7 @@ RenderStats OptixHandler::pImpl::render(
     chunkCounter.zero();
     auto scene = optixContext.getImpl();
     scene.lightSampler.type = moduleSpec.lightSamplerType;
+    scene.lightSampler.isEnvMapOnly = moduleSpec.isEnvMapOnly;
 
     auto pathIntegrator = integrator;
     if (!film.hasChannel<ColorChannel>())
