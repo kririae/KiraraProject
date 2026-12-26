@@ -76,7 +76,9 @@ repos:
     hooks:
       - id: test-scripts
         name: test the scripts of the hooks
-        entry: python -m unittest discover -s scripts/tests
+        # The tests run git in temporary repositories. Git exports GIT_DIR to a hook, which would
+        # send those commands to this repository.
+        entry: bash -c 'unset $(git rev-parse --local-env-vars) && exec python -m unittest discover -s scripts/tests'
         language: python
         additional_dependencies: [markdown-it-py==4.2.0]
         pass_filenames: false
