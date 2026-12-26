@@ -25,6 +25,10 @@ A message has the shape that the `commit-msg` hooks check. Its scope is the proj
 
     git test run -s worktree --no-cache -x 'f=$(mktemp) && git log -1 --format=%B > "$f" && pre-commit run --from-ref HEAD~ --to-ref HEAD && pre-commit run --hook-stage commit-msg --commit-msg-filename "$f"' '<target>..HEAD'
 
+## Pull requests
+
+The body follows `.github/pull_request_template.md`. GitHub fills it in only on the web page, so read the file before you run `gh pr create`. Name the base branch if the stack does not start on `main`.
+
 ## Worktrees
 
 Create a worktree only with `tools/worktree-add.sh`, and remove such a worktree only with `tools/worktree-remove.sh`. Never run vcpkg in a worktree.
