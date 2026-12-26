@@ -29,6 +29,7 @@
 
 #include "flux/Hydra/Instancer.h"
 #include "flux/Hydra/Material.h"
+#include "flux/Hydra/RayVisibility.h"
 #include "flux/Hydra/RenderParam.h"
 #include "flux/Hydra/Transform.h"
 #include "flux/Scene/Context.h"
@@ -243,6 +244,8 @@ void HdFLuxMesh::Sync(
         transform_ = sceneDelegate->GetTransform(id);
     if (HdChangeTracker::IsVisibilityDirty(*dirtyBits, id))
         _UpdateVisibility(sceneDelegate, dirtyBits);
+    if ((*dirtyBits & HdChangeTracker::DirtyPrimvar) != 0)
+        rayVisibility_ = HdFLuxGetMeshRayVisibility(*sceneDelegate, id);
 
     if ((*dirtyBits & HdChangeTracker::DirtyMaterialId) != 0)
         SetMaterialId(sceneDelegate->GetMaterialId(id));
@@ -299,6 +302,7 @@ void HdFLuxMesh::Sync(
             primitive.setGeometry(geometry_);
             primitive.setTransform(HdFLuxToTransform(transform_ * instanceTransforms_[i]));
             primitive.setVisible(IsVisible());
+            primitive.setVisibility(rayVisibility_);
             primitive.setBSDF(bsdf);
             primitive.setEDF(edf);
             primitive.setObjectId(GetPrimId());
