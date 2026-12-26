@@ -19,6 +19,7 @@ struct LightSampler;
 struct LightTable {
     /// Point lights by point-light index.
     PointLight::Impl const *points{};
+    DistantLight::Impl const *distantLights{};
     /// Volume scales for direct light sampling, by primitive index.
     float const *primVolumeScales{};
     EnvMapLight::Impl const *envMap{};
@@ -32,6 +33,7 @@ struct LightTableData final : private Noncopyable {
     struct {
         /// Point lights in Context ID order.
         std::vector<PointLight::Impl> points;
+        std::vector<DistantLight::Impl> distantLights;
 
         /// Volume scale of each emitter visible to secondary rays, by primitive index.
         std::vector<float> primVolumeScales;
@@ -76,7 +78,7 @@ public:
     /// \c LightPowerDistribution::maxLightCount. \p envMapPower is empty when no
     /// environment map is active.
     void build(
-        Context const &context, std::optional<float> envMapPower,
+        Context const &context, float sceneRadius, std::optional<float> envMapPower,
         std::uint32_t maxSlots = LightPowerDistribution::maxLightCount
     );
 
