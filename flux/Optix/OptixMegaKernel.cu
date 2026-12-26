@@ -239,7 +239,7 @@ private:
     if (!candidate.valid)
         return ShadowQuery{};
     return ShadowQuery{
-        .ray = directLight.type == flux::LightType::EnvMap
+        .ray = directLight.isInfinite()
                    ? isect.spawnRay(directLight.wi)
                    : isect.spawnRayTo(directLight.position, directLight.normal),
         .contribution = candidate.contribution,

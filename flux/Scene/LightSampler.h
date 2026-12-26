@@ -25,6 +25,7 @@ struct LightSampler {
     std::uint32_t envMapSlot{LightTableData::invalidSlot};
     LightSamplerType type{};
     bool isEnvMapOnly{};
+    bool hasDistantLights{};
     LightPowerDistribution power{};
     LightPowerDistribution root{};
     LightTree tree{};

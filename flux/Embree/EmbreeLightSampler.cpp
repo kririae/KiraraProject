@@ -25,7 +25,7 @@ void EmbreeLightSampler::build(
     if (envMap)
         envMapPower = buildEnvMap(*envMap, imageTextures, sceneRadius);
 
-    tableData_.build(context, envMapPower);
+    tableData_.build(context, sceneRadius, envMapPower);
 }
 
 float EmbreeLightSampler::buildEnvMap(
@@ -88,6 +88,7 @@ LightSampler EmbreeLightSampler::getImpl() const noexcept {
     auto sampler = tableData_.getLightSampler();
     sampler.table = {
         .points = tableData_.lights.points.data(),
+        .distantLights = tableData_.lights.distantLights.data(),
         .primVolumeScales = tableData_.lights.primVolumeScales.data(),
         .envMap = envMap_ ? &*envMap_ : nullptr,
     };
