@@ -463,6 +463,27 @@ constexpr auto emissionNodesDocument = R"mtlx(<?xml version="1.0"?>
   </surfacematerial>
 </materialx>)mtlx";
 
+/// \brief A material whose two surfaces emit, and that lists the back one first.
+constexpr auto backSurfaceDocument = R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <uniform_edf name="green" type="EDF">
+    <input name="color" type="color3" value="0, 1, 0" />
+  </uniform_edf>
+  <surface name="back" type="surfaceshader">
+    <input name="edf" type="EDF" nodename="green" />
+  </surface>
+  <uniform_edf name="red" type="EDF">
+    <input name="color" type="color3" value="1, 0, 0" />
+  </uniform_edf>
+  <surface name="front" type="surfaceshader">
+    <input name="edf" type="EDF" nodename="red" />
+  </surface>
+  <surfacematerial name="M" type="material">
+    <input name="backsurfaceshader" type="surfaceshader" nodename="back" />
+    <input name="surfaceshader" type="surfaceshader" nodename="front" />
+  </surfacematerial>
+</materialx>)mtlx";
+
 /// \brief A material whose uniform emission is black.
 constexpr auto blackUniformDocument = R"mtlx(<?xml version="1.0"?>
 <materialx version="1.39">
@@ -825,7 +846,7 @@ TEST(MtlxGeneratorTests, FindsTheRadianceOfAnEmissionThatNoImageFeeds) {
         char const *name;
         std::string document;
         std::optional<flux::Spectrum> constantRadiance;
-        bool reportsUnsupportedEDF;
+        bool warns;
     };
     auto const rows = std::vector<Row>{
         {"no emission",
@@ -849,6 +870,8 @@ TEST(MtlxGeneratorTests, FindsTheRadianceOfAnEmissionThatNoImageFeeds) {
         {"a black uniform EDF", blackUniformDocument, flux::Spectrum{}, false},
         {"the defaults of UsdPreviewSurface", usdPreviewSurfaceDocument, flux::Spectrum{}, false},
         {"a conical EDF", conicalDocument, flux::Spectrum{}, true},
+        {"a back surface listed first", backSurfaceDocument, flux::Spectrum{1.0F, 0.0F, 0.0F},
+         true},
     };
 
     for (auto const &row : rows) {
@@ -857,7 +880,7 @@ TEST(MtlxGeneratorTests, FindsTheRadianceOfAnEmissionThatNoImageFeeds) {
 
         ASSERT_TRUE(result.instance);
         EXPECT_EQ(result.instance->constantRadiance, row.constantRadiance);
-        if (row.reportsUnsupportedEDF)
+        if (row.warns)
             EXPECT_EQ(result.diagnostics.size(), 1U);
     }
 }

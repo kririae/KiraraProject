@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "flux/Core/MathUtils.h"
 #include "flux/Core/ResolvedPath.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/ShaderAsset.h"
@@ -61,7 +62,10 @@ TEST(ShaderAssetTests, EstimatesTheLuminanceOfAShaderEDFFromItsConstantRadiance)
     auto const words = std::vector<std::uint32_t>{};
     auto const varying = context->create<flux::ShaderEDF>(spec, words, std::nullopt);
     auto const dark = context->create<flux::ShaderEDF>(spec, words, flux::Spectrum{});
+    auto const bright =
+        context->create<flux::ShaderEDF>(spec, words, flux::Spectrum{1.0F, 2.0F, 3.0F});
 
     EXPECT_EQ(varying->estimateLuminance(), 1.0F);
     EXPECT_EQ(dark->estimateLuminance(), 0.0F);
+    EXPECT_EQ(bright->estimateLuminance(), flux::luminance(flux::Spectrum{1.0F, 2.0F, 3.0F}));
 }
