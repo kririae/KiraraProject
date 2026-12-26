@@ -32,6 +32,7 @@ struct OptixMegaKernelModuleSpec {
     bool shaderReorder;
     bool canSuspend;
     bool hasEnvMap;
+    bool isEnvMapOnly{};
     std::uint32_t chunkSize;
     OptixRaygen raygen{OptixRaygen::Path};
 
