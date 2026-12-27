@@ -9,7 +9,7 @@ You keep the judgment, and subagents do the work. Keep your own context for judg
 
 - An advisor judges a question that you bring to it.
 - A committee is two or more advisors and you. It takes a question with pitfalls, or one where you are not sure that every detail can be solved. Work starts only when every member, you included, reaches the same conclusion.
-- An executor does the agreed work, and stops to object when the design forces complexity into the code, as [code](../code/SKILL.md) says.
+- An executor first checks the claims that the design rests on, such as a derivation or a unit. It stops to object, with a counterexample, when a claim is false or when the design forces complexity into the code, as [code](../code/SKILL.md) says.
 - A reviewer reviews work, as [review](../review/SKILL.md) says.
 - A scout gathers facts, as [survey](../survey/SKILL.md) says. Any subagent may send scouts, to keep its own context small. A scout sends no one.
 
@@ -31,5 +31,4 @@ Keep the sources in what you report to the user.
 - A brief that says "as discussed". The subagent was not there.
 - "Every mutation is killed", relayed to the user without a check. A report is a claim until checked.
 - Review findings forwarded to the executor without a verdict on each. The judgment stays with you.
-- A large change made in your own context. It fills the context that judging needs.
-- A plan with pitfalls executed on the first answer of one advisor. Nobody else reached the conclusion.
+- "Proceed, and document the mismatch", as the answer to an objection that holds. The design keeps its error.
