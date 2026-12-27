@@ -695,8 +695,64 @@ TEST(MtlxGeneratorTests, WarnsOfAnUnreadInputOnlyIfTheDocumentAuthorsIt) {
         std::string document;
         std::vector<std::string> diagnostics;
     };
+    auto const half = R"(<input name="opacity" type="float" value="0.5" />)";
+    auto const one = R"(<constant name="one" type="float">
+        <input name="value" type="float" value="1" />
+    </constant>)";
     auto const rows = std::vector<Row>{
         {"no input authored", surfaceDocument("open_pbr_surface", ""), {}},
+        {"explicitly opaque",
+         surfaceDocument("surface", R"(<input name="opacity" type="float" value="1" />)"),
+         {}},
+        {"two surfaces", mixedSurfaceDocument(half, half), {"renders opaque"}},
+        {"texture",
+         surfaceDocument(
+             "surface", R"(<input name="opacity" type="float" nodename="tex" />)",
+             R"(<image name="tex" type="float">
+                  <input name="file" type="filename" value="mask.png" />
+                </image>)"
+         ),
+         {"s/opacity"}},
+        {"white opacity", standardSurfaceDocument(""), {}},
+        {"one channel below one",
+         standardSurfaceDocument(R"(<input name="opacity" type="color3" value="1, 1, 0" />)"),
+         {"renders opaque"}},
+        {"constant opacity",
+         surfaceDocument(
+             "open_pbr_surface", R"(<input name="geometry_opacity" type="float" nodename="one" />)",
+             one
+         ),
+         {}},
+        {"opaque preview",
+         previewSurfaceDocument(R"(<input name="opacity" type="float" nodename="one" />)", one),
+         {}},
+        {"opaque preview in presence mode",
+         previewSurfaceDocument(
+             R"(<input name="opacity" type="float" nodename="one" />
+             <input name="opacityMode" type="integer" value="1" />
+             <input name="displacement" type="float" value="0.5" />)",
+             one
+         ),
+         {"s/displacement"}},
+        {"two preview surfaces",
+         R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <UsdPreviewSurface name="front" type="surfaceshader">
+    <input name="opacity" type="float" value="0.6" />
+  </UsdPreviewSurface>
+  <UsdPreviewSurface name="back" type="surfaceshader">
+    <input name="opacity" type="float" value="0.4" />
+  </UsdPreviewSurface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="front" />
+    <input name="backsurfaceshader" type="surfaceshader" nodename="back" />
+  </surfacematerial>
+</materialx>)mtlx",
+         {"/opacity", "backsurfaceshader"}},
+        {"blended alpha",
+         surfaceDocument("gltf_pbr", R"(<input name="alpha_mode" type="integer" value="2" />
+             <input name="alpha" type="float" value="0.5" />)"),
+         {"renders opaque"}},
         {"an unread input authored",
          surfaceDocument(
              "open_pbr_surface", R"(<input name="geometry_opacity" type="float" value="0.5" />)"
