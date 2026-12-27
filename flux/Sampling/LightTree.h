@@ -128,23 +128,23 @@ public:
 
         auto const belowOne = std::nextafter(1.0F, 0.0F);
         std::uint32_t node = 0;
-        auto probability = 1.0F;
+        auto prob = 1.0F;
         while (!nodes[node].isLeaf()) {
-            auto const children = computeChildProbabilities(position, normal, node);
+            auto const children = computeChildProbs(position, normal, node);
             if (children.left == 0.0F && children.right == 0.0F)
                 return invalidSlot;
 
             if (u < children.left) {
                 u = std::min(u / children.left, belowOne);
-                probability *= children.left;
+                prob *= children.left;
                 node += 1;
             } else {
                 u = std::min((u - children.left) / children.right, belowOne);
-                probability *= children.right;
+                prob *= children.right;
                 node = nodes[node].getRightChild();
             }
         }
-        pmfValue = probability;
+        pmfValue = prob;
         return nodes[node].getSlot();
     }
 
@@ -158,23 +158,23 @@ public:
         if (numNodes == 1)
             return nodes[0].lightBounds.importance(position, normal) > 0.0F ? 1.0F : 0.0F;
 
-        auto probability = 1.0F;
+        auto prob = 1.0F;
         for (auto parent = parents[node]; parent != invalidNode; parent = parents[node]) {
-            auto const children = computeChildProbabilities(position, normal, parent);
-            probability *= node == parent + 1 ? children.left : children.right;
+            auto const children = computeChildProbs(position, normal, parent);
+            prob *= node == parent + 1 ? children.left : children.right;
             node = parent;
         }
-        return probability;
+        return prob;
     }
 
 private:
-    struct ChildProbabilities {
+    struct ChildProbs {
         float left;
         float right;
     };
 
-    [[nodiscard]] KIRA_HOST_DEVICE ChildProbabilities
-    computeChildProbabilities(Vec3f position, Vec3f normal, std::uint32_t node) const noexcept {
+    [[nodiscard]] KIRA_HOST_DEVICE ChildProbs
+    computeChildProbs(Vec3f position, Vec3f normal, std::uint32_t node) const noexcept {
         auto const leftImportance = nodes[node + 1].lightBounds.importance(position, normal);
         auto const rightImportance =
             nodes[nodes[node].getRightChild()].lightBounds.importance(position, normal);

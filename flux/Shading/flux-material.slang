@@ -186,7 +186,7 @@ public struct LayerBSDF<Top : IBSDF, Base : IBSDF> : IBSDF
     public Top top;
     public Base base;
 
-    static float topProbability(float3 topThroughput)
+    static float topProb(float3 topThroughput)
     {
         return 1.0 - (topThroughput.x + topThroughput.y + topThroughput.z) / 3.0;
     }
@@ -197,14 +197,14 @@ public struct LayerBSDF<Top : IBSDF, Base : IBSDF> : IBSDF
         let et = top.evalAndPdf(wo, wi);
         let eb = base.evalAndPdf(wo, wi);
         let tt = top.throughput(wo);
-        return {et.value + tt * eb.value, lerp(eb.pdf, et.pdf, topProbability(tt))};
+        return {et.value + tt * eb.value, lerp(eb.pdf, et.pdf, topProb(tt))};
     }
 
     [ForceInline]
     public BSDFDirectionSample sampleDirection(float3 wo, float u1, float2 u2)
     {
         let tt = top.throughput(wo);
-        let p = topProbability(tt);
+        let p = topProb(tt);
         if (u1 < p)
         {
             var sample = top.sampleDirection(wo, u1 / p, u2);

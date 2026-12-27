@@ -81,7 +81,7 @@ public struct DielectricBSDF<let ScatterMode : int> : IBSDF
             let rawVDotH = dot(wo, h);
             let D = mx_ggx_NDF(sampler.visible.toLocal(h), alpha);
             let inv4NdotV = 0.25 / nDotV;
-            let pdf = sampler.reflectionProbability(rawVDotH) * D * sampler.visible.maskingG1(wo) * inv4NdotV;
+            let pdf = sampler.reflectionProb(rawVDotH) * D * sampler.visible.maskingG1(wo) * inv4NdotV;
 
             if (weight < M_FLOAT_EPS || ScatterMode == scatterModeT)
                 return {float3(0.0), pdf};
@@ -102,7 +102,7 @@ public struct DielectricBSDF<let ScatterMode : int> : IBSDF
             return {float3(0.0), 0.0};
 
         let D = mx_ggx_NDF(sampler.visible.toLocal(geometry.h), alpha);
-        let transmitted = 1.0 - sampler.reflectionProbability(geometry.vDotH);
+        let transmitted = 1.0 - sampler.reflectionProb(geometry.vDotH);
         let pdf = transmitted * (D * sampler.visible.maskingG1(wo) * geometry.vDotH / nDotV) *
                   geometry.dHdWi;
 
