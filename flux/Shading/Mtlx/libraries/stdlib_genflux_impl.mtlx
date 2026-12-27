@@ -3,6 +3,8 @@
 
   <implementation name="IM_surfacematerial_genflux" nodedef="ND_surfacematerial" target="genflux"
                   sourcecode="{{surfaceshader}}"/>
+  <implementation name="IM_mix_surfaceshader_genflux" nodedef="ND_mix_surfaceshader" target="genflux"
+                  sourcecode="makeMixMaterial({{fg}}, {{bg}}, {{mix}})"/>
 
   <!-- A geometric node: the expression reads the shell's `ctx` parameter by name. -->
   <implementation name="IM_normal_vector3_genflux" nodedef="ND_normal_vector3" target="genflux"
