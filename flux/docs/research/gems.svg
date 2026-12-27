@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="262" viewBox="0 0 1000 262" role="img" aria-labelledby="title desc">
+  <title id="title">Three materials with the same OpenPBR surface model</title>
+  <desc id="desc">Each compiled graph on the left inlines OpenPBR. On the right, the operations in each graph are encoded as bytecode. One interpreter provides the OpenPBR implementation for all three.</desc>
+  <defs>
+    <linearGradient id="ink" x2="1" y2=".55">
+      <stop stop-color="#586db4"/><stop offset="1" stop-color="#3f4f92"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop stop-color="#e1e5f3"/><stop offset="1" stop-color="#435586"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".28" cy=".22" r=".84">
+      <stop stop-color="white"/><stop offset=".45" stop-color="#c4cff5"/>
+      <stop offset=".88" stop-color="#6278b8"/><stop offset="1" stop-color="#99ade1"/>
+    </radialGradient>
+    <g id="sphere">
+      <circle r="9" fill="url(#light)" stroke="#dbe2ff" stroke-width=".7"/>
+      <ellipse cx="-3" cy="-4" rx="2.5" ry="1.6" transform="rotate(-30 -3 -4)" fill="white"/>
+    </g>
+    <g id="texture">
+      <rect x="-8" y="-8" width="16" height="16" fill="#c2cbe3"/>
+      <path fill="#53648d" d="M-8 -8h5.33v5.33H-8zM2.67 -8H8v5.33H2.67zM-2.67 -2.67h5.34v5.34h-5.34zM-8 2.67h5.33V8H-8zM2.67 2.67H8V8H2.67z"/>
+    </g>
+    <g id="mix">
+      <circle cx="-3.5" r="6.3" fill="#a6b6e2"/>
+      <circle cx="3.5" r="6.3" fill="#445886" fill-opacity=".85"/>
+    </g>
+    <g id="noise">
+      <rect x="-8" y="-8" width="16" height="16" fill="#cbd3e9"/>
+      <path d="M-8 -8h4v4h-4zM0 -8h8v4H0zM-4 -4h8v4h-8zM-8 0h4v4h-4zM0 0h4v8H0zM4 4h4v4H4z" fill="#6376a5"/>
+      <path d="M-4 -8h4v4h-4zM0 -4h4v4H0zM-4 4h4v4h-4zM4 0h4v4H4z" fill="#384a71"/>
+    </g>
+    <rect id="ramp" x="-9" y="-7" width="18" height="14" rx="1" fill="url(#fade)" stroke="#8796ba" stroke-width=".65"/>
+    <g id="openpbr">
+      <rect width="134" height="40" rx="6" fill="url(#ink)"/>
+      <use xlink:href="#sphere" x="24" y="20"/>
+      <text x="44" y="26" fill="white" font-size="17">OpenPBR</text>
+    </g>
+    <g id="tag">
+      <rect width="116" height="40" rx="6" fill="#f0f3f9"/>
+      <use xlink:href="#texture" x="21" y="20"/>
+      <text x="39" y="26">Texture</text>
+    </g>
+    <g id="bytecode">
+      <rect width="183" height="40" rx="6" fill="white" stroke="#c7cfe1"/>
+      <path d="M99 7v26" stroke="#d9deeb"/>
+      <use xlink:href="#sphere" x="163" y="20"/>
+    </g>
+    <g id="arrow" fill="#73809c"><path d="M0 0l-6 -3.5v7z"/></g>
+  </defs>
+  <rect width="1000" height="262" fill="white"/>
+  <g font-family="Helvetica, Arial, sans-serif" fill="#1d2742">
+    <g font-size="21" font-weight="bold">
+      <text x="30" y="40">Whole-graph JIT</text>
+      <text x="529" y="40">Shared interpreter</text>
+    </g>
+    <path d="M30 57H471 M529 57H970" stroke="#c9d1e2"/>
+    <g fill="none" stroke="#73809c" stroke-width="1.4">
+      <path d="M184 100H330 M184 156H203 M184 212H203 M310 156H330 M310 212H330"/>
+      <path d="M712 100H738Q751 100 751 113V199Q751 212 738 212H712 M712 156H781"/>
+    </g>
+    <circle cx="751" cy="156" r="3.2" fill="#586993"/>
+    <use xlink:href="#arrow" x="333" y="100"/>
+    <use xlink:href="#arrow" x="333" y="156"/>
+    <use xlink:href="#arrow" x="333" y="212"/>
+    <use xlink:href="#arrow" x="206" y="156"/>
+    <use xlink:href="#arrow" x="206" y="212"/>
+    <use xlink:href="#arrow" x="785" y="156"/>
+    <g font-size="17">
+      <g font-weight="bold" fill="#596889">
+        <text x="33" y="106">A</text><text x="33" y="162">B</text><text x="33" y="218">C</text>
+      </g>
+      <use xlink:href="#tag" x="68" y="80"/>
+      <use xlink:href="#tag" x="68" y="136"/>
+      <g fill="#f0f3f9">
+        <rect x="68" y="192" width="116" height="40" rx="6"/>
+        <rect x="210" y="136" width="100" height="40" rx="6"/>
+        <rect x="210" y="192" width="100" height="40" rx="6"/>
+      </g>
+      <use xlink:href="#noise" x="89" y="212"/><text x="107" y="218">Noise</text>
+      <use xlink:href="#mix" x="232" y="156"/><text x="251" y="162">Mix</text>
+      <use xlink:href="#ramp" x="232" y="212"/><text x="251" y="218">Ramp</text>
+      <use xlink:href="#openpbr" x="337" y="80"/>
+      <use xlink:href="#openpbr" x="337" y="136"/>
+      <use xlink:href="#openpbr" x="337" y="192"/>
+      <use xlink:href="#bytecode" x="529" y="80"/>
+      <use xlink:href="#bytecode" x="529" y="136"/>
+      <use xlink:href="#bytecode" x="529" y="192"/>
+      <g font-size="15.5">
+        <text x="540" y="105.5">Bytecode A</text>
+        <text x="540" y="161.5">Bytecode B</text>
+        <text x="540" y="217.5">Bytecode C</text>
+      </g>
+      <use xlink:href="#texture" x="645" y="100"/>
+      <use xlink:href="#texture" x="645" y="156"/><use xlink:href="#mix" x="668" y="156"/>
+      <use xlink:href="#noise" x="645" y="212"/><use xlink:href="#ramp" x="668" y="212"/>
+      <rect x="789" y="80" width="181" height="152" rx="9" fill="#f0f3fb" stroke="#ccd5eb"/>
+      <text x="879.5" y="137" font-weight="bold" text-anchor="middle">Interpreter</text>
+      <use xlink:href="#openpbr" x="812.5" y="156"/>
+    </g>
+  </g>
+</svg>
