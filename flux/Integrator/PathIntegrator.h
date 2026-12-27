@@ -114,12 +114,11 @@ public:
         Impl(std::uint32_t maxDepth, std::uint32_t rrDepth, float filterGlossy = 0.0F) noexcept
             : maxDepth(maxDepth), rrDepth(rrDepth), filterGlossy(filterGlossy) {}
 
-        /// \brief Returns the power-heuristic weight for the first PDF.
+        /// \brief Returns the power-heuristic weight for the technique that drew the sample.
         [[nodiscard]] KIRA_HOST_DEVICE static float
-        misWeight(float firstPdf, float secondPdf) noexcept {
-            firstPdf *= firstPdf;
-            secondPdf *= secondPdf;
-            return firstPdf / (firstPdf + secondPdf);
+        misWeight(float samplePdf, float otherPdf) noexcept {
+            float const ratio{otherPdf / samplePdf};
+            return 1.0F / (1.0F + ratio * ratio);
         }
 
         /// \brief Terminates a path that escaped the scene.
