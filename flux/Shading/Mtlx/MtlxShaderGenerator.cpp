@@ -437,7 +437,18 @@ isSurfaceNode(MaterialX::ShaderGraph const &graph, MaterialX::ShaderNode const &
     return getDocumentNodeCategory(graph, node) == "surface";
 }
 
+[[nodiscard]] bool
+mixesTwoSurfaces(MaterialX::ShaderGraph const &graph, MaterialX::ShaderNode const &node) {
+    return node.getOutput()->getType() == MaterialX::Type::SURFACESHADER &&
+           getDocumentNodeCategory(graph, node) == "mix" &&
+           !isLiteral(graph, *node.getInput("fg")) && !isLiteral(graph, *node.getInput("bg"));
+}
+
 [[nodiscard]] bool isTwoSidedEmission(MaterialX::ShaderGraph const &graph) {
+    for (auto const *node : graph.getNodes())
+        if (mixesTwoSurfaces(graph, *node))
+            return true;
+
     auto surfaces = graph.getNodes() | std::views::filter([&](MaterialX::ShaderNode const *node) {
         return isSurfaceNode(graph, *node);
     });
@@ -481,14 +492,27 @@ getLiteral(MaterialX::ShaderNode const &node, char const *name) {
     return std::nullopt;
 }
 
-/// \brief The radiance that the material of \p graph emits at every point in every direction, or
-/// \c std::nullopt if none is found.
+/// \brief The radiance that \p surface emits at every point in every direction, or \c std::nullopt
+/// if none is found.
 ///
-/// \pre \p graph is the graph of a \c surfacematerial.
-[[nodiscard]] std::optional<Spectrum> findConstantRadiance(MaterialX::ShaderGraph const &graph) {
-    auto const &material = *graph.getOutputSocket()->getConnection()->getNode();
-    auto const *surface = getSourceNode(material, "surfaceshader");
-    auto const *edf = surface ? getSourceNode(*surface, "edf") : nullptr;
+/// Without a result, the surface may emit. A node that this function does not know gives none.
+/// A null \p surface emits nothing.
+[[nodiscard]] std::optional<Spectrum>
+findConstantRadiance(MaterialX::ShaderGraph const &graph, MaterialX::ShaderNode const *surface) {
+    if (!surface)
+        return Spectrum{};
+
+    auto const surfaceCategory = getDocumentNodeCategory(graph, *surface);
+    if (surfaceCategory == "mix") {
+        auto const isBlack = [&](char const *name) {
+            return findConstantRadiance(graph, getSourceNode(*surface, name)) == Spectrum{};
+        };
+        return isBlack("fg") && isBlack("bg") ? std::optional<Spectrum>{Spectrum{}} : std::nullopt;
+    }
+    if (surfaceCategory != "surface")
+        return std::nullopt;
+
+    auto const *edf = getSourceNode(*surface, "edf");
     if (!edf)
         return Spectrum{};
 
@@ -521,6 +545,22 @@ void reportConnectedThinWalled(
                 fmt::format(
                     "MaterialX material '{}': '{}/thin_walled' is connected, which makes the "
                     "emission two-sided",
+                    materialName, node->getName()
+                )
+            );
+}
+
+/// \brief Appends a diagnostic for each \c mix of two surfaces.
+void reportMixedSurfaces(
+    MaterialX::ShaderGraph const &graph, std::string const &materialName,
+    std::vector<std::string> &diagnostics
+) {
+    for (auto const *node : graph.getNodes())
+        if (mixesTwoSurfaces(graph, *node))
+            diagnostics.push_back(
+                fmt::format(
+                    "MaterialX material '{}': '{}' mixes two surfaces, which makes the emission "
+                    "two-sided",
                     materialName, node->getName()
                 )
             );
@@ -835,13 +875,16 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
     emitEntryFunction(
         *generator, context, graph, declarations, "IBSDF", "makeBSDF", "material", *stage
     );
-    auto const constantRadiance = findConstantRadiance(graph);
+    auto const &materialNode = *graph.getOutputSocket()->getConnection()->getNode();
+    auto const constantRadiance =
+        findConstantRadiance(graph, getSourceNode(materialNode, "surfaceshader"));
     if (constantRadiance) {
         generator->emitLine("public IEDF makeEDF(uint* words, ShadingContext ctx)", *stage, false);
         stage->beginScope();
         generator->emitLine("return EmptyEDF();", *stage, false);
         stage->endScope();
     } else {
+        reportMixedSurfaces(graph, materialName, diagnostics);
         emitEntryFunction(
             *generator, context, graph, declarations, "IEDF", "makeEDF", "material.edf", *stage
         );

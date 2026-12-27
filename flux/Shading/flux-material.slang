@@ -445,3 +445,13 @@ makeMaterial<B : IBSDF, E : IEDF>(B bsdf, E edf, bool thinWalled, float3 ng)
 {
     return {bsdf, edf, thinWalled, ng};
 }
+
+/// \brief \p fg and \p bg as one material, as MaterialX's \c mix.
+public Material<MixBSDF<Material<BF, EF>, Material<BB, EB>>, MixEDF<EF, EB>>
+makeMixMaterial<BF : IBSDF, EF : IEDF, BB : IBSDF, EB : IEDF>(
+    Material<BF, EF> fg, Material<BB, EB> bg, float mix)
+{
+    let weight = saturate(mix);
+    return makeMaterial(
+        makeMixBSDF(fg, bg, weight), makeMixEDF(fg.edf, bg.edf, weight), false, fg.ng);
+}
