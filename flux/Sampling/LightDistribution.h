@@ -12,8 +12,8 @@
 #include "kira/Compiler.h"
 
 namespace flux {
-/// \brief Selects lights from a power-weighted distribution.
-struct LightPowerDistribution {
+/// \brief A discrete distribution over light slots.
+struct LightDistribution {
     /// Largest light table addressed without exceeding sampler precision.
     static constexpr std::uint32_t maxLightCount = 1U << 24U;
     static constexpr std::uint32_t invalidSlot = std::numeric_limits<std::uint32_t>::max();
@@ -61,14 +61,14 @@ public:
     }
 };
 
-/// \brief Builds a normalized power CDF.
+/// \brief Builds a normalized CDF from the light selection weights.
 ///
 /// Each positive weight receives a probability representable by a 24-bit
 /// uniform sample. Nonpositive weights receive zero probability. When no
 /// weight is positive, all lights receive equal probability.
-/// \pre \p weights contains at most \c LightPowerDistribution::maxLightCount elements.
-[[nodiscard]] std::vector<float> buildLightPowerCDF(std::span<float const> weights);
+/// \pre \p weights contains at most \c LightDistribution::maxLightCount elements.
+[[nodiscard]] std::vector<float> buildLightCDF(std::span<float const> weights);
 
-static_assert(std::is_standard_layout_v<LightPowerDistribution>);
-static_assert(std::is_trivially_copyable_v<LightPowerDistribution>);
+static_assert(std::is_standard_layout_v<LightDistribution>);
+static_assert(std::is_trivially_copyable_v<LightDistribution>);
 } // namespace flux

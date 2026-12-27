@@ -62,12 +62,11 @@ private:
         ImageTexture const &image, EnvMapKey const &key, OptixImageTextureTable imageTextures
     ) const;
 
-    /// \brief Uploads the environment map light, and returns its power.
+    /// \brief Uploads the environment map light, and returns its luminance integral.
     /// \param distribution The distribution of the image of \p envMap, or null if it has a
     ///        constant texture.
-    [[nodiscard]] float uploadEnvMap(
-        EnvMapLight const &envMap, EnvMapDistribution const *distribution, float sceneRadius
-    );
+    [[nodiscard]] float
+    uploadEnvMap(EnvMapLight const &envMap, EnvMapDistribution const *distribution);
 
     DeletionQueue &deletionQueue_;
     cudaMemPool_t pool_;
@@ -90,8 +89,8 @@ private:
     DeviceBuffer<float> cdf_{getStream(), pool_};
     DeviceBuffer<AliasBin> bins_{getStream(), pool_};
     DeviceBuffer<std::uint32_t> primSlots_{getStream(), pool_};
-    DeviceBuffer<float> rootCDF_{getStream(), pool_};
-    DeviceBuffer<AliasBin> rootBins_{getStream(), pool_};
+    DeviceBuffer<float> infLightCDF_{getStream(), pool_};
+    DeviceBuffer<AliasBin> infLightBins_{getStream(), pool_};
     DeviceBuffer<LightTreeNode> treeNodes_{getStream(), pool_};
     DeviceBuffer<std::uint32_t> treeParents_{getStream(), pool_};
     DeviceBuffer<std::uint32_t> treeLeaves_{getStream(), pool_};

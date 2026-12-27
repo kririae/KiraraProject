@@ -26,3 +26,4 @@ How FLux applies the [design skill](../../.agents/skills/design/SKILL.md) to its
 - Empirical notes on adaptive sampling are in [adaptive-sampling](research/adaptive-sampling.md), and its design decision is in [ADR 0002](adr/0002-adaptive-sampling.md).
 - [ADR 0003](adr/0003-denoising-guide-aovs.md) describes how the backends estimate denoising guides. See the [image error and timing measurements](research/denoising-guide-aovs.md).
 - [ADR 0004](adr/0004-udim-textures.md) describes how UDIM multi-tile textures are discovered, stored, and sampled across OptiX and Embree.
+- [ADR 0006](adr/0006-light-selection.md) explains how the light tree splits direct light samples between infinite and bounded lights.

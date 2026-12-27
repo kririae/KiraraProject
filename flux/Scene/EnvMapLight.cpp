@@ -93,7 +93,7 @@ EnvMapLight::Impl EnvMapLight::getImpl(Distribution2D distribution) const {
     return result;
 }
 
-float EnvMapLight::estimatePower(float sceneRadius, float luminanceIntegral) const noexcept {
-    return std::numbers::pi_v<float> * sceneRadius * sceneRadius * luminanceIntegral;
+float EnvMapLight::estimatePower(float sceneRadius, float lumIntegral) noexcept {
+    return std::numbers::pi_v<float> * sceneRadius * sceneRadius * lumIntegral;
 }
 } // namespace flux

@@ -10,7 +10,7 @@
 
 #include "flux/Core/Bounds.h"
 #include "flux/Core/Math.h"
-#include "flux/Sampling/LightPowerDistribution.h"
+#include "flux/Sampling/LightDistribution.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -106,7 +106,7 @@ public:
 /// light is the product of the probabilities of the choices on the path from the root to its
 /// leaf.
 struct LightTree {
-    static constexpr std::uint32_t invalidSlot = LightPowerDistribution::invalidSlot;
+    static constexpr std::uint32_t invalidSlot = LightDistribution::invalidSlot;
     static constexpr std::uint32_t invalidNode = std::numeric_limits<std::uint32_t>::max();
 
     LightTreeNode const *nodes{};
@@ -196,7 +196,7 @@ struct LightTreeData {
     std::vector<std::uint32_t> leaves;
 };
 
-/// \pre \p lights contains at most \c LightPowerDistribution::maxLightCount elements.
+/// \pre \p lights contains at most \c LightDistribution::maxLightCount elements.
 [[nodiscard]] LightTreeData buildLightTree(std::span<LightBounds const> lights);
 
 static_assert(std::is_standard_layout_v<LightTreeNode>);

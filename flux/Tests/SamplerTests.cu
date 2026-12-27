@@ -16,7 +16,7 @@
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Sampling/AliasTable.h"
 #include "flux/Sampling/Distribution2D.h"
-#include "flux/Sampling/LightPowerDistribution.h"
+#include "flux/Sampling/LightDistribution.h"
 #include "flux/Sampling/LightTree.h"
 #include "flux/Sampling/SamplerImpl.h"
 #include "flux/Scene/Context.h"
@@ -156,7 +156,7 @@ constexpr std::uint32_t numUnitSamples = 1U << 24U;
 [[nodiscard]] float unitSample(std::uint32_t index) { return static_cast<float>(index) * 0x1p-24F; }
 
 /// Returns how many of all the unit samples select each light of \p sampler.
-[[nodiscard]] std::vector<std::uint32_t> countSelections(flux::LightPowerDistribution sampler) {
+[[nodiscard]] std::vector<std::uint32_t> countSelections(flux::LightDistribution sampler) {
     std::vector<std::uint32_t> counts(sampler.numLights);
     for (std::uint32_t index = 0; index < numUnitSamples; ++index) {
         float pmf;
@@ -166,9 +166,9 @@ constexpr std::uint32_t numUnitSamples = 1U << 24U;
     return counts;
 }
 
-/// Returns the light sampler of \p cdf, whose alias table is \p bins.
-[[nodiscard]] flux::LightPowerDistribution
-makeLightSampler(std::span<float const> cdf, std::vector<flux::AliasBin> &bins) {
+/// Returns the light distribution of \p cdf, whose alias table is \p bins.
+[[nodiscard]] flux::LightDistribution
+makeLightDistribution(std::span<float const> cdf, std::vector<flux::AliasBin> &bins) {
     bins.resize(cdf.size());
     flux::buildAliasTable(cdf, bins);
     return {
@@ -391,9 +391,9 @@ TEST(SamplerTests, DispatchesDeterministicPixelSequences) {
 
 TEST(SamplerTests, SelectsLightsByPower) {
     auto const powers = std::array{1.0F, 2.0F};
-    auto const powerCDF = flux::buildLightPowerCDF(powers);
+    auto const powerCDF = flux::buildLightCDF(powers);
     std::vector<flux::AliasBin> bins;
-    auto const sampler = makeLightSampler(powerCDF, bins);
+    auto const sampler = makeLightDistribution(powerCDF, bins);
     float firstPMF;
     float lastPMF;
     float remapped;
@@ -412,7 +412,7 @@ TEST(SamplerTests, SelectsLightsByPower) {
     (void)flux::sampleAliasTable(bins.data(), 2, 0.25F, aliasRemapped);
     EXPECT_EQ(remapped, aliasRemapped);
 
-    auto const single = flux::LightPowerDistribution{.numLights = 1};
+    auto const single = flux::LightDistribution{.numLights = 1};
     float singlePMF;
     EXPECT_EQ(single.sample(0.5F, singlePMF, remapped), 0);
     EXPECT_FLOAT_EQ(singlePMF, 1.0F);
@@ -420,30 +420,30 @@ TEST(SamplerTests, SelectsLightsByPower) {
     EXPECT_FLOAT_EQ(single.pmf(0), 1.0F);
 
     float emptyPMF;
-    auto const empty = flux::LightPowerDistribution{}.sample(0.0F, emptyPMF, remapped);
+    auto const empty = flux::LightDistribution{}.sample(0.0F, emptyPMF, remapped);
     EXPECT_EQ(empty, std::numeric_limits<std::uint32_t>::max());
     EXPECT_FLOAT_EQ(emptyPMF, 0.0F);
 }
 
 TEST(SamplerTests, FallsBackToUniformSelectionWhenAllPowersAreZero) {
     auto const powers = std::array{0.0F, 0.0F, 0.0F};
-    auto const powerCDF = flux::buildLightPowerCDF(powers);
+    auto const powerCDF = flux::buildLightCDF(powers);
 
     EXPECT_EQ(powerCDF, (std::vector<float>{1.0F / 3.0F, 2.0F / 3.0F, 1.0F}));
 }
 
 TEST(SamplerTests, BoundsNegativeLightPowers) {
     auto const powers = std::array{-1.0F, 0.0F, 1.0F};
-    auto const powerCDF = flux::buildLightPowerCDF(powers);
+    auto const powerCDF = flux::buildLightCDF(powers);
 
     EXPECT_EQ(powerCDF, (std::vector<float>{0.0F, 0.0F, 1.0F}));
 }
 
 TEST(SamplerTests, KeepsPositiveLightsSelectableAcrossLargePowerRatios) {
     auto const powers = std::array{std::numeric_limits<float>::max(), 1.0F};
-    auto const powerCDF = flux::buildLightPowerCDF(powers);
+    auto const powerCDF = flux::buildLightCDF(powers);
     std::vector<flux::AliasBin> bins;
-    auto const sampler = makeLightSampler(powerCDF, bins);
+    auto const sampler = makeLightDistribution(powerCDF, bins);
 
     EXPECT_GT(countSelections(sampler)[1], 0U);
     EXPECT_GT(sampler.pmf(1), 0.0F);
@@ -460,7 +460,7 @@ TEST(SamplerTests, SelectsEachLightWithItsProbability) {
     for (auto const cdf : cdfs) {
         SCOPED_TRACE(cdf.size());
         std::vector<flux::AliasBin> bins;
-        auto const sampler = makeLightSampler(cdf, bins);
+        auto const sampler = makeLightDistribution(cdf, bins);
 
         auto const counts = countSelections(sampler);
         for (std::uint32_t light = 0; light < counts.size(); ++light)
