@@ -35,7 +35,7 @@ struct GGXRefractionSampler
     }
 
     /// The probability that a visible normal reflects \c v, given its \p vDotH.
-    float reflectionProbability(float vDotH)
+    float reflectionProb(float vDotH)
     {
         let fresnel = mx_fresnel_dielectric(vDotH, eta);
         if (splitByFresnel)
@@ -59,7 +59,7 @@ struct GGXRefractionSampler
     BSDFDirectionSample sample(float3 v, float u1, float2 u2)
     {
         let h = visible.sampleNormal(v, u2);
-        if (u1 < reflectionProbability(dot(v, h)))
+        if (u1 < reflectionProb(dot(v, h)))
         {
             let wi = reflect(-v, h);
             if (dot(visible.n, wi) <= 0.0)
@@ -80,13 +80,13 @@ struct GGXRefractionSampler
         {
             let h = normalize(v + wi);
             let vDotH = dot(v, h);
-            return reflectionProbability(vDotH) * visible.normalPdf(v, h) / (4.0 * vDotH);
+            return reflectionProb(vDotH) * visible.normalPdf(v, h) / (4.0 * vDotH);
         }
 
         let geometry = refraction(v, wi);
         if (!geometry.valid)
             return 0.0;
-        return (1.0 - reflectionProbability(geometry.vDotH)) *
+        return (1.0 - reflectionProb(geometry.vDotH)) *
                visible.normalPdf(v, geometry.h) * geometry.dHdWi;
     }
 };

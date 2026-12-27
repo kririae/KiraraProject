@@ -274,11 +274,11 @@ KIRA_HOST_DEVICE inline BSDFSample Scattering::sample(float u1, Vec2f const &u2)
 
         if (uSpecular < weights.transmission) {
             if (etaNext == 1.0F) {
-                auto const probability = lobes.specular * weights.transmission;
+                auto const transmissionProb = lobes.specular * weights.transmission;
                 return {
-                    .weight = params.baseColor.sqrt() * (bsdfWeight / probability),
+                    .weight = params.baseColor.sqrt() * (bsdfWeight / transmissionProb),
                     .wi = -wo,
-                    .pdf = probability,
+                    .pdf = transmissionProb,
                     .eta = 1.0F,
                     .lobe = BSDFLobe::DeltaTransmission,
                 };

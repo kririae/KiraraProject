@@ -17,20 +17,18 @@ std::vector<float> buildLightCDF(std::span<float const> weights) {
 
     double cumulative = 0.0;
     if (sum == 0.0) {
-        auto const probability = 1.0 / static_cast<double>(weights.size());
+        auto const uniformProb = 1.0 / static_cast<double>(weights.size());
         for (std::size_t index = 0; index < weights.size(); ++index) {
-            cumulative += probability;
+            cumulative += uniformProb;
             cdf.push_back(static_cast<float>(cumulative));
         }
     } else {
-        constexpr double minimumProbability = 1.0 / LightDistribution::maxLightCount;
-        auto const remainingProbability =
-            1.0 - minimumProbability * static_cast<double>(nonzeroWeights);
+        constexpr double minProb = 1.0 / LightDistribution::maxLightCount;
+        auto const remainingProb = 1.0 - minProb * static_cast<double>(nonzeroWeights);
         for (auto const weight : weights) {
             auto const bounded = weight > 0.0F ? weight : 0.0F;
             if (bounded != 0.0F)
-                cumulative +=
-                    minimumProbability + remainingProbability * static_cast<double>(bounded) / sum;
+                cumulative += minProb + remainingProb * static_cast<double>(bounded) / sum;
             cdf.push_back(static_cast<float>(cumulative));
         }
     }
