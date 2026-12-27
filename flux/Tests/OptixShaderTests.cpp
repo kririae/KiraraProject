@@ -182,6 +182,67 @@ uniformEmissionDocument(std::string const &color, std::string const &thinWalled)
     );
 }
 
+/// \brief A mix, of weight \p mix, of a closed surface that emits 1 and one that emits 4.
+[[nodiscard]] std::string mixedEmissionDocument(float mix) {
+    return fmt::format(
+        R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <uniform_edf name="one" type="EDF">
+    <input name="color" type="color3" value="1, 1, 1" />
+  </uniform_edf>
+  <uniform_edf name="four" type="EDF">
+    <input name="color" type="color3" value="4, 4, 4" />
+  </uniform_edf>
+  <surface name="a" type="surfaceshader">
+    <input name="edf" type="EDF" nodename="one" />
+  </surface>
+  <surface name="b" type="surfaceshader">
+    <input name="edf" type="EDF" nodename="four" />
+  </surface>
+  <mix name="m" type="surfaceshader">
+    <input name="fg" type="surfaceshader" nodename="a" />
+    <input name="bg" type="surfaceshader" nodename="b" />
+    <input name="mix" type="float" value="{}" />
+  </mix>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="m" />
+  </surfacematerial>
+</materialx>)mtlx",
+        mix
+    );
+}
+
+/// \brief A mix of a thin-walled white diffuse, of weight \p mix, and a closed surface with the
+/// BSDF \p other.
+[[nodiscard]] std::string mixedWhiteDocument(float mix, std::string const &other) {
+    return fmt::format(
+        R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <oren_nayar_diffuse_bsdf name="white" type="BSDF">
+    <input name="color" type="color3" value="1, 1, 1" />
+    <input name="roughness" type="float" value="0" />
+  </oren_nayar_diffuse_bsdf>
+  {}
+  <surface name="thin" type="surfaceshader">
+    <input name="bsdf" type="BSDF" nodename="white" />
+    <input name="thin_walled" type="boolean" value="true" />
+  </surface>
+  <surface name="closed" type="surfaceshader">
+    <input name="bsdf" type="BSDF" nodename="other" />
+  </surface>
+  <mix name="m" type="surfaceshader">
+    <input name="fg" type="surfaceshader" nodename="thin" />
+    <input name="bg" type="surfaceshader" nodename="closed" />
+    <input name="mix" type="float" value="{}" />
+  </mix>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="m" />
+  </surfacematerial>
+</materialx>)mtlx",
+        other, mix
+    );
+}
+
 /// \brief The reflector, with its color read from the words.
 [[nodiscard]] flux::ShaderInstance generateSmoothDiffuse() {
     auto const generator = flux::MtlxShaderGenerator{FLUX_MATERIALX_DIR};
@@ -544,6 +605,14 @@ TEST(
          1.0F,
          {0.25F, 0.25F, 2.0F},
          1e-4F},
+        {"mix front", mixedEmissionDocument(0.25F), 1.0F, 60.0F, {3.25F, 3.25F, 3.25F}, 1e-5F},
+        {"mix back", mixedEmissionDocument(0.25F), -1.0F, 60.0F, {3.25F, 3.25F, 3.25F}, 1e-5F},
+        {"mix of a weight above 1",
+         mixedEmissionDocument(2.0F),
+         1.0F,
+         60.0F,
+         {1.0F, 1.0F, 1.0F},
+         1e-5F},
     };
 
     for (auto const &row : rows) {
@@ -759,6 +828,8 @@ TEST(OptixShaderTests, LosslessReflectorsPreserveEnergyAndWeightGuideNormalsByRo
         std::string document;
         flux::Vec3u triangle;
         float tolerance;
+        /// The height of each vertex per unit of its y coordinate.
+        float slope{};
     };
     auto const rows = std::vector<Row>{
         {"a conductor", fullReflectanceConductorDocument(0.6F), {0, 1, 2}, 0.01F},
@@ -767,6 +838,16 @@ TEST(OptixShaderTests, LosslessReflectorsPreserveEnergyAndWeightGuideNormalsByRo
          coatedWhiteDocument("true"),
          {0, 2, 1},
          0.02F},
+        // Every direction from behind reaches the closed coating beyond its critical angle.
+        {"a mix of a diffuse and the inside of a coating, from behind",
+         mixedWhiteDocument(0.25F, R"(<dielectric_bsdf name="other" type="BSDF">
+             <input name="ior" type="float" value="3" />
+             <input name="roughness" type="vector2" value="0, 0" />
+             <input name="scatter_mode" type="string" value="R" />
+           </dielectric_bsdf>)"),
+         {0, 2, 1},
+         0.02F,
+         std::sqrt(3.0F)},
     };
 
     auto const generator = flux::MtlxShaderGenerator{FLUX_MATERIALX_DIR};
@@ -776,6 +857,11 @@ TEST(OptixShaderTests, LosslessReflectorsPreserveEnergyAndWeightGuideNormalsByRo
         ASSERT_TRUE(generated.instance);
 
         auto triangleData = largeTriangleData();
+        triangleData.vertices = flux::test::sharedBuffer(
+            flux::Vec3f{-10.0F, -10.0F, -10.0F * row.slope},
+            flux::Vec3f{10.0F, -10.0F, -10.0F * row.slope},
+            flux::Vec3f{0.0F, 10.0F, 10.0F * row.slope}
+        );
         triangleData.triangles = flux::test::sharedBuffer(row.triangle);
         constexpr std::uint32_t furnaceSamples = 1024;
         auto const mean = renderMean(
@@ -810,6 +896,24 @@ TEST(OptixShaderTests, LosslessReflectorsPreserveEnergyAndWeightGuideNormalsByRo
     metal.set("roughness", std::sqrt(alpha));
     primitive->setBSDF(context->create<flux::PrincipledBSDF>(metal));
     EXPECT_FLOAT_EQ(renderContextMean<flux::NormalChannel>(context, *camera, 1).z(), normalWeight);
+
+    // A mix of a diffuse, of weight 5/32, and a mirror has the diffuse fraction 5/32.
+    auto const mixed = generator.generate(
+        mixedWhiteDocument(5.0F / 32.0F, R"(<conductor_bsdf name="other" type="BSDF">
+            <input name="ior" type="color3" value="0, 0, 0" />
+            <input name="extinction" type="color3" value="100, 100, 100" />
+            <input name="roughness" type="vector2" value="0, 0" />
+          </conductor_bsdf>)"),
+        "M", {}
+    );
+    ASSERT_TRUE(mixed.instance);
+    primitive->setBSDF(
+        context->create<flux::ShaderBSDF>(mixed.instance->spec, mixed.instance->words)
+    );
+    // The albedo of the mirror comes from a fit, which misses 1 by less than the tolerance.
+    EXPECT_NEAR(
+        renderContextMean<flux::NormalChannel>(context, *camera, 1).z(), normalWeight, 1e-3F
+    );
 }
 
 TEST(OptixShaderTests, ASampledTextureColorsTheDiffuseReflection) {

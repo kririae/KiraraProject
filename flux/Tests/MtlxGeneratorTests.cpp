@@ -150,6 +150,37 @@ constexpr auto imageSettingsDocument = R"mtlx(<?xml version="1.0"?>
   </surfacematerial>
 </materialx>)mtlx";
 
+/// \brief A material that mixes two surfaces, with the inputs \p fg and \p bg. Either surface
+/// may read the EDF \c white or \c black.
+[[nodiscard]] std::string mixedSurfaceDocument(std::string const &fg, std::string const &bg) {
+    return fmt::format(
+        R"mtlx(<?xml version="1.0"?>
+<materialx version="1.39">
+  <uniform_edf name="white" type="EDF">
+    <input name="color" type="color3" value="1, 1, 1" />
+  </uniform_edf>
+  <uniform_edf name="black" type="EDF">
+    <input name="color" type="color3" value="0, 0, 0" />
+  </uniform_edf>
+  <surface name="a" type="surfaceshader">
+    {}
+  </surface>
+  <surface name="b" type="surfaceshader">
+    {}
+  </surface>
+  <mix name="m" type="surfaceshader">
+    <input name="fg" type="surfaceshader" nodename="a" />
+    <input name="bg" type="surfaceshader" nodename="b" />
+    <input name="mix" type="float" value="0.25" />
+  </mix>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="m" />
+  </surfacematerial>
+</materialx>)mtlx",
+        fg, bg
+    );
+}
+
 /// \brief The part of a backend that the generated source needs.
 constexpr auto contextSource = R"slang(
 public struct ShadingContext
@@ -686,6 +717,12 @@ TEST(MtlxGeneratorTests, WarnsOfAnUnreadInputOnlyIfTheDocumentAuthorsIt) {
 
 TEST(MtlxGeneratorTests, CompilesAMixedMaterialToOneConcreteType) {
     expectOneConcreteType(generate(mixedDocument));
+    auto const surfaces = generate(mixedSurfaceDocument(
+        R"(<input name="edf" type="EDF" nodename="white" />)",
+        R"(<input name="thin_walled" type="boolean" value="true" />)"
+    ));
+    expectOneConcreteType(surfaces);
+    expectOneConcreteType(surfaces, edfEntrySource);
 }
 
 TEST(MtlxGeneratorTests, CompilesAnUnconnectedClosureInputToOneConcreteType) {
@@ -848,6 +885,11 @@ TEST(MtlxGeneratorTests, FindsTheRadianceOfAnEmissionThatNoImageFeeds) {
         std::optional<flux::Spectrum> constantRadiance;
         bool warns;
     };
+    auto const emitting = std::string{R"(<input name="edf" type="EDF" nodename="white" />)"};
+    auto const dark = std::string{R"(<input name="edf" type="EDF" nodename="black" />)"};
+    auto unconnected = mixedSurfaceDocument("", dark);
+    auto const fg = std::string_view{R"(<input name="fg" type="surfaceshader" nodename="a" />)"};
+    unconnected.erase(unconnected.find(fg), fg.size());
     auto const rows = std::vector<Row>{
         {"no emission",
          standardSurfaceDocument(R"(<input name="emission" type="float" value="0" />)"),
@@ -872,6 +914,11 @@ TEST(MtlxGeneratorTests, FindsTheRadianceOfAnEmissionThatNoImageFeeds) {
         {"a conical EDF", conicalDocument, flux::Spectrum{}, true},
         {"a back surface listed first", backSurfaceDocument, flux::Spectrum{1.0F, 0.0F, 0.0F},
          true},
+        {"a mix whose foreground emits", mixedSurfaceDocument(emitting, dark), std::nullopt, true},
+        {"a mix whose background emits", mixedSurfaceDocument(dark, emitting), std::nullopt, true},
+        {"a mix whose surfaces emit nothing", mixedSurfaceDocument(dark, ""), flux::Spectrum{},
+         false},
+        {"a mix with an unconnected surface", unconnected, flux::Spectrum{}, false},
     };
 
     for (auto const &row : rows) {
@@ -880,9 +927,16 @@ TEST(MtlxGeneratorTests, FindsTheRadianceOfAnEmissionThatNoImageFeeds) {
 
         ASSERT_TRUE(result.instance);
         EXPECT_EQ(result.instance->constantRadiance, row.constantRadiance);
-        if (row.warns)
-            EXPECT_EQ(result.diagnostics.size(), 1U);
+        EXPECT_EQ(result.diagnostics.size(), row.warns ? 1U : 0U);
     }
+
+    auto shared = mixedSurfaceDocument(emitting, "");
+    auto const bg = std::string_view{R"(nodename="b")"};
+    shared.replace(shared.find(bg), bg.size(), R"(nodename="a")");
+    auto const result = tryGenerate(shared);
+    ASSERT_TRUE(result.instance);
+    EXPECT_TRUE(result.instance->spec.twoSidedEmission);
+    EXPECT_EQ(result.diagnostics.size(), 1U);
 }
 
 TEST(MtlxGeneratorTests, AThinWalledSurfaceSharesNoSourceWithAClosedOne) {
