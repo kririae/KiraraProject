@@ -535,6 +535,44 @@ findConstantRadiance(MaterialX::ShaderGraph const &graph, MaterialX::ShaderNode 
     return in1 && in2 ? std::optional<Spectrum>{*in1 * *in2} : std::nullopt;
 }
 
+[[nodiscard]] bool
+isKnownOpaque(MaterialX::ShaderGraph const &graph, MaterialX::ShaderNode const &surface) {
+    auto const getConstant = [&](MaterialX::ShaderNode const &node, char const *name) {
+        auto const *source = getSourceNode(node, name);
+        if (source && getDocumentNodeCategory(graph, *source) == "constant")
+            return getLiteral(*source, "value");
+        return getLiteral(node, name);
+    };
+
+    auto const *source = getSourceNode(surface, "opacity");
+    if (source && getDocumentNodeCategory(graph, *source) == "extract") {
+        auto const *luminance = getSourceNode(*source, "in");
+        if (luminance && getDocumentNodeCategory(graph, *luminance) == "luminance") {
+            auto const color = getConstant(*luminance, "in");
+            auto const weights = getConstant(*luminance, "lumacoeffs");
+            return color && weights && color->dot(*weights) == 1.0F;
+        }
+    }
+    return getConstant(surface, "opacity") == Spectrum{1.0F, 1.0F, 1.0F};
+}
+
+void reportDroppedOpacity(
+    MaterialX::ShaderGraph const &graph, std::string const &materialName,
+    std::vector<std::string> &diagnostics
+) {
+    for (auto const *node : graph.getNodes()) {
+        if (!isSurfaceNode(graph, *node) || isKnownOpaque(graph, *node))
+            continue;
+        diagnostics.push_back(
+            fmt::format(
+                "MaterialX material '{}': '{}/opacity' is not read, so the material renders opaque",
+                materialName, node->getName()
+            )
+        );
+        return;
+    }
+}
+
 void reportConnectedThinWalled(
     MaterialX::ShaderGraph const &graph, std::string const &materialName,
     std::vector<std::string> &diagnostics
@@ -586,26 +624,35 @@ void reportDroppedBackSurfaceShader(
 constexpr auto unreadPreviewInputs =
     std::to_array<std::pair<std::string_view, float>>({{"opacity", 1.0F}, {"displacement", 0.0F}});
 
-/// \brief Appends a diagnostic for each input of a \c UsdPreviewSurface of \p material that asks
-/// for something and that the shader never reads.
-void reportUnreadPreviewInputs(
+/// \brief Restores the default for a constant opaque \c UsdPreviewSurface before flattening.
+///
+/// Reports dropped displacement on each preview surface and dropped opacity once per material.
+/// Returns whether it reported opacity.
+[[nodiscard]] bool resolvePreviewInputs(
     MaterialX::ElementPtr const &material, std::string const &materialName,
     std::vector<std::string> &diagnostics
 ) {
-    auto const node = material->asA<MaterialX::Node>();
-    if (!node)
-        return;
-    for (auto const &shader : MaterialX::getShaderNodes(node)) {
+    bool opacityReported{false};
+    for (auto const &shader : MaterialX::getShaderNodes(material->asA<MaterialX::Node>())) {
         if (shader->getCategory() != "UsdPreviewSurface")
             continue;
-        for (auto const &[name, value] : unreadPreviewInputs) {
+        for (auto const &[name, defaultValue] : unreadPreviewInputs) {
+            if (opacityReported && name == "opacity")
+                continue;
             auto const input = shader->getInput(std::string{name});
             if (!input)
                 continue;
-            // A connected input holds no value.
-            auto const authored = input->getValue();
-            if (authored && authored->isA<float>() && authored->asA<float>() == value)
+            auto const source = input->getConnectedNode();
+            auto const authored = source && source->getCategory() == "constant"
+                                      ? source->getInputValue("value")
+                                      : input->getValue();
+            if (authored && authored->isA<float>() && authored->asA<float>() == defaultValue) {
+                if (source && name == "opacity")
+                    shader->removeInput(input->getName());
                 continue;
+            }
+            if (name == "opacity")
+                opacityReported = true;
             diagnostics.push_back(
                 fmt::format(
                     "MaterialX material '{}': '{}' is not read", materialName, input->getNamePath()
@@ -613,6 +660,7 @@ void reportUnreadPreviewInputs(
             );
         }
     }
+    return opacityReported;
 }
 
 /// \brief Names each variable of \p graph by the index of its node in \c getNodes.
@@ -803,7 +851,7 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
     if (!document->validate(&message))
         throw MaterialX::ExceptionShaderGenError{message};
     auto const material = document->getChild(materialName);
-    reportUnreadPreviewInputs(material, materialName, diagnostics);
+    bool const opacityReported{resolvePreviewInputs(material, materialName, diagnostics)};
     reportDroppedBackSurfaceShader(material, materialName, diagnostics);
     flattenGraphDefinedNodes(*document, generator->getTarget());
 
@@ -836,9 +884,11 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
             continue;
         }
         if (!isRead(*socket)) {
-            if (!socket->getConnections().empty() && isAuthored(document, socket->getPath()) &&
-                !isImageTextureInput(path) && !isGeomPropDefaultInput(path) &&
-                !feedsEDFOrVDF(*socket))
+            if (isAuthored(document, socket->getPath()) && !isImageTextureInput(path) &&
+                !isGeomPropDefaultInput(path) && !feedsEDFOrVDF(*socket) &&
+                !std::ranges::all_of(socket->getConnections(), [&](auto const *input) {
+                return input->getName() == "opacity" && isSurfaceNode(graph, *input->getNode());
+            }))
                 diagnostics.push_back(
                     fmt::format(
                         "MaterialX material '{}': '{}' is not read", materialName, socket->getPath()
@@ -870,6 +920,8 @@ ShaderInstance MtlxShaderGenerator::pImpl::makeInstance(
     reportMissingTransmission(document, graph, materialName, diagnostics);
     reportUnsupportedEDFs(document, graph, materialName, diagnostics);
     reportUnreadVDF(graph, materialName, diagnostics);
+    if (!opacityReported)
+        reportDroppedOpacity(graph, materialName, diagnostics);
     reportConnectedThinWalled(graph, materialName, diagnostics);
 
     emitEntryFunction(
