@@ -44,10 +44,12 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -1322,4 +1324,63 @@ TEST_F(RenderTests, RendersAUniversalUsdPreviewSurfaceWithATransformedTextureAnd
     executeToConvergence();
     EXPECT_EQ(centerChannel(buffer_, 0), 0.0F);
     EXPECT_EQ(centerChannel(buffer_, 1), 1.0F);
+}
+
+namespace {
+/// It travels along -Z.
+HdContainerDataSourceHandle
+makeDistantLight(float angle, float intensity, bool visible, bool normalize = false) {
+    return HdRetainedContainerDataSource::New(
+        HdLightSchema::GetSchemaToken(),
+        HdRetainedContainerDataSource::New(
+            HdLightTokens->angle, HdRetainedTypedSampledDataSource<float>::New(angle),
+            HdLightTokens->intensity, HdRetainedTypedSampledDataSource<float>::New(intensity),
+            HdLightTokens->normalize, HdRetainedTypedSampledDataSource<bool>::New(normalize)
+        ),
+        HdVisibilitySchema::GetSchemaToken(),
+        HdVisibilitySchema::Builder()
+            .SetVisibility(HdRetainedTypedSampledDataSource<bool>::New(visible))
+            .Build()
+    );
+}
+} // namespace
+
+TEST_F(RenderTests, LightsAQuadWithADistantLightWhileItIsVisible) {
+    constexpr float intensity{1000.0F};
+    auto const setVisible = [&](bool visible) {
+        scene_->AddPrims(
+            {{lightPath, HdPrimTypeTokens->distantLight,
+              makeDistantLight(2.0F, intensity, visible)}}
+        );
+        scene_->DirtyPrims({{lightPath, HdVisibilitySchema::GetDefaultLocator()}});
+        executeToConvergence();
+    };
+    scene_->AddPrims({{meshPath, HdPrimTypeTokens->mesh, makeMesh(makeQuad(0.0F))}});
+
+    // The half angle theta is 1 degree. The irradiance is intensity * 2 pi (1 - cos theta), and the
+    // cosine at the quad averages (1 + cos theta) / 2 over the cone. The diffuse BSDF is
+    // albedo / pi, so the radiance is albedo * intensity * sin^2 theta. Each sample is within 1e-4
+    // of it.
+    auto const sinTheta = std::sin(std::numbers::pi_v<float> / 180.0F);
+    auto const radiance = fallbackAlbedo * intensity * sinTheta * sinTheta;
+
+    setVisible(true);
+    EXPECT_NEAR(centerChannel(buffer_, 0), radiance, 1e-4F * radiance);
+
+    setVisible(false);
+    EXPECT_EQ(centerChannel(buffer_, 0), 0.0F);
+
+    setVisible(true);
+    EXPECT_NEAR(centerChannel(buffer_, 0), radiance, 1e-4F * radiance);
+
+    scene_->AddPrims(
+        {{lightPath, HdPrimTypeTokens->distantLight, makeDistantLight(2.0F, intensity, true, true)}}
+    );
+    scene_->DirtyPrims({{lightPath, HdLightSchema::GetDefaultLocator()}});
+    executeToConvergence();
+
+    // With normalize, the irradiance is intensity / cos^2(theta / 2), so the radiance is
+    // albedo * intensity / pi.
+    auto const normalized = fallbackAlbedo * intensity / std::numbers::pi_v<float>;
+    EXPECT_NEAR(centerChannel(buffer_, 0), normalized, 1e-4F * normalized);
 }
