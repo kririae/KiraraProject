@@ -245,7 +245,8 @@ TEST(LightTableTests, GivesTheEnvironmentAllSamplesWhenTheOnlyPointLightIsBlack)
 TEST(LightTableTests, TreeSamplerSelectsEachLightWithItsPMF) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
-    auto const edf = makeEDF(*context, {1.0F, 1.0F, 1.0F});
+    (void)context->create<flux::DistantLight>(kira::Properties{});
+    auto const edf = makeEDF(*context, {74.0F, 74.0F, 74.0F});
     (void)makePrimitive(*context, mesh, edf);
     makePrimitive(*context, mesh, edf)
         ->setTransform({
@@ -264,15 +265,18 @@ TEST(LightTableTests, TreeSamplerSelectsEachLightWithItsPMF) {
         });
 
     auto table = flux::LightTableData{};
-    table.build(*context, 1.0F, 2.0F);
+    table.build(*context, 1.0F, 4.0F);
     auto const sampler = getLightSampler(table, flux::LightSamplerType::Tree);
 
     auto const lights = std::array{
         flux::LightHandle{.type = flux::LightType::EnvMap, .index = 0},
+        flux::LightHandle{.type = flux::LightType::Distant, .index = 0},
         flux::LightHandle{.type = flux::LightType::Primitive, .index = 0},
         flux::LightHandle{.type = flux::LightType::Primitive, .index = 1},
     };
     auto const ctx = flux::LightSamplingContext{.position = {0.25F, 0.25F, 1.0F}};
+    auto const [sky, sun, first, second] = lights;
+    float sunPmf{};
     constexpr std::uint32_t numSamples = 1U << 24U;
     std::array<double, lights.size()> counts{};
     for (std::uint32_t index = 0; index < numSamples; ++index) {
@@ -280,10 +284,32 @@ TEST(LightTableTests, TreeSamplerSelectsEachLightWithItsPMF) {
         auto const light = std::ranges::find(lights, selected.light) - lights.begin();
         ASSERT_LT(light, lights.size());
         counts[light] += 1.0;
+        if (selected.light == sun)
+            sunPmf = selected.pmf;
     }
 
-    for (std::size_t light = 0; light < lights.size(); ++light)
-        EXPECT_NEAR(counts[light], sampler.pmf(ctx, lights[light]) * numSamples, 8.0) << light;
+    for (std::size_t light = 0; light < lights.size(); ++light) {
+        float const pmf{lights[light] == sun ? sunPmf : sampler.pmf(ctx, lights[light])};
+        EXPECT_NEAR(counts[light], pmf * numSamples, 8.0) << light;
+    }
+
+    float const treeProb{sampler.pmf(ctx, first) + sampler.pmf(ctx, second)};
+    EXPECT_FLOAT_EQ(treeProb + sampler.pmf(ctx, sky) + sunPmf, 1.0F);
+    EXPECT_FLOAT_EQ(sampler.pmf(ctx, sky), 1.0F / 7.0F);
+    EXPECT_FLOAT_EQ(sunPmf, 1.0F / 7.0F);
+
+    auto const far = flux::LightSamplingContext{.position = {6.0F, 1.0F, 20.0F}};
+    EXPECT_FLOAT_EQ(sampler.pmf(far, first) + sampler.pmf(far, second), 0.5F);
+    auto const behind = flux::LightSamplingContext{.position = {6.0F, 1.0F, -20.0F}};
+    auto const selected{sampler.sample(behind, 0.75F)};
+    EXPECT_EQ(selected.light, sun);
+    EXPECT_EQ(sampler.pmf(behind, sky) + selected.pmf, 1.0F);
+
+    auto larger = flux::LightTableData{};
+    larger.build(*context, 64.0F, 4.0F);
+    auto const other{getLightSampler(larger, flux::LightSamplerType::Tree)};
+    for (auto const light : {sky, first, second})
+        EXPECT_EQ(other.pmf(ctx, light), sampler.pmf(ctx, light));
 }
 
 TEST(LightTableTests, BoundsEachLightInWorldSpace) {
