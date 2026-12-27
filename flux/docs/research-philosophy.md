@@ -21,3 +21,9 @@ Judge simplicity by what stays in production. What must an artist understand to 
 The research lead owns technical decisions within the agreed budget. Ask when a judgment about intended use or appearance would redirect substantial work. Check the original request first. Reviewers who share an assumption about intent can all be wrong.
 
 Show only what the maintainer needs to make that choice. Give a recommendation and say what the answer changes.
+
+## Open questions in rendering
+
+- [GEMS](research/gems.md) asks how a GPU renderer can share shading code across materials that compute their inputs differently.
+- [Neural BSDFs](research/neural-bsdf.md) explore how to bake a material's response to light so it can be used under new lighting and from new viewpoints.
+- [Neural radiance caching](research/neural-radiance-caching.md) asks when a path tracer can reuse lighting learned from other paths and when it should trace another bounce.

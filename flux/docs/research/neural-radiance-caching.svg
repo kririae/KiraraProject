@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="246" viewBox="0 0 900 246" role="img" aria-labelledby="title desc">
+  <title id="title">Rendering and training share the path from the camera to the wall</title>
+  <desc id="desc">A camera ray hits a table and bounces to the wall. The image uses a prediction at the wall. For training, a shadow ray tests the ceiling light and an extra bounce reaches the floor. The renderer computes training targets back at the wall and table.</desc>
+  <defs>
+    <marker id="ray" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8Z" fill="#44547a"/>
+    </marker>
+    <marker id="target" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8Z" fill="#99542e"/>
+    </marker>
+  </defs>
+  <rect width="900" height="246" fill="white"/>
+  <g font-family="Helvetica, Arial, sans-serif" font-size="17" fill="#1c2947" text-anchor="middle">
+    <g fill="#eef1fa">
+      <rect x="24" y="111" width="110" height="42" rx="6"/>
+      <rect x="218" y="111" width="110" height="42" rx="6"/>
+      <rect x="426" y="111" width="110" height="42" rx="6"/>
+      <rect x="746" y="111" width="130" height="42" rx="6"/>
+    </g>
+    <rect x="358" y="16" width="246" height="39" rx="6" fill="#465d9d"/>
+    <text x="481" y="42" fill="white">Prediction used for the pixel</text>
+    <text x="79" y="138">Camera</text>
+    <text x="273" y="138">Table</text>
+    <text x="481" y="138">Wall</text>
+    <text x="811" y="138">Floor</text>
+    <text x="811" y="42">Ceiling light</text>
+    <g stroke="#44547a" stroke-width="1.7" fill="none" marker-end="url(#ray)">
+      <path d="M134 132H212"/>
+      <path d="M328 132H420"/>
+      <path d="M481 111V61"/>
+      <path d="M536 132H740"/>
+      <path d="M517 111L748 39" stroke-dasharray="5 4"/>
+    </g>
+    <g fill="#44547a" font-size="16">
+      <text x="640" y="118">Training bounce</text>
+      <text x="694" y="90">Shadow ray</text>
+      <text x="811" y="101">Cache query</text>
+    </g>
+    <g stroke="#99542e" stroke-width="1.7" fill="none" marker-end="url(#target)">
+      <path d="M811 153V179Q811 189 801 189H491Q481 189 481 179V159"/>
+      <path d="M492 189H283Q273 189 273 179V159"/>
+    </g>
+    <text x="542" y="223" fill="#89451f">Training targets at the wall and table</text>
+  </g>
+</svg>
