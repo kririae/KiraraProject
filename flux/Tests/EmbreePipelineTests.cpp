@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -696,6 +697,38 @@ TEST(EmbreePipelineTests, ContinuesAnAccumulationAcrossRenders) {
     auto const expected = downloadColor(whole);
     EXPECT_NE(firstSample, expected);
     expectNear(expected, downloadColor(split));
+
+    // The guides average the first 16 samples with color, and every sample without it.
+    // A triangle hit adds one to both the normal's z component and the depth weight.
+    auto const render = [&](flux::FilmChannels color,
+                            std::initializer_list<std::uint32_t> batches) {
+        auto const channels = color | flux::FilmChannels::Albedo | flux::FilmChannels::Normal |
+                              flux::FilmChannels::Depth;
+        flux::EmbreeAccumulationBuffer buffer{flux::FilmSpec{spec.resolution, channels}};
+        for (auto const samples : batches)
+            handler.render(*scene.camera, buffer, samples);
+        flux::Film result{buffer.getSpec()};
+        buffer.download(result);
+        return result;
+    };
+
+    auto const withColor = render(flux::FilmChannels::Color, {8, 16, 8});
+    auto const withoutColor = render(flux::FilmChannels::None, {8, 16, 8});
+    auto const firstSamples = render(flux::FilmChannels::None, {8, 8});
+
+    auto const allDepth = withoutColor.getChannel<flux::DepthChannel>();
+    auto const firstAlbedo = firstSamples.getChannel<flux::AlbedoChannel>();
+    bool laterSamplesDiffer{false};
+    for (std::size_t i = 0; i < allDepth.size(); ++i) {
+        auto const allHits = allDepth[i].y();
+        auto const firstHits = firstSamples.getChannel<flux::DepthChannel>()[i].y();
+        EXPECT_EQ(withColor.getChannel<flux::DepthChannel>()[i].y(), allHits) << i;
+        EXPECT_EQ(withColor.getChannel<flux::AlbedoChannel>()[i], firstAlbedo[i]) << i;
+        EXPECT_NEAR(withoutColor.getChannel<flux::NormalChannel>()[i].z(), allHits, 1e-5F) << i;
+        EXPECT_NEAR(withColor.getChannel<flux::NormalChannel>()[i].z(), firstHits, 1e-5F) << i;
+        laterSamplesDiffer |= allHits != firstHits;
+    }
+    EXPECT_TRUE(laterSamplesDiffer);
 }
 
 TEST(EmbreePipelineTests, RestartsAnAccumulationAfterClear) {
