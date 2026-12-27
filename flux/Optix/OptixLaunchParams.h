@@ -43,9 +43,6 @@ struct OptixLaunchParams {
     /// A depth limit of zero keeps primary depth and IDs without evaluating radiance.
     PathIntegrator::Impl integrator;
 
-    /// Guides follow the scene's depth limit even when the film omits color.
-    std::uint32_t guideMaxDepth;
-
     BSDF::Dispatcher bsdfDispatcher;
     EDF::Dispatcher edfDispatcher;
 
@@ -58,7 +55,8 @@ struct OptixLaunchParams {
     /// Planned samples per pixel for the accumulation, or 0 if unknown.
     std::uint64_t targetSamples;
 
-    /// Camera chunk counter after the initial assignment, or null for no chunks.
+    /// Zeroed counter of the claims after the initial assignment, or null for no claims.
+    /// A radiance launch claims chunks, and a guide launch claims single paths.
     std::uint32_t *nextChunk;
 
     /// Per-pixel Class A color buffer, or null when adaptive sampling does not run.

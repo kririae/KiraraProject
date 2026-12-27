@@ -139,7 +139,7 @@ struct OptixHandler::pImpl final {
     RenderStats
     render(Camera const &camera, OptixAccumulationBuffer::pImpl &buffer, std::uint32_t samples);
 
-    void renderWavefront(OptixLaunchParams params);
+    void renderWavefront(OptixProgram const &program, OptixLaunchParams params);
 
     /// \brief Evaluates convergence, updates the active mask and compacted list of \p buffer, and
     /// returns the remaining active pixel count.
@@ -313,10 +313,9 @@ std::uint64_t OptixHandler::pImpl::evaluateAdaptiveConvergence(
     return activeCount;
 }
 
-void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
+void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaunchParams params) {
     auto const stream{getStream()};
     auto const pool{session.getMemoryPool()};
-    auto const &program{optixContext.getPathProgram()};
 
     auto const capacity{std::min(params.activePathCount, wavefrontCapacity)};
     DeviceBuffer<unsigned long long> nextCameraPath{stream, pool};
@@ -327,6 +326,8 @@ void OptixHandler::pImpl::renderWavefront(OptixLaunchParams params) {
         nextCameraPath.zero();
         params.nextCameraPath = nextCameraPath.data();
         params.nextChunk = nullptr;
+    } else {
+        chunkCounter.zero();
     }
 
     auto const launch = [&](OptixPathTable &output, std::uint32_t workItems) {
@@ -433,12 +434,6 @@ RenderStats OptixHandler::pImpl::render(
     constexpr auto maxPaths = std::numeric_limits<decltype(OptixLaunchParams::pathCount)>::max();
     if (pixelCount > maxPaths / samples)
         throw std::length_error("OptixHandler: render has more paths than the path index counts");
-    auto const pathCount = static_cast<std::uint32_t>(pixelCount * samples);
-    auto const activePathCount = static_cast<std::uint32_t>(activeCount * samples);
-    bool const compacted{usesAdaptive && activeCount < pixelCount};
-    auto const &moduleSpec = optixContext.getMegaKernelModuleSpec();
-    std::uint32_t const chunkSize{std::min(moduleSpec.chunkSize, pathCount)};
-    std::uint32_t const chunkCount{compacted ? activePathCount : (pathCount - 1) / chunkSize + 1};
 
     CudaContextGuard const guard(session.getPrimaryContext());
     deletionQueue.deleteFinished();
@@ -447,68 +442,67 @@ RenderStats OptixHandler::pImpl::render(
 
     timer.start();
     std::uint64_t const totalSamples{accumulatedSamples + samples};
+    bool const compacted{usesAdaptive && activeCount < pixelCount};
     std::uint32_t const *const activePixels{compacted ? buffer.activePixels.data() : nullptr};
     auto const launchFilm = buffer.prepareFilm(totalSamples, activePixels);
 
-    // The stream orders normalization, parameter upload, and OptiX work.
-    chunkCounter.zero();
-    auto scene = optixContext.getImpl();
-    scene.lightSampler.type = moduleSpec.lightSamplerType;
-    scene.lightSampler.isEnvMapOnly = moduleSpec.isEnvMapOnly;
+    auto const launch = [&](OptixProgram const &program, std::uint32_t batchSize) {
+        auto const &spec = program.getMegaKernelModuleSpec();
+        auto const pathCount = static_cast<std::uint32_t>(pixelCount * batchSize);
+        auto const activePathCount = static_cast<std::uint32_t>(activeCount * batchSize);
+        std::uint32_t const chunkCount{
+            compacted ? activePathCount : (pathCount - 1) / spec.chunkSize + 1
+        };
 
-    auto pathIntegrator = integrator;
-    if (!film.hasChannel<ColorChannel>())
-        pathIntegrator.maxDepth = 0;
+        auto scene = optixContext.getImpl();
+        scene.lightSampler.type = spec.lightSamplerType;
+        scene.lightSampler.isEnvMapOnly = spec.isEnvMapOnly;
 
-    auto const params = OptixLaunchParams{
-        .callable = optixContext.getCallableLaunchParams(),
-        .scene = scene,
-        .camera = cameraImpl,
-        .sampler = sampler,
-        .integrator = pathIntegrator,
-        .guideMaxDepth = integrator.maxDepth,
-        .bsdfDispatcher =
-            {
-                .types = moduleSpec.bsdfTypes,
-            },
-        .edfDispatcher =
-            {
-                .types = moduleSpec.edfTypes,
-            },
-        .accumulatedSamples = accumulatedSamples,
-        .sampleOffset = sampleOffset,
-        .targetSamples = buffer.targetSamples,
-        .nextChunk = chunkCounter.data(),
-        .classAColor = usesAdaptive ? buffer.classAColor.data() : nullptr,
-        .activePixels = activePixels,
-        .film = launchFilm,
-        .activePixelCount = static_cast<std::uint32_t>(activeCount),
-        .activePathCount = activePathCount,
-        .batchSize = samples,
-        .pathCount = pathCount,
-        .chunkSize = moduleSpec.chunkSize,
-        .chunkCount = chunkCount,
-        .shaderReorder = moduleSpec.shaderReorder,
-        .canSuspend = moduleSpec.canSuspend,
-        .hasEnvMap = moduleSpec.hasEnvMap,
+        auto launchIntegrator = integrator;
+        if (spec.raygen == OptixRaygen::Path && !film.hasChannel<ColorChannel>())
+            launchIntegrator.maxDepth = 0;
+
+        auto const params = OptixLaunchParams{
+            .callable = optixContext.getCallableLaunchParams(),
+            .scene = scene,
+            .camera = cameraImpl,
+            .sampler = sampler,
+            .integrator = launchIntegrator,
+            .bsdfDispatcher = {.types = spec.bsdfTypes},
+            .edfDispatcher = {.types = spec.edfTypes},
+            .accumulatedSamples = accumulatedSamples,
+            .sampleOffset = sampleOffset,
+            .targetSamples = buffer.targetSamples,
+            .nextChunk = chunkCounter.data(),
+            .classAColor = usesAdaptive ? buffer.classAColor.data() : nullptr,
+            .activePixels = activePixels,
+            .film = launchFilm,
+            .activePixelCount = static_cast<std::uint32_t>(activeCount),
+            .activePathCount = activePathCount,
+            .batchSize = batchSize,
+            .pathCount = pathCount,
+            .chunkSize = spec.chunkSize,
+            .chunkCount = chunkCount,
+            .shaderReorder = spec.shaderReorder,
+            .canSuspend = spec.canSuspend,
+            .hasEnvMap = spec.hasEnvMap,
+        };
+
+        if (params.canSuspend)
+            return renderWavefront(program, params);
+
+        chunkCounter.zero();
+        launchParams.copyFromHost({&params, 1}, deletionQueue);
+        program.launch(
+            getStream(), devicePointer(launchParams.data()), sizeof(params),
+            getLaunchSize(chunkCount)
+        );
     };
 
-    if (film.hasPathOutputs() && params.canSuspend)
-        renderWavefront(params);
-
-    bool const traceLocally{film.hasPathOutputs() && !params.canSuspend};
-    if (traceLocally || guides) {
-        launchParams.copyFromHost({&params, 1}, deletionQueue);
-        auto const deviceParams = devicePointer(launchParams.data());
-        if (traceLocally)
-            optixContext.getPathProgram().launch(
-                getStream(), deviceParams, sizeof(params), getLaunchSize(chunkCount)
-            );
-        if (guides)
-            guides->launch(
-                getStream(), deviceParams, sizeof(params), getLaunchSize(activePathCount)
-            );
-    }
+    if (film.hasPathOutputs())
+        launch(optixContext.getPathProgram(), samples);
+    if (guides)
+        launch(*guides, samples);
 
     if (usesAdaptive) {
         launchLinearKernel(
@@ -533,7 +527,7 @@ RenderStats OptixHandler::pImpl::render(
     buffer.samples = totalSamples;
     buffer.activePixelCount = nextActiveCount;
     return {
-        .paths = film.hasRenderOutputs() ? activePathCount : 0U,
+        .paths = film.hasRenderOutputs() ? activeCount * samples : 0U,
         .elapsed = elapsed,
     };
 }

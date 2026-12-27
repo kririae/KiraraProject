@@ -217,10 +217,6 @@ void OptixContext::sync() { pImpl_->sync(); }
 
 OptixProgram const &OptixContext::getPathProgram() const noexcept { return *pImpl_->pathProgram; }
 
-OptixMegaKernelModuleSpec const &OptixContext::getMegaKernelModuleSpec() const noexcept {
-    return pImpl_->pathModule->getSpec();
-}
-
 OptixCallableLaunchParams OptixContext::getCallableLaunchParams() const noexcept {
     return {
         .imageTextures = pImpl_->imageTexturePool.getImpl(),
@@ -440,6 +436,8 @@ OptixProgram const &OptixContext::getGuideProgram() {
     if (!pImpl_->guideModule) {
         auto spec = pImpl_->pathModule->getSpec();
         spec.raygen = OptixRaygen::Guide;
+        spec.canSuspend = false;
+        spec.chunkSize = 1;
         pImpl_->guideModule = std::make_shared<OptixMegaKernelModule>(
             pImpl_->deviceContext, getOptixGuideKernelIr(), spec
         );
