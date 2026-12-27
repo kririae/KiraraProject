@@ -955,7 +955,9 @@ HdContainerDataSourceHandle makeNormalizedLight(float size, double scale) {
         HdRetainedContainerDataSource::New(
             HdLightTokens->normalize, HdRetainedTypedSampledDataSource<bool>::New(true),
             HdLightTokens->width, HdRetainedTypedSampledDataSource<float>::New(size),
-            HdLightTokens->height, HdRetainedTypedSampledDataSource<float>::New(size)
+            HdLightTokens->height, HdRetainedTypedSampledDataSource<float>::New(size),
+            TfToken{"inputs:karma:light:renderlightgeo"},
+            HdRetainedTypedSampledDataSource<bool>::New(true)
         ),
         HdXformSchema::GetSchemaToken(),
         HdXformSchema::Builder()

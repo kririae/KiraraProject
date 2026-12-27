@@ -21,6 +21,7 @@
 #include "flux/Core/MathUtils.h"
 #include "flux/Hydra/Instancer.h"
 #include "flux/Hydra/LightEmission.h"
+#include "flux/Hydra/RayVisibility.h"
 #include "flux/Hydra/RenderParam.h"
 #include "flux/Hydra/Transform.h"
 #include "flux/Scene/Context.h"
@@ -209,6 +210,7 @@ void HdFLuxAreaLight::Sync(
         shapeSpec_ = shapeSpec;
 
         auto const visible = sceneDelegate->GetVisible(id);
+        auto const rayVisibility = HdFLuxGetLightRayVisibility(*sceneDelegate, id);
         auto const transform = sceneDelegate->GetTransform(id);
         auto const radiance = HdFLuxComputeLightEmission(*sceneDelegate, id);
         auto const normalize = getLightParam(*sceneDelegate, id, HdLightTokens->normalize, false);
@@ -228,6 +230,7 @@ void HdFLuxAreaLight::Sync(
             primitive.setGeometry(geometry_);
             primitive.setEDF(edfs_[i]);
             primitive.setVisible(visible);
+            primitive.setVisibility(rayVisibility);
             primitive.setTransform(HdFLuxToTransform(transform * instanceTransforms_[i]));
 
             auto const area = worldArea(*geometry_, primitive.getTransform());

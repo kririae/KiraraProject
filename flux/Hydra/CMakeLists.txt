@@ -50,6 +50,7 @@ add_library(
     MaterialXXml.cpp
     Mesh.cpp
     LightEmission.cpp
+    RayVisibility.cpp
     RenderBuffer.cpp
     RenderDelegate.cpp
     RenderParam.cpp
