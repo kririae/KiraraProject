@@ -26,7 +26,7 @@ struct OptixLaunchSample {
     std::uint64_t sampleIndex;
 
     /// Zero-based index of this sample within the current accumulation.
-    std::uint64_t accumulatedSampleIndex;
+    std::uint64_t accumSampleIndex;
 };
 
 /// \brief Parameters shared by an OptiX render launch.
@@ -47,7 +47,7 @@ struct OptixLaunchParams {
     EDF::Dispatcher edfDispatcher;
 
     /// Samples accumulated before this batch.
-    std::uint64_t accumulatedSamples;
+    std::uint64_t accumSamples;
 
     /// Number of sequence elements skipped before sample zero.
     std::uint64_t sampleOffset;
@@ -187,8 +187,8 @@ public:
         return {
             .pixel = {pixelIndex % film.width, pixelIndex / film.width},
             .pixelIndex = pixelIndex,
-            .sampleIndex = accumulatedSamples + sampleOffset + batchIndex,
-            .accumulatedSampleIndex = accumulatedSamples + batchIndex,
+            .sampleIndex = accumSamples + sampleOffset + batchIndex,
+            .accumSampleIndex = accumSamples + batchIndex,
         };
     }
 
@@ -207,9 +207,9 @@ public:
 
     /// \brief Returns the contribution weight for one sample in this batch.
     ///
-    /// \pre `accumulatedSamples + batchSize` is nonzero and representable.
+    /// \pre `accumSamples + batchSize` is nonzero and representable.
     [[nodiscard]] KIRA_DEVICE float getSampleWeight() const noexcept {
-        return 1.0F / static_cast<float>(accumulatedSamples + batchSize);
+        return 1.0F / static_cast<float>(accumSamples + batchSize);
     }
 };
 

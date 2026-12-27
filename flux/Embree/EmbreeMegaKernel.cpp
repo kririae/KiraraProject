@@ -87,12 +87,17 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
     Vec2f depthSum{};
     auto const writesColor = params.film.hasChannel<ColorChannel>();
 
+    auto const accumGuideSamples = params.film.getGuideSampleCount(params.accumSamples);
+    auto const totalGuideSamples =
+        params.film.getGuideSampleCount(params.accumSamples + params.batchSize);
+    auto const guideBatchSize = totalGuideSamples - accumGuideSamples;
+
     for (std::uint32_t batchIndex = 0; batchIndex < params.batchSize; ++batchIndex) {
         auto const camera = sampleCameraRay(
             params.camera, params.sampler, pixel, params.getSampleIndex(batchIndex), resolution,
             params.targetSamples
         );
-        if (params.film.hasGuides())
+        if (params.film.hasGuides() && batchIndex < guideBatchSize)
             traceGuides(params, camera, albedoSum, normalSum);
         if (!params.film.hasPathOutputs())
             continue;
@@ -120,7 +125,7 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                 );
             if (isPrimary) {
                 depthSum = depthSum + Vec2f{params.camera.getDepth(isect.position), 1.0F};
-                if (params.accumulatedSamples == 0 && batchIndex == 0) {
+                if (params.accumSamples == 0 && batchIndex == 0) {
                     params.film.set<ObjectIdChannel>(pixel, primitive.objectId);
                     params.film.set<InstanceIdChannel>(pixel, primitive.instanceId);
                 }
@@ -176,20 +181,23 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
         }
 
         if (params.classAColor != nullptr &&
-            isAdaptiveClassASample(params.accumulatedSamples + batchIndex))
+            isAdaptiveClassASample(params.accumSamples + batchIndex))
             classASum = classASum + state.radiance;
         else
             colorSum = colorSum + state.radiance;
     }
 
-    auto const accumulatedWeight = params.getAccumulatedWeight();
-    if (params.accumulatedSamples != 0)
-        params.film.scale(linearIndex, accumulatedWeight);
+    auto const accumWeight = params.getAccumWeight();
+    if (params.accumSamples != 0)
+        params.film.scale(
+            linearIndex, accumWeight,
+            static_cast<float>(accumGuideSamples) / static_cast<float>(totalGuideSamples)
+        );
     auto const sampleWeight = params.getSampleWeight();
     if (params.classAColor != nullptr) {
-        if (params.accumulatedSamples != 0) {
-            params.classAColor[linearIndex] = params.classAColor[linearIndex] * accumulatedWeight;
-            params.classBColor[linearIndex] = params.classBColor[linearIndex] * accumulatedWeight;
+        if (params.accumSamples != 0) {
+            params.classAColor[linearIndex] = params.classAColor[linearIndex] * accumWeight;
+            params.classBColor[linearIndex] = params.classBColor[linearIndex] * accumWeight;
         }
         params.classAColor[linearIndex] =
             params.classAColor[linearIndex] + classASum * sampleWeight;
@@ -199,8 +207,9 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
     } else {
         params.film.accumulate<ColorChannel>(pixel, colorSum * sampleWeight);
     }
-    params.film.accumulate<NormalChannel>(pixel, normalSum * sampleWeight);
-    params.film.accumulate<AlbedoChannel>(pixel, albedoSum * sampleWeight);
+    auto const guideSampleWeight = 1.0F / static_cast<float>(totalGuideSamples);
+    params.film.accumulate<NormalChannel>(pixel, normalSum * guideSampleWeight);
+    params.film.accumulate<AlbedoChannel>(pixel, albedoSum * guideSampleWeight);
     params.film.accumulate<DepthChannel>(pixel, depthSum * sampleWeight);
 }
 } // namespace flux::embree

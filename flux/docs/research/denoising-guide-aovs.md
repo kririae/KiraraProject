@@ -65,6 +65,24 @@ Relative mean squared error (RelMSE) averages `(value - reference)² / (referenc
 | glass_box, 640 × 480 | 0.00166203 | 0.00154203 | −7.22% | −6.42% |
 | Zero-Day, 960 × 540 | 0.00040847 | 0.00033744 | −17.39% | −14.02% |
 
+## Guide samples
+
+AI57_001 is an interior with mirrors, glass and wire mesh. Houdini 22.0.466 rendered it at 2560 × 1440 with the wavefront scheduler, the light tree, a target of 256 samples per pixel and adaptive sampling at a threshold of 0.03. The color averaged 253 samples per pixel. In this probe each guide sample repeated one of the first N samples of its pixel.
+
+The reference is one undenoised render at 1024 samples per pixel with other sample indices. RelMSE is defined as above, without the largest 0.1% of the errors. The reference has noise of its own, so compare rows only by their differences. Edge pixels are the 17% where the albedo changes most between neighbors. Specular pixels are the 20% where most guide paths continue past the first hit.
+
+| Guide samples | All pixels | Edge pixels | Specular pixels |
+| --- | ---: | ---: | ---: |
+| 253 | 0.12368 | 0.20014 | 0.15633 |
+| 32 | 0.12371 | 0.20064 | 0.15646 |
+| 16 | 0.12378 | 0.20078 | 0.15649 |
+| 4 | 0.12457 | 0.20561 | 0.15781 |
+| 1 | 0.12854 | 0.23156 | 0.16463 |
+
+In enlarged crops of the areas that changed most, no difference was visible between 16 and 253 guide samples. In those crops, noise appeared in glass at 4 samples and the wire mesh broke into steps at 1 sample.
+
+Render time on an RTX 3090 was 4.85 s without guides. It was 4.94 and 4.95 s with 16 guide samples, and 6.26 and 6.28 s with guides at every sample.
+
 ## Guide requests and compilation
 
 In a separate session, the two mainline builds ran `flux scene.toml --backend optix --spp 256 --log-level debug` on Cbox. A local CLI adapter requested albedo and normal together. CUDA and OptiX caches were disabled. The table gives median CLI render times in milliseconds over five rounds with alternating build order.
@@ -82,4 +100,4 @@ A color-only Zero-Day run at 64 samples per pixel compiled 12 shaders. Over thre
 
 ## Not found
 
-These runs cover one GPU and two external scenes in addition to the Cornell boxes. They give no estimate of variation across seeds or denoised error at equal wall time. The timings do not cover warm caches or interactive edits.
+These runs cover one GPU and three external scenes in addition to the Cornell boxes. They give no estimate of variation across seeds or denoised error at equal wall time. The guide sample counts cover one scene and one view, without depth of field or motion blur. The timings do not cover warm caches or interactive edits.

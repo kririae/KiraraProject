@@ -427,7 +427,7 @@ RenderStats OptixHandler::pImpl::render(
     auto const &film = buffer.film;
     auto const cameraImpl = camera.getImpl();
     std::uint64_t const pixelCount{buffer.getPixelCount()};
-    std::uint64_t const accumulatedSamples{buffer.samples};
+    std::uint64_t const accumSamples{buffer.samples};
     bool const usesAdaptive{buffer.usesAdaptiveSampling()};
     std::uint64_t const activeCount{buffer.activePixelCount};
 
@@ -438,10 +438,14 @@ RenderStats OptixHandler::pImpl::render(
     CudaContextGuard const guard(session.getPrimaryContext());
     deletionQueue.deleteFinished();
 
-    auto const *guides = film.hasGuides() ? &optixContext.getGuideProgram() : nullptr;
+    std::uint64_t const totalSamples{accumSamples + samples};
+    auto const guideBatchSize = static_cast<std::uint32_t>(
+        film.getGuideSampleCount(totalSamples) - film.getGuideSampleCount(accumSamples)
+    );
+    auto const *guides =
+        film.hasGuides() && guideBatchSize > 0 ? &optixContext.getGuideProgram() : nullptr;
 
     timer.start();
-    std::uint64_t const totalSamples{accumulatedSamples + samples};
     bool const compacted{usesAdaptive && activeCount < pixelCount};
     std::uint32_t const *const activePixels{compacted ? buffer.activePixels.data() : nullptr};
     auto const launchFilm = buffer.prepareFilm(totalSamples, activePixels);
@@ -470,7 +474,7 @@ RenderStats OptixHandler::pImpl::render(
             .integrator = launchIntegrator,
             .bsdfDispatcher = {.types = spec.bsdfTypes},
             .edfDispatcher = {.types = spec.edfTypes},
-            .accumulatedSamples = accumulatedSamples,
+            .accumSamples = accumSamples,
             .sampleOffset = sampleOffset,
             .targetSamples = buffer.targetSamples,
             .nextChunk = chunkCounter.data(),
@@ -502,7 +506,7 @@ RenderStats OptixHandler::pImpl::render(
     if (film.hasPathOutputs())
         launch(optixContext.getPathProgram(), samples);
     if (guides)
-        launch(*guides, samples);
+        launch(*guides, guideBatchSize);
 
     if (usesAdaptive) {
         launchLinearKernel(

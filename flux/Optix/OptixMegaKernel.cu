@@ -193,7 +193,7 @@ private:
         optixLaunchParams.film.accumulate<flux::DepthChannel>(
             pixel, flux::Vec2f{depth, 1.0F} * sampleWeight
         );
-        if (optixLaunchParams.accumulatedSamples == 0 &&
+        if (optixLaunchParams.accumSamples == 0 &&
             index < optixLaunchParams.film.width * optixLaunchParams.film.height) {
             optixLaunchParams.film.set<flux::ObjectIdChannel>(pixel, primitive.objectId);
             optixLaunchParams.film.set<flux::InstanceIdChannel>(pixel, primitive.instanceId);
@@ -253,7 +253,7 @@ accumulateRadiance(std::uint32_t pathIndex, flux::Spectrum const &radiance) noex
     auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
     flux::Spectrum *colorTarget{optixLaunchParams.film.channels.get<flux::ColorChannel>().data};
     if (optixLaunchParams.classAColor != nullptr &&
-        flux::isAdaptiveClassASample(sample.accumulatedSampleIndex))
+        flux::isAdaptiveClassASample(sample.accumSampleIndex))
         colorTarget = optixLaunchParams.classAColor;
     if (colorTarget != nullptr) {
         flux::Spectrum const weighted{radiance * optixLaunchParams.getSampleWeight()};

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -75,9 +76,8 @@ struct AlbedoChannel {
 
 /// \brief Describes the camera-space depth channel of primary hits.
 ///
-/// A sample that hits a surface adds its depth along the camera's forward axis to x and 1 to y,
-/// weighted as the samples of every channel are. A sample that misses adds nothing. x / y is then
-/// the mean depth of the hits, and y is 0 where every sample missed.
+/// y is the fraction of samples that hit a surface. When y is positive, x / y is the mean depth
+/// of those hits along the camera's forward axis.
 struct DepthChannel {
     using Value = Vec2f;
     static constexpr FilmChannels flag = FilmChannels::Depth;
@@ -332,6 +332,14 @@ public:
         return hasChannel<AlbedoChannel>() || hasChannel<NormalChannel>();
     }
 
+    /// \brief Returns how many of the first \p samples of a pixel its guides average.
+    ///
+    /// A film without color averages all of them.
+    [[nodiscard]] std::uint64_t getGuideSampleCount(std::uint64_t samples) const noexcept {
+        constexpr std::uint64_t maxCountWithColor{16};
+        return hasChannel<ColorChannel>() ? std::min(samples, maxCountWithColor) : samples;
+    }
+
     [[nodiscard]] bool hasPathOutputs() const noexcept {
         return hasChannel<ColorChannel>() || hasChannel<DepthChannel>() ||
                hasChannel<ObjectIdChannel>() || hasChannel<InstanceIdChannel>();
@@ -362,8 +370,11 @@ public:
     /// \pre The index is less than the pixel count of the film.
     KIRA_HOST_DEVICE inline void clear(std::size_t index) const noexcept;
 
+    /// \brief Weights the pixel averages from earlier batches before adding the new samples.
+    ///
     /// \pre \p index is less than \c width times \c height.
-    KIRA_HOST_DEVICE inline void scale(std::size_t index, float factor) const noexcept;
+    KIRA_HOST_DEVICE inline void
+    scale(std::size_t index, float accumWeight, float accumGuideWeight) const noexcept;
 };
 
 static_assert(std::is_standard_layout_v<Film::Impl>);

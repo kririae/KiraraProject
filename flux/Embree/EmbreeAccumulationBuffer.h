@@ -15,8 +15,6 @@ class EmbreeHandler;
 ///
 /// The samples live in host memory.
 ///
-/// For every pixel, each channel holds the mean of the samples accumulated for that pixel.
-///
 /// \remark A buffer is not thread-safe.
 class EmbreeAccumulationBuffer final : private Noncopyable {
 public:
@@ -60,7 +58,7 @@ public:
     /// \brief Returns the spec that the buffer was built from.
     [[nodiscard]] FilmSpec getSpec() const noexcept;
 
-    /// \brief Copies the mean of the samples into \p film.
+    /// \brief Copies the channels of the buffer into \p film.
     ///
     /// \pre \p film has the resolution and the channels of the buffer.
     void download(Film &film);
