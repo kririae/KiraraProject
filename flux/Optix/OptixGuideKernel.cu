@@ -9,7 +9,7 @@ namespace {
 KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
     auto const &params = optixLaunchParams;
     auto const integrator = flux::GuideIntegrator{
-        .maxDepth = params.guideMaxDepth,
+        .maxDepth = params.integrator.maxDepth,
         .filterGlossy = params.integrator.filterGlossy,
         .bsdfDispatcher = params.bsdfDispatcher,
         .edfDispatcher = params.edfDispatcher,
@@ -40,12 +40,15 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
 extern "C" __global__ void __miss__megakernel() {} // NOLINT
 
 extern "C" __global__ void __raygen__guides() { // NOLINT
-    for (std::uint64_t slot = optixGetLaunchIndex().x; slot < optixLaunchParams.activePathCount;
-         slot += optixGetLaunchDimensions().x) {
-        auto const activeIndex = static_cast<std::uint32_t>(slot);
-        traceGuides(
-            optixLaunchParams.activePixels ? optixLaunchParams.getActivePathIndex(activeIndex)
-                                           : activeIndex
-        );
+    auto const &params = optixLaunchParams;
+    auto const width = optixGetLaunchDimensions().x;
+    auto slot = optixGetLaunchIndex().x;
+    while (true) {
+        traceGuides(params.getCameraPathIndex(slot));
+
+        auto const claimed = atomicAdd(params.nextChunk, 1U);
+        if (claimed >= params.activePathCount - width)
+            return;
+        slot = width + claimed;
     }
 }

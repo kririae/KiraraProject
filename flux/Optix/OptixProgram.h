@@ -34,6 +34,10 @@ public:
 
     ~OptixProgram();
 
+    [[nodiscard]] auto const &getMegaKernelModuleSpec() const noexcept {
+        return megaKernelModule_->getSpec();
+    }
+
     /// \pre The upload of the binding table precedes the launch on \p stream.
     void launch(
         cudaStream_t stream, CUdeviceptr params, std::size_t paramsSize, std::uint32_t size
