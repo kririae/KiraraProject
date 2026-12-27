@@ -48,13 +48,18 @@ struct ClearFilmChannel {
 
 struct ScaleFilmChannel {
     std::size_t index;
-    float factor;
+    float accumWeight;
+    float accumGuideWeight;
 
     template <typename Channel>
     KIRA_HOST_DEVICE void operator()(FilmChannelView<Channel> const &channel) const noexcept {
         if constexpr (Channel::accumulates) {
+            constexpr bool isGuide{
+                any(Channel::flag & (FilmChannels::Albedo | FilmChannels::Normal))
+            };
             if (channel.data)
-                channel.data[index] = channel.data[index] * factor;
+                channel.data[index] =
+                    channel.data[index] * (isGuide ? accumGuideWeight : accumWeight);
         }
     }
 };
@@ -64,7 +69,12 @@ KIRA_HOST_DEVICE inline void Film::Impl::clear(std::size_t index) const noexcept
     channels.forEach(detail::ClearFilmChannel{.index = index});
 }
 
-KIRA_HOST_DEVICE inline void Film::Impl::scale(std::size_t index, float factor) const noexcept {
-    channels.forEach(detail::ScaleFilmChannel{.index = index, .factor = factor});
+KIRA_HOST_DEVICE inline void
+Film::Impl::scale(std::size_t index, float accumWeight, float accumGuideWeight) const noexcept {
+    channels.forEach(
+        detail::ScaleFilmChannel{
+            .index = index, .accumWeight = accumWeight, .accumGuideWeight = accumGuideWeight
+        }
+    );
 }
 } // namespace flux

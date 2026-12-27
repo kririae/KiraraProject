@@ -7,7 +7,7 @@
 
 TEST(OptixLaunchParamsTests, MapsConsecutivePathsToConsecutivePixelsOfOneSample) {
     flux::OptixLaunchParams params{};
-    params.accumulatedSamples = 10;
+    params.accumSamples = 10;
     params.sampleOffset = 100;
     params.film.width = 3;
     params.film.height = 2;
@@ -16,30 +16,30 @@ TEST(OptixLaunchParamsTests, MapsConsecutivePathsToConsecutivePixelsOfOneSample)
     EXPECT_EQ(first.pixel, (flux::Vec2u{0, 0}));
     EXPECT_EQ(first.pixelIndex, 0U);
     EXPECT_EQ(first.sampleIndex, 110);
-    EXPECT_EQ(first.accumulatedSampleIndex, 10);
+    EXPECT_EQ(first.accumSampleIndex, 10);
 
     auto const lastPixelOfFirstSample = params.getLaunchSample(5);
     EXPECT_EQ(lastPixelOfFirstSample.pixel, (flux::Vec2u{2, 1}));
     EXPECT_EQ(lastPixelOfFirstSample.pixelIndex, 5U);
     EXPECT_EQ(lastPixelOfFirstSample.sampleIndex, 110);
-    EXPECT_EQ(lastPixelOfFirstSample.accumulatedSampleIndex, 10);
+    EXPECT_EQ(lastPixelOfFirstSample.accumSampleIndex, 10);
 
     auto const firstPixelOfSecondSample = params.getLaunchSample(6);
     EXPECT_EQ(firstPixelOfSecondSample.pixel, (flux::Vec2u{0, 0}));
     EXPECT_EQ(firstPixelOfSecondSample.pixelIndex, 0U);
     EXPECT_EQ(firstPixelOfSecondSample.sampleIndex, 111);
-    EXPECT_EQ(firstPixelOfSecondSample.accumulatedSampleIndex, 11);
+    EXPECT_EQ(firstPixelOfSecondSample.accumSampleIndex, 11);
 
     auto const last = params.getLaunchSample(23);
     EXPECT_EQ(last.pixel, (flux::Vec2u{2, 1}));
     EXPECT_EQ(last.pixelIndex, 5U);
     EXPECT_EQ(last.sampleIndex, 113);
-    EXPECT_EQ(last.accumulatedSampleIndex, 13);
+    EXPECT_EQ(last.accumSampleIndex, 13);
 }
 
 TEST(OptixLaunchParamsTests, WeightsTheNewBatchAgainstExistingSamples) {
     flux::OptixLaunchParams params{};
-    params.accumulatedSamples = 12;
+    params.accumSamples = 12;
     params.batchSize = 4;
 
     EXPECT_FLOAT_EQ(params.getSampleWeight(), 1.0F / 16.0F);

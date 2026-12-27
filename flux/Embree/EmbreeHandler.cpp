@@ -201,7 +201,7 @@ RenderStats EmbreeHandler::pImpl::render(
         return {};
 
     std::uint64_t const pixelCount{buffer.getPixelCount()};
-    std::uint64_t const accumulatedSamples{buffer.samples};
+    std::uint64_t const accumSamples{buffer.samples};
     bool const usesAdaptive{buffer.usesAdaptiveSampling()};
     std::uint64_t const activeCount{buffer.activePixelCount};
 
@@ -212,7 +212,7 @@ RenderStats EmbreeHandler::pImpl::render(
         .camera = camera.getImpl(),
         .sampler = sampler,
         .integrator = integrator,
-        .accumulatedSamples = accumulatedSamples,
+        .accumSamples = accumSamples,
         .sampleOffset = sampleOffset,
         .targetSamples = buffer.targetSamples,
         .film = buffer.film,
@@ -226,7 +226,7 @@ RenderStats EmbreeHandler::pImpl::render(
     buffer.reset();
     auto const start = std::chrono::steady_clock::now();
 
-    if (accumulatedSamples == 0)
+    if (accumSamples == 0)
         clearBuffer(buffer, usesAdaptive);
 
     std::uint64_t renderedPaths{0};
@@ -244,7 +244,7 @@ RenderStats EmbreeHandler::pImpl::render(
         renderedPaths = activeCount * samples;
     }
 
-    std::uint64_t const totalSamples{accumulatedSamples + samples};
+    std::uint64_t const totalSamples{accumSamples + samples};
     std::uint64_t nextActiveCount{activeCount};
     if (usesAdaptive && shouldEvaluateAdaptiveSampling(buffer.adaptiveSampling, totalSamples))
         nextActiveCount = evaluateAdaptiveConvergence(buffer);

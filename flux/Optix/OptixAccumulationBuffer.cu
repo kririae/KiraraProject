@@ -22,15 +22,16 @@ struct ScaleFilmChannels {
     Film::Impl film;
     Spectrum *classAColor;
     std::uint32_t const *activePixels;
-    float factor;
+    float accumWeight;
+    float accumGuideWeight;
 
     KIRA_DEVICE void operator()(std::size_t index) const noexcept {
         std::size_t const pixelIndex{
             activePixels != nullptr ? static_cast<std::size_t>(activePixels[index]) : index
         };
-        film.scale(pixelIndex, factor);
+        film.scale(pixelIndex, accumWeight, accumGuideWeight);
         if (classAColor != nullptr)
-            classAColor[pixelIndex] = classAColor[pixelIndex] * factor;
+            classAColor[pixelIndex] = classAColor[pixelIndex] * accumWeight;
     }
 };
 } // namespace
@@ -87,7 +88,7 @@ OptixAccumulationBuffer::pImpl::~pImpl() {
 Film::Impl OptixAccumulationBuffer::pImpl::prepareFilm(
     std::uint64_t totalSamples, std::uint32_t const *indices
 ) {
-    auto const previousSamples = samples;
+    auto const accumSamples = samples;
     auto const activeCount = activePixelCount;
     reset();
 
@@ -100,7 +101,7 @@ Film::Impl OptixAccumulationBuffer::pImpl::prepareFilm(
     if (getSpec().channels == FilmChannels::None)
         return target;
 
-    if (previousSamples == 0) {
+    if (accumSamples == 0) {
         launchLinearKernel(getPixelCount(), ClearFilmChannels{.film = film}, stream);
         if (adaptive) {
             classAColor.zero();
@@ -114,7 +115,9 @@ Film::Impl OptixAccumulationBuffer::pImpl::prepareFilm(
                 .film = target,
                 .classAColor = adaptive ? classAColor.data() : nullptr,
                 .activePixels = indices,
-                .factor = static_cast<float>(previousSamples) / static_cast<float>(totalSamples),
+                .accumWeight = static_cast<float>(accumSamples) / static_cast<float>(totalSamples),
+                .accumGuideWeight = static_cast<float>(film.getGuideSampleCount(accumSamples)) /
+                                    static_cast<float>(film.getGuideSampleCount(totalSamples)),
             },
             stream
         );

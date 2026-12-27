@@ -23,7 +23,7 @@ struct EmbreeLaunchParams {
     PathIntegrator::Impl integrator;
 
     /// Samples accumulated before this batch.
-    std::uint64_t accumulatedSamples;
+    std::uint64_t accumSamples;
 
     /// Number of sequence elements skipped before sample zero.
     std::uint64_t sampleOffset;
@@ -49,18 +49,17 @@ public:
     ///
     /// \pre \p batchIndex is less than \c batchSize.
     [[nodiscard]] std::uint64_t getSampleIndex(std::uint32_t batchIndex) const noexcept {
-        return accumulatedSamples + sampleOffset + batchIndex;
+        return accumSamples + sampleOffset + batchIndex;
     }
 
     /// \brief Returns the contribution weight for one sample in this batch.
     [[nodiscard]] float getSampleWeight() const noexcept {
-        return 1.0F / static_cast<float>(accumulatedSamples + batchSize);
+        return 1.0F / static_cast<float>(accumSamples + batchSize);
     }
 
     /// \brief Returns the weight retained from previous batches.
-    [[nodiscard]] float getAccumulatedWeight() const noexcept {
-        return static_cast<float>(accumulatedSamples) /
-               static_cast<float>(accumulatedSamples + batchSize);
+    [[nodiscard]] float getAccumWeight() const noexcept {
+        return static_cast<float>(accumSamples) / static_cast<float>(accumSamples + batchSize);
     }
 };
 

@@ -102,8 +102,8 @@ isAdaptiveClassASample(std::uint64_t sampleIndex) noexcept {
 /// \pre \p remainingSamples, \p maxBatchSize, and \p evaluationStep are nonzero.
 /// \pre \p evaluationStep is a multiple of 4.
 [[nodiscard]] constexpr std::uint32_t nextAdaptiveBatchSize(
-    AdaptiveSamplingSpec const &spec, std::uint64_t accumulatedSamples,
-    std::uint64_t remainingSamples, std::uint32_t maxBatchSize,
+    AdaptiveSamplingSpec const &spec, std::uint64_t accumSamples, std::uint64_t remainingSamples,
+    std::uint32_t maxBatchSize,
     std::uint32_t evaluationStep = AdaptiveSamplingSpec::defaultEvaluationStep
 ) noexcept {
     auto limit = std::min<std::uint64_t>(remainingSamples, maxBatchSize);
@@ -112,11 +112,10 @@ isAdaptiveClassASample(std::uint64_t sampleIndex) noexcept {
 
     std::uint64_t const firstEval{detail::firstAdaptiveEvaluationSample(spec)};
     std::uint64_t const nextEval{
-        accumulatedSamples < firstEval
-            ? firstEval
-            : ((accumulatedSamples / evaluationStep) + 1ULL) * evaluationStep
+        accumSamples < firstEval ? firstEval
+                                 : ((accumSamples / evaluationStep) + 1ULL) * evaluationStep
     };
-    limit = std::min<std::uint64_t>(limit, nextEval - accumulatedSamples);
+    limit = std::min<std::uint64_t>(limit, nextEval - accumSamples);
     return static_cast<std::uint32_t>(limit);
 }
 
