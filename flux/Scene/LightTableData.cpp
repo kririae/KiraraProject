@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <numeric>
 
 #include "flux/Core/Logging.h"
 #include "flux/Scene/Context.h"
@@ -10,13 +11,13 @@
 
 namespace flux {
 void LightTableData::build(
-    Context const &context, float sceneRadius, std::optional<float> envMapPower,
+    Context const &context, float sceneRadius, std::optional<float> envMapLumIntegral,
     std::uint32_t maxSlots
 ) {
     clear();
 
     // Bound the cap. A larger one would break the CDF precision.
-    maxSlots = std::min(maxSlots, LightPowerDistribution::maxLightCount);
+    maxSlots = std::min(maxSlots, LightDistribution::maxLightCount);
 
     // Size the arrays.
     auto const points{context.getObjects<PointLight>()};
@@ -26,7 +27,7 @@ void LightTableData::build(
     lights.points.reserve(points.size());
     lights.distantLights.reserve(distantLights.size());
     auto const capacity{
-        points.size() + distantLights.size() + numPrimitives + envMapPower.has_value()
+        points.size() + distantLights.size() + numPrimitives + envMapLumIntegral.has_value()
     };
     lights.primVolumeScales.assign(numPrimitives, 0.0F);
     slots.handles.reserve(capacity);
@@ -55,12 +56,24 @@ void LightTableData::build(
         return slot;
     };
 
-    if (envMapPower)
-        slots.envMapSlot = addSlot({.type = LightType::EnvMap, .index = 0}, *envMapPower);
+    std::vector<float> irradiances;
+    irradiances.reserve(distantLights.size() + envMapLumIntegral.has_value());
+    if (envMapLumIntegral) {
+        slots.envMapSlot = addSlot(
+            {.type = LightType::EnvMap, .index = 0},
+            EnvMapLight::estimatePower(sceneRadius, *envMapLumIntegral)
+        );
+        if (slots.envMapSlot != invalidSlot)
+            irradiances.push_back(*envMapLumIntegral * 0.25F);
+    }
     for (auto const &light : distantLights) {
         auto const index{static_cast<std::uint32_t>(lights.distantLights.size())};
         lights.distantLights.push_back(light->getImpl());
-        addSlot({.type = LightType::Distant, .index = index}, light->estimatePower(sceneRadius));
+        auto const slot{
+            addSlot({.type = LightType::Distant, .index = index}, light->estimatePower(sceneRadius))
+        };
+        if (slot != invalidSlot)
+            irradiances.push_back(luminance(light->getIrradiance()));
     }
 
     slots.firstBoundedSlot = static_cast<std::uint32_t>(slots.handles.size());
@@ -105,21 +118,19 @@ void LightTableData::build(
         );
 
     // Build the distribution over the assigned slots.
-    slots.cdf = buildLightPowerCDF(powers);
+    slots.cdf = buildLightCDF(powers);
     slots.bins.resize(slots.cdf.size());
     buildAliasTable(slots.cdf, slots.bins);
 
-    slots.tree = buildLightTree(boundedLights);
-    std::vector<float> rootWeights(powers.begin(), powers.begin() + slots.firstBoundedSlot);
-    if (!boundedLights.empty()) {
-        double treePower = 0.0;
-        for (auto const &light : boundedLights)
-            treePower += light.power > 0.0F ? light.power : 0.0F;
-        rootWeights.push_back(static_cast<float>(treePower));
-    }
-    slots.rootCDF = buildLightPowerCDF(rootWeights);
-    slots.rootBins.resize(slots.rootCDF.size());
-    buildAliasTable(slots.rootCDF, slots.rootBins);
+    slots.infLightIrradiance =
+        static_cast<float>(std::accumulate(irradiances.begin(), irradiances.end(), 0.0));
+    slots.infLightCDF = buildLightCDF(irradiances);
+    slots.infLightBins.resize(slots.infLightCDF.size());
+    buildAliasTable(slots.infLightCDF, slots.infLightBins);
+
+    if (slots.infLightIrradiance == 0.0F ||
+        std::ranges::any_of(boundedLights, [](auto const &light) { return light.power > 0.0F; }))
+        slots.tree = buildLightTree(boundedLights);
 }
 
 void LightTableData::clear() noexcept {
@@ -135,8 +146,9 @@ void LightTableData::clear() noexcept {
     slots.tree.nodes.clear();
     slots.tree.parents.clear();
     slots.tree.leaves.clear();
-    slots.rootCDF.clear();
-    slots.rootBins.clear();
+    slots.infLightIrradiance = 0.0F;
+    slots.infLightCDF.clear();
+    slots.infLightBins.clear();
 }
 
 LightSampler LightTableData::getLightSampler() const noexcept {
@@ -152,12 +164,12 @@ LightSampler LightTableData::getLightSampler() const noexcept {
                 .sum = slots.cdf.empty() ? 0.0F : slots.cdf.back(),
                 .numLights = static_cast<std::uint32_t>(slots.handles.size()),
             },
-        .root =
+        .infLights =
             {
-                .cdf = slots.rootCDF.data(),
-                .bins = slots.rootBins.data(),
-                .sum = slots.rootCDF.empty() ? 0.0F : slots.rootCDF.back(),
-                .numLights = static_cast<std::uint32_t>(slots.rootCDF.size()),
+                .cdf = slots.infLightCDF.data(),
+                .bins = slots.infLightBins.data(),
+                .sum = slots.infLightCDF.empty() ? 0.0F : slots.infLightCDF.back(),
+                .numLights = slots.firstBoundedSlot,
             },
         .tree =
             {
@@ -167,7 +179,7 @@ LightSampler LightTableData::getLightSampler() const noexcept {
                 .numNodes = static_cast<std::uint32_t>(slots.tree.nodes.size()),
                 .numLights = static_cast<std::uint32_t>(slots.tree.leaves.size()),
             },
-        .firstBoundedSlot = slots.firstBoundedSlot,
+        .infLightIrradiance = slots.infLightIrradiance,
     };
 }
 } // namespace flux

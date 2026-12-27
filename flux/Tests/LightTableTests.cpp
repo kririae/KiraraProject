@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "TestUtils.h"
-#include "flux/Sampling/LightPowerDistribution.h"
+#include "flux/Sampling/LightDistribution.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightSampler.h"
@@ -207,7 +207,7 @@ TEST(LightTableTests, RebuildingMatchesABuildFromScratch) {
     EXPECT_EQ(table.slots.primSlots, fresh.slots.primSlots);
     EXPECT_EQ(table.slots.envMapSlot, flux::LightTableData::invalidSlot);
     EXPECT_EQ(table.slots.firstBoundedSlot, fresh.slots.firstBoundedSlot);
-    EXPECT_EQ(table.slots.rootCDF, fresh.slots.rootCDF);
+    EXPECT_EQ(table.slots.infLightCDF, fresh.slots.infLightCDF);
     EXPECT_EQ(table.slots.tree.parents, fresh.slots.tree.parents);
     EXPECT_EQ(table.slots.tree.leaves, fresh.slots.tree.leaves);
     EXPECT_EQ(table.slots.tree.nodes, fresh.slots.tree.nodes);
@@ -216,34 +216,30 @@ TEST(LightTableTests, RebuildingMatchesABuildFromScratch) {
 TEST(LightTableTests, GivesTheInfiniteLightsTheSlotsBeforeTheTree) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
-    auto const primitive = makePrimitive(*context, mesh, makeEDF(*context, {1.0F, 1.0F, 1.0F}));
-    auto const point = makePointLight(*context);
+    (void)makePrimitive(*context, mesh, makeEDF(*context, {1.0F, 1.0F, 1.0F}));
+    (void)makePointLight(*context);
 
-    auto const treePower = static_cast<float>(
-        static_cast<double>(point->estimatePower()) +
-        static_cast<double>(primitive->estimatePower())
-    );
     auto scene = flux::SceneTableData{};
     scene.build(*context);
     auto table = flux::LightTableData{};
-    table.build(*context, 1.0F, treePower);
+    table.build(*context, 1.0F, 1.0F);
 
     expectConsistentSlots(scene, table);
     EXPECT_EQ(table.slots.envMapSlot, 0);
     EXPECT_EQ(table.slots.firstBoundedSlot, 1);
     EXPECT_EQ(table.slots.tree.leaves.size(), 2);
-    EXPECT_EQ(table.slots.rootCDF, (std::vector<float>{0.5F, 1.0F}));
+    EXPECT_EQ(table.slots.infLightCDF, (std::vector<float>{1.0F}));
 }
 
-TEST(LightTableTests, WeighsTheTreeInTheRootByThePositivePowersOfItsLights) {
+TEST(LightTableTests, GivesTheEnvironmentAllSamplesWhenTheOnlyPointLightIsBlack) {
     auto context = flux::Context::create();
     (void)makePointLight(*context, {0.0F, 0.0F, 0.0F});
 
     auto table = flux::LightTableData{};
     table.build(*context, 1.0F, 1.0F);
 
-    EXPECT_EQ(table.slots.tree.leaves.size(), 1);
-    EXPECT_EQ(table.slots.rootCDF, (std::vector<float>{1.0F, 1.0F}));
+    auto const sampler{getLightSampler(table, flux::LightSamplerType::Tree)};
+    EXPECT_EQ(sampler.pmf({}, {.type = flux::LightType::EnvMap}), 1.0F);
 }
 
 TEST(LightTableTests, TreeSamplerSelectsEachLightWithItsPMF) {

@@ -26,9 +26,8 @@ public:
     [[nodiscard]] LightSampler getImpl() const noexcept;
 
 private:
-    [[nodiscard]] float buildEnvMap(
-        EnvMapLight const &envMap, EmbreeImageTexturePool::Impl imageTextures, float sceneRadius
-    );
+    [[nodiscard]] float
+    buildEnvMap(EnvMapLight const &envMap, EmbreeImageTexturePool::Impl imageTextures);
 
     LightTableData tableData_;
     kira::SmallVector<float, 0> envMapCDF_;

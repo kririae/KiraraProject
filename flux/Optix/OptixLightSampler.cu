@@ -55,8 +55,8 @@ void OptixLightSampler::sync(
     cdf_.clear();
     bins_.clear();
     primSlots_.clear();
-    rootCDF_.clear();
-    rootBins_.clear();
+    infLightCDF_.clear();
+    infLightBins_.clear();
     treeNodes_.clear();
     treeParents_.clear();
     treeLeaves_.clear();
@@ -78,13 +78,12 @@ void OptixLightSampler::sync(
     if (key && !envMapDistribution_)
         envMapDistribution_ = buildEnvMapDistribution(*image, *key, imageTextures);
 
-    std::optional<float> envMapPower;
+    std::optional<float> envMapLumIntegral;
     if (envMap)
-        envMapPower = uploadEnvMap(
-            *envMap, envMapDistribution_ ? &*envMapDistribution_ : nullptr, sceneRadius
-        );
+        envMapLumIntegral =
+            uploadEnvMap(*envMap, envMapDistribution_ ? &*envMapDistribution_ : nullptr);
 
-    table_.build(context, sceneRadius, envMapPower);
+    table_.build(context, sceneRadius, envMapLumIntegral);
     distantLights_.copyFromHost(table_.lights.distantLights, deletionQueue_);
     points_.copyFromHost(table_.lights.points, deletionQueue_);
     primVolumeScales_.copyFromHost(table_.lights.primVolumeScales, deletionQueue_);
@@ -92,8 +91,8 @@ void OptixLightSampler::sync(
     cdf_.copyFromHost(table_.slots.cdf, deletionQueue_);
     bins_.copyFromHost(table_.slots.bins, deletionQueue_);
     primSlots_.copyFromHost(table_.slots.primSlots, deletionQueue_);
-    rootCDF_.copyFromHost(table_.slots.rootCDF, deletionQueue_);
-    rootBins_.copyFromHost(table_.slots.rootBins, deletionQueue_);
+    infLightCDF_.copyFromHost(table_.slots.infLightCDF, deletionQueue_);
+    infLightBins_.copyFromHost(table_.slots.infLightBins, deletionQueue_);
     treeNodes_.copyFromHost(table_.slots.tree.nodes, deletionQueue_);
     treeParents_.copyFromHost(table_.slots.tree.parents, deletionQueue_);
     treeLeaves_.copyFromHost(table_.slots.tree.leaves, deletionQueue_);
@@ -155,15 +154,15 @@ OptixLightSampler::EnvMapDistribution OptixLightSampler::buildEnvMapDistribution
 }
 
 float OptixLightSampler::uploadEnvMap(
-    EnvMapLight const &envMap, EnvMapDistribution const *distribution, float sceneRadius
+    EnvMapLight const &envMap, EnvMapDistribution const *distribution
 ) {
-    auto luminanceIntegral = 0.0F;
+    auto lumIntegral = 0.0F;
     auto view = Distribution2D{};
     if (distribution) {
         auto const numPixels =
             static_cast<std::size_t>(distribution->extent.x()) * distribution->extent.y();
-        luminanceIntegral = distribution->weightSum * 2.0F * std::numbers::pi_v<float> *
-                            std::numbers::pi_v<float> / static_cast<float>(numPixels);
+        lumIntegral = distribution->weightSum * 2.0F * std::numbers::pi_v<float> *
+                      std::numbers::pi_v<float> / static_cast<float>(numPixels);
         if (distribution->weightSum > 0.0F)
             view = {
                 .condCDF = distribution->cdf.data(),
@@ -173,14 +172,13 @@ float OptixLightSampler::uploadEnvMap(
             };
     } else {
         auto const texture = envMap.getTexture()->getImpl();
-        luminanceIntegral =
-            4.0F * std::numbers::pi_v<float> *
-            std::max(luminance(texture.storage.constant.value * envMap.getScale()), 0.0F);
+        lumIntegral = 4.0F * std::numbers::pi_v<float> *
+                      std::max(luminance(texture.storage.constant.value * envMap.getScale()), 0.0F);
     }
 
     auto const impl = envMap.getImpl(view);
     envMap_.copyFromHost({&impl, 1}, deletionQueue_);
-    return envMap.estimatePower(sceneRadius, luminanceIntegral);
+    return lumIntegral;
 }
 
 LightSampler OptixLightSampler::getImpl() const noexcept {
@@ -203,12 +201,12 @@ LightSampler OptixLightSampler::getImpl() const noexcept {
                 .sum = table_.slots.cdf.empty() ? 0.0F : table_.slots.cdf.back(),
                 .numLights = static_cast<std::uint32_t>(handles_.size()),
             },
-        .root =
+        .infLights =
             {
-                .cdf = rootCDF_.data(),
-                .bins = rootBins_.data(),
-                .sum = table_.slots.rootCDF.empty() ? 0.0F : table_.slots.rootCDF.back(),
-                .numLights = static_cast<std::uint32_t>(rootCDF_.size()),
+                .cdf = infLightCDF_.data(),
+                .bins = infLightBins_.data(),
+                .sum = table_.slots.infLightCDF.empty() ? 0.0F : table_.slots.infLightCDF.back(),
+                .numLights = static_cast<std::uint32_t>(infLightCDF_.size()),
             },
         .tree =
             {
@@ -218,7 +216,7 @@ LightSampler OptixLightSampler::getImpl() const noexcept {
                 .numNodes = static_cast<std::uint32_t>(treeNodes_.size()),
                 .numLights = static_cast<std::uint32_t>(treeLeaves_.size()),
             },
-        .firstBoundedSlot = table_.slots.firstBoundedSlot,
+        .infLightIrradiance = table_.slots.infLightIrradiance,
     };
 }
 } // namespace flux

@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "flux/Core/Object.h"
-#include "flux/Sampling/LightPowerDistribution.h"
+#include "flux/Sampling/LightDistribution.h"
 #include "flux/Sampling/LightTree.h"
 #include "flux/Scene/EnvMapLight.h"
 #include "flux/Scene/Light.h"
@@ -27,7 +27,7 @@ struct LightTable {
 
 /// \brief Host light data derived from the lights of a Context.
 struct LightTableData final : private Noncopyable {
-    static constexpr std::uint32_t invalidSlot = LightPowerDistribution::invalidSlot;
+    static constexpr std::uint32_t invalidSlot = LightDistribution::invalidSlot;
 
     /// What each light is, by light identity.
     struct {
@@ -58,10 +58,11 @@ struct LightTableData final : private Noncopyable {
         /// Tree over the bounded lights.
         LightTreeData tree;
 
-        std::vector<float> rootCDF;
+        float infLightIrradiance{};
+        std::vector<float> infLightCDF;
 
-        /// Alias table of the distribution that \c rootCDF describes.
-        std::vector<AliasBin> rootBins;
+        /// Alias table of the distribution that \c infLightCDF describes.
+        std::vector<AliasBin> infLightBins;
 
         /// Slot of each primitive by primitive index, or \c invalidSlot. A hole has none.
         std::vector<std::uint32_t> primSlots;
@@ -75,11 +76,11 @@ public:
     ///
     /// Camera-only emitters keep their EDF without entering the sampler. At most \p maxSlots
     /// lights get a slot, and emitting primitives lose theirs first. \p maxSlots is bounded by
-    /// \c LightPowerDistribution::maxLightCount. \p envMapPower is empty when no
-    /// environment map is active.
+    /// \c LightDistribution::maxLightCount. \p envMapLumIntegral integrates luminance over
+    /// solid angle and is empty when no environment map is active.
     void build(
-        Context const &context, float sceneRadius, std::optional<float> envMapPower,
-        std::uint32_t maxSlots = LightPowerDistribution::maxLightCount
+        Context const &context, float sceneRadius, std::optional<float> envMapLumIntegral,
+        std::uint32_t maxSlots = LightDistribution::maxLightCount
     );
 
     void clear() noexcept;

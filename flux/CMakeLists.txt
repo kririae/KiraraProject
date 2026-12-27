@@ -121,7 +121,7 @@ add_library(
     Optix/SlangCompiler.cpp
     Sampling/AliasTable.cpp
     Sampling/Distribution2D.cpp
-    Sampling/LightPowerDistribution.cpp
+    Sampling/LightDistribution.cpp
     Sampling/LightTree.cpp
     Sampling/Sampler.cpp
     Scene/Camera.cpp

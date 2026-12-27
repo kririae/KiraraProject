@@ -52,7 +52,7 @@ public:
     /// \brief Builds the runtime light using backend-owned sampling data.
     [[nodiscard]] Impl getImpl(Distribution2D distribution) const;
 
-    [[nodiscard]] float estimatePower(float sceneRadius, float luminanceIntegral) const noexcept;
+    [[nodiscard]] static float estimatePower(float sceneRadius, float lumIntegral) noexcept;
 
 private:
     EnvMapLight(TXContext &tx, kira::Properties const &props);

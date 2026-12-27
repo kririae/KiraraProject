@@ -1,9 +1,12 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <type_traits>
 
-#include "flux/Sampling/LightPowerDistribution.h"
+#include "flux/Sampling/LightDistribution.h"
 #include "flux/Sampling/LightTree.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightTableData.h"
@@ -26,10 +29,10 @@ struct LightSampler {
     LightSamplerType type{};
     bool isEnvMapOnly{};
     bool hasDistantLights{};
-    LightPowerDistribution power{};
-    LightPowerDistribution root{};
+    LightDistribution power{};
+    LightDistribution infLights{};
     LightTree tree{};
-    std::uint32_t firstBoundedSlot{};
+    float infLightIrradiance{};
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE SampledLight
@@ -43,11 +46,16 @@ public:
         if (type == LightSamplerType::Power) {
             slot = power.sample(u, pmfValue, remapped);
         } else {
-            slot = root.sample(u, pmfValue, remapped);
-            if (slot == firstBoundedSlot) {
-                float treePmf;
-                slot = firstBoundedSlot + tree.sample(ctx.position, ctx.normal, remapped, treePmf);
-                pmfValue *= treePmf;
+            float const p{infLightProb(ctx)};
+            float const belowOne{std::nextafter(1.0F, 0.0F)};
+            if (u < p) {
+                slot = infLights.sample(std::min(u / p, belowOne), pmfValue, remapped);
+                pmfValue *= p;
+            } else {
+                float const treeSample{std::min((u - p) / (1.0F - p), belowOne)};
+                slot = infLights.numLights +
+                       tree.sample(ctx.position, ctx.normal, treeSample, pmfValue);
+                pmfValue *= 1.0F - p;
             }
         }
         if (pmfValue <= 0.0F)
@@ -68,10 +76,27 @@ public:
 
         if (type == LightSamplerType::Power)
             return power.pmf(slot);
-        if (slot < firstBoundedSlot)
-            return root.pmf(slot);
-        return root.pmf(firstBoundedSlot) *
-               tree.pmf(ctx.position, ctx.normal, slot - firstBoundedSlot);
+
+        float const p{infLightProb(ctx)};
+        if (slot < infLights.numLights)
+            return p * infLights.pmf(slot);
+        return (1.0F - p) * tree.pmf(ctx.position, ctx.normal, slot - infLights.numLights);
+    }
+
+private:
+    [[nodiscard]] KIRA_HOST_DEVICE float
+    infLightProb(LightSamplingContext const &ctx) const noexcept {
+        if (tree.numNodes == 0)
+            return 1.0F;
+
+        float const treeIrradiance{
+            tree.nodes[0].lightBounds.importance(ctx.position, ctx.normal) *
+            std::numbers::inv_pi_v<float>
+        };
+        if (treeIrradiance == 0.0F)
+            return 1.0F;
+        float const infLightWeight{std::min(infLightIrradiance, treeIrradiance)};
+        return infLightWeight / (infLightWeight + treeIrradiance);
     }
 };
 

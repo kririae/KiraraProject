@@ -21,23 +21,22 @@ void EmbreeLightSampler::build(
     envMapRows_.clear();
     envMap_.reset();
     auto const envMap = context.getActiveEnvMap();
-    std::optional<float> envMapPower;
+    std::optional<float> envMapLumIntegral;
     if (envMap)
-        envMapPower = buildEnvMap(*envMap, imageTextures, sceneRadius);
+        envMapLumIntegral = buildEnvMap(*envMap, imageTextures);
 
-    tableData_.build(context, sceneRadius, envMapPower);
+    tableData_.build(context, sceneRadius, envMapLumIntegral);
 }
 
 float EmbreeLightSampler::buildEnvMap(
-    EnvMapLight const &envMap, EmbreeImageTexturePool::Impl imageTextures, float sceneRadius
+    EnvMapLight const &envMap, EmbreeImageTexturePool::Impl imageTextures
 ) {
     auto const texture = envMap.getTexture()->getImpl();
-    auto luminanceIntegral = 0.0F;
+    auto lumIntegral = 0.0F;
     auto distribution = Distribution2D{};
     if (texture.type == TextureType::Constant) {
-        luminanceIntegral =
-            4.0F * std::numbers::pi_v<float> *
-            std::max(luminance(texture.storage.constant.value * envMap.getScale()), 0.0F);
+        lumIntegral = 4.0F * std::numbers::pi_v<float> *
+                      std::max(luminance(texture.storage.constant.value * envMap.getScale()), 0.0F);
     } else if (texture.type == TextureType::Image) {
         auto image = envMap.getTexture().dynamicCast<ImageTexture const>();
         if (!image)
@@ -62,8 +61,8 @@ float EmbreeLightSampler::buildEnvMap(
             envMapCDF_[index] = std::max(luminance(radiance), 0.0F) * std::sin(theta);
         });
         auto const weightSum = buildCDF2D(extent, envMapCDF_, envMapRows_);
-        luminanceIntegral = weightSum * 2.0F * std::numbers::pi_v<float> *
-                            std::numbers::pi_v<float> / static_cast<float>(numPixels);
+        lumIntegral = weightSum * 2.0F * std::numbers::pi_v<float> * std::numbers::pi_v<float> /
+                      static_cast<float>(numPixels);
         if (weightSum > 0.0F) {
             distribution = {
                 .condCDF = envMapCDF_.data(),
@@ -74,7 +73,7 @@ float EmbreeLightSampler::buildEnvMap(
     }
 
     envMap_.emplace(envMap.getImpl(distribution));
-    return envMap.estimatePower(sceneRadius, luminanceIntegral);
+    return lumIntegral;
 }
 
 void EmbreeLightSampler::clear() noexcept {

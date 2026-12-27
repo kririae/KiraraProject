@@ -1,7 +1,7 @@
-#include "flux/Sampling/LightPowerDistribution.h"
+#include "flux/Sampling/LightDistribution.h"
 
 namespace flux {
-std::vector<float> buildLightPowerCDF(std::span<float const> weights) {
+std::vector<float> buildLightCDF(std::span<float const> weights) {
     std::vector<float> cdf;
     cdf.reserve(weights.size());
     double sum = 0.0;
@@ -23,7 +23,7 @@ std::vector<float> buildLightPowerCDF(std::span<float const> weights) {
             cdf.push_back(static_cast<float>(cumulative));
         }
     } else {
-        constexpr double minimumProbability = 1.0 / LightPowerDistribution::maxLightCount;
+        constexpr double minimumProbability = 1.0 / LightDistribution::maxLightCount;
         auto const remainingProbability =
             1.0 - minimumProbability * static_cast<double>(nonzeroWeights);
         for (auto const weight : weights) {
