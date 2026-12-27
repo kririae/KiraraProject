@@ -33,8 +33,8 @@ A class that does the job of a class of the standard library mimics it, and its 
 ## Steps
 
 1. Define the entity in one sentence, in the terms of the mental model that [design](../design/SKILL.md) defines: what it is, or what it does or returns. If the sentence needs "and", go back to design.
-2. List candidate words. For each, find where the precedents and the references use it, and what it means there, as [survey](../survey/SKILL.md) says. Drop each word whose established meaning differs from your definition.
-3. Read each candidate at a use site. Drop the words that the scope and the types already say, and add what the use site lacks. A wider scope needs a longer name.
+2. List candidate words. [Survey](../survey/SKILL.md) how precedents and references use each. Drop words whose established meaning differs from your definition.
+3. Read each candidate at a use site. Omit what the scope and types imply. Add what a wider scope requires. Use a short form whenever readers can expand it unambiguously at the use site. Write `envMap` for `environmentMap`, `infLight` for `infiniteLight`, and `reflectionProb` for `reflectionProbability`.
 4. Check:
    1. For each new or renamed public name, write a naming entry in the design or the report: its definition, its candidates with their sources, the choice and why, and one use site. A name with no source is a fault, unless no precedent exists.
    2. Give an agent that has not read the code only the declarations of the new public names, without comments, and have it define each one. Rename each name that it defines differently from you.
