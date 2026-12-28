@@ -149,9 +149,4 @@ public:
 
 static_assert(std::is_standard_layout_v<Camera::Impl>);
 static_assert(std::is_trivially_copyable_v<Camera::Impl>);
-
-namespace optix {
-/// Device representation of a perspective camera.
-using Camera = ::flux::Camera::Impl;
-} // namespace optix
 } // namespace flux

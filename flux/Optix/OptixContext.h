@@ -149,9 +149,4 @@ public:
 
 static_assert(std::is_standard_layout_v<OptixContext::Impl>);
 static_assert(std::is_trivially_copyable_v<OptixContext::Impl>);
-
-namespace optix {
-/// OptiX scene used by device programs.
-using Scene = ::flux::OptixContext::Impl;
-} // namespace optix
 } // namespace flux

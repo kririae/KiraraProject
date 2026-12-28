@@ -235,9 +235,4 @@ public:
 
 static_assert(std::is_standard_layout_v<TriangleMesh::Impl>);
 static_assert(std::is_trivially_copyable_v<TriangleMesh::Impl>);
-
-namespace optix {
-/// OptiX alias for TriangleMesh::Impl.
-using TriangleMesh = ::flux::TriangleMesh::Impl;
-} // namespace optix
 } // namespace flux

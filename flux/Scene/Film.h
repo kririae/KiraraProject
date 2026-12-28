@@ -379,8 +379,4 @@ public:
 
 static_assert(std::is_standard_layout_v<Film::Impl>);
 static_assert(std::is_trivially_copyable_v<Film::Impl>);
-
-namespace optix {
-using Film = ::flux::Film::Impl;
-} // namespace optix
 } // namespace flux

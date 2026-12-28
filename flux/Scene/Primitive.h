@@ -234,9 +234,4 @@ template <> inline constexpr bool isEnumFlags<Primitive::DirtyBits> = true;
 
 static_assert(std::is_standard_layout_v<Primitive::Impl>);
 static_assert(std::is_trivially_copyable_v<Primitive::Impl>);
-
-namespace optix {
-/// OptiX alias for Primitive::Impl.
-using Primitive = ::flux::Primitive::Impl;
-} // namespace optix
 } // namespace flux
