@@ -4,7 +4,6 @@
 
 #include <cstddef>
 #include <new>
-#include <optional>
 #include <stdexcept>
 
 #include "flux/Optix/DeviceBuffer.h"
@@ -14,6 +13,7 @@
 namespace flux {
 static_assert(sizeof(Vec3f) == 3 * sizeof(float), "OPTIX_PIXEL_FORMAT_FLOAT3 reads packed Vec3f");
 
+/// \pre The primary context of the session is current for the constructor and the destructor.
 struct OptixFilmDenoiser::pImpl final {
     pImpl(OptixDeviceSession const &session, Vec2u resolution);
     ~pImpl();
@@ -23,10 +23,6 @@ struct OptixFilmDenoiser::pImpl final {
     /// Outlives the denoiser. Its stream orders the work and the storage.
     OptixDeviceSession const &session;
     Vec2u resolution;
-
-    /// Holds the primary context of the session current while the members after it are built or
-    /// destroyed. It is empty unless a pImpl constructor or destructor is running.
-    std::optional<CudaContextGuard> cudaContextGuard;
 
     /// The denoiser uses the SDK ABI on the session's CUDA primary context.
     OptixDeviceContext context{};
@@ -47,8 +43,6 @@ private:
 
 OptixFilmDenoiser::pImpl::pImpl(OptixDeviceSession const &deviceSession, Vec2u denoiserResolution)
     : pImpl(EmptyState{}, deviceSession, denoiserResolution) {
-    cudaContextGuard.emplace(session.getPrimaryContext());
-
     OptixDeviceContextOptions contextOptions{};
     optixCheck(optixDeviceContextCreate(nullptr, &contextOptions, &context));
     auto const options = OptixDenoiserOptions{
@@ -68,12 +62,9 @@ OptixFilmDenoiser::pImpl::pImpl(OptixDeviceSession const &deviceSession, Vec2u d
         denoiser, session.getStream(), resolution.x(), resolution.y(), devicePointer(state.data()),
         state.size(), devicePointer(scratch.data()), scratch.size()
     ));
-
-    cudaContextGuard.reset();
 }
 
 OptixFilmDenoiser::pImpl::~pImpl() {
-    cudaContextGuard.emplace(session.getPrimaryContext(), std::nothrow);
     if (denoiser) {
         cudaCheck<false>(cudaStreamSynchronize(session.getStream()));
         optixCheck<false>(optixDenoiserDestroy(denoiser));
@@ -93,10 +84,15 @@ OptixImage2D OptixFilmDenoiser::pImpl::toOptixImage(Vec3f const *channel) const 
     };
 }
 
-OptixFilmDenoiser::OptixFilmDenoiser(OptixDeviceSession const &session, Vec2u resolution)
-    : pImpl_(std::make_unique<pImpl>(session, resolution)) {}
+OptixFilmDenoiser::OptixFilmDenoiser(OptixDeviceSession const &session, Vec2u resolution) {
+    CudaContextGuard const guard(session.getPrimaryContext());
+    pImpl_ = std::make_unique<pImpl>(session, resolution);
+}
 
-OptixFilmDenoiser::~OptixFilmDenoiser() = default;
+OptixFilmDenoiser::~OptixFilmDenoiser() {
+    CudaContextGuard const guard(pImpl_->session.getPrimaryContext(), std::nothrow);
+    pImpl_.reset();
+}
 
 Vec2u OptixFilmDenoiser::getResolution() const noexcept { return pImpl_->resolution; }
 

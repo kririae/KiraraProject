@@ -9,7 +9,6 @@
 #include "flux/Optix/OptixActivePixels.h"
 #include "flux/Optix/OptixBatchParams.h"
 #include "flux/Optix/OptixDeviceSession.h"
-#include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Film.h"
 
@@ -21,22 +20,16 @@ template <typename Channel> struct AccumulatedChannel {
     DeviceBuffer<typename Channel::Value> buffer;
 };
 
+/// \pre The primary context of the session is current for the constructor and the destructor.
 struct OptixAccumulationBuffer::pImpl final {
 public:
     pImpl(
         OptixDeviceSession const &session, FilmSpec const &spec, std::uint64_t targetSamples,
         AdaptiveSamplingSpec adaptiveSampling
     );
-    ~pImpl();
 
     /// Outlives the buffer. Its stream orders the storage.
     OptixDeviceSession const &session;
-
-    /// Holds the primary context of \c session current while the members after it are built or
-    /// destroyed. Their CUDA calls then use that context.
-    ///
-    /// It is empty unless a \c pImpl constructor or destructor is running.
-    std::optional<CudaContextGuard> cudaContextGuard;
 
 public:
     // Channels.

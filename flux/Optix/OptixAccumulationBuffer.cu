@@ -7,6 +7,7 @@
 #include "flux/Optix/KernelUtils.cuh"
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixAccumulationBufferPImpl.h"
+#include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/FilmImpl.h"
 
@@ -54,8 +55,7 @@ OptixAccumulationBuffer::pImpl::pImpl(
     OptixDeviceSession const &deviceSession, FilmSpec const &spec, std::uint64_t target,
     AdaptiveSamplingSpec adaptiveSpec
 )
-    : session(deviceSession), cudaContextGuard(std::in_place, deviceSession.getPrimaryContext()),
-      targetSamples{target}, adaptiveSampling{adaptiveSpec} {
+    : session(deviceSession), targetSamples{target}, adaptiveSampling{adaptiveSpec} {
     detail::checkFilmSpec(spec);
     detail::checkAdaptiveSamplingSpec(adaptiveSampling);
 
@@ -79,14 +79,6 @@ OptixAccumulationBuffer::pImpl::pImpl(
 
     // The allocations are stream-ordered, so wait for them before the buffer is used.
     cudaCheck(cudaStreamSynchronize(deviceSession.getStream()));
-    cudaContextGuard.reset();
-}
-
-OptixAccumulationBuffer::pImpl::~pImpl() {
-    // Member destruction enqueues stream releases that need the session's context current. C++
-    // destroys the members declared after cudaContextGuard first, then cudaContextGuard, which
-    // pops.
-    cudaContextGuard.emplace(session.getPrimaryContext(), std::nothrow);
 }
 
 OptixBatchParams OptixAccumulationBuffer::pImpl::beginBatch(std::uint32_t samplesPerPixel) {
@@ -183,10 +175,15 @@ FilmSpec OptixAccumulationBuffer::pImpl::getSpec() const noexcept {
 OptixAccumulationBuffer::OptixAccumulationBuffer(
     OptixDeviceSession const &session, FilmSpec const &spec, std::uint64_t targetSamples,
     AdaptiveSamplingSpec adaptiveSampling
-)
-    : pImpl_(std::make_unique<pImpl>(session, spec, targetSamples, adaptiveSampling)) {}
+) {
+    CudaContextGuard const guard(session.getPrimaryContext());
+    pImpl_ = std::make_unique<pImpl>(session, spec, targetSamples, adaptiveSampling);
+}
 
-OptixAccumulationBuffer::~OptixAccumulationBuffer() = default;
+OptixAccumulationBuffer::~OptixAccumulationBuffer() {
+    CudaContextGuard const guard(pImpl_->session.getPrimaryContext(), std::nothrow);
+    pImpl_.reset();
+}
 
 void OptixAccumulationBuffer::clear() noexcept { pImpl_->clear(); }
 
