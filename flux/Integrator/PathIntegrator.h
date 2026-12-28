@@ -182,6 +182,8 @@ public:
 
 public:
     /// \brief Returns whether OptiX radiance traversal requests shader execution reordering.
+    ///
+    /// An integrator that reorders does not use wavefront.
     [[nodiscard]] bool usesShaderReorder() const noexcept { return shaderReorder_; }
 
     /// \brief Returns whether an OptiX path may suspend at an unshaded hit and resume later.

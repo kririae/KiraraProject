@@ -1,7 +1,6 @@
-# Stress scene covering every OptiX raygen specialization axis in one render:
+# Stress scene covering the features that specialize the OptiX raygen program in one render:
 # Sobol sampler, light tree, Diffuse + Principled + MaterialX Shader BSDFs,
-# built-in Constant + MaterialX Shader EDFs, shader execution reordering,
-# and environment map.
+# built-in Constant + MaterialX Shader EDFs, and environment map.
 [camera]
 position = [0.0, 1.0, 6.2]
 look_at = [0.0, 1.0, 0.0]
@@ -17,7 +16,6 @@ type = "path"
 max_depth = 8
 rr_depth = 2
 light_sampler = "tree"
-shader_reorder = true
 
 [sampler]
 type = "sobol"
