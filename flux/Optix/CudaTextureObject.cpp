@@ -1,4 +1,4 @@
-#include "flux/Optix/OptixTextureObject.h"
+#include "flux/Optix/CudaTextureObject.h"
 
 #include "flux/Core/RayFootprint.h"
 #include "flux/Optix/CudaUtils.h"

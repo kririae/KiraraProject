@@ -119,7 +119,7 @@ add_library(
     Optix/OptixPathTable.cu
     Optix/OptixProgram.cpp
     Optix/OptixSbt.cpp
-    Optix/OptixTextureObject.cpp
+    Optix/CudaTextureObject.cpp
     Optix/SlangCompiler.cpp
     Sampling/AliasTable.cpp
     Sampling/Distribution2D.cpp

@@ -15,12 +15,12 @@
 #include "TestUtils.h"
 #include "flux/Core/ResolvedPath.h"
 #include "flux/IO/ImageIO.h"
+#include "flux/Optix/CudaTextureObject.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/KernelUtils.cuh"
 #include "flux/Optix/OptixImagePool.h"
 #include "flux/Optix/OptixImageTexture.cuh"
 #include "flux/Optix/OptixImageTexturePool.h"
-#include "flux/Optix/OptixTextureObject.h"
 #include "flux/Scene/Context.h"
 #include "flux/Shading/Texture.h"
 
