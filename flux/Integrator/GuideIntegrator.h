@@ -56,16 +56,16 @@ public:
     /// \pre The current vertex is below \c maxDepth.
     template <typename Evaluator>
     [[nodiscard]] KIRA_HOST_DEVICE bool onSurfaceHit(
-        GuideState &state, SceneTable const &table, SurfaceInteraction const &isect, float distance
+        GuideState &state, SceneTable const &table, SurfaceInteraction const &intr, float distance
     ) const noexcept {
-        auto const &primitive = table.getPrimitive(isect.primitiveIndex);
+        auto const &primitive = table.getPrimitive(intr.primitiveIndex);
         auto footprint = state.footprint.unpack();
         footprint.propagate(distance);
-        auto const frame = Frame{isect.shadingNormal};
+        auto const frame = Frame{intr.shadingNormal};
         auto result = BSDFGuideSample{};
         if (primitive.hasBSDF()) {
             auto const ctx = makeShadingContext(
-                isect, state.ray.direction, footprint,
+                intr, state.ray.direction, footprint,
                 state.regularization.computeMinMicrofacetAlpha(filterGlossy)
             );
             auto const u = state.sampler.get3D(SampleUse::Bsdf, state.depth);
@@ -80,13 +80,13 @@ public:
             if (primitive.hasEDF()) {
                 auto const &edf = table.getEDF(primitive.getEDFIndex());
                 addEmission(
-                    state, edfDispatcher.evaluate<Evaluator>(edf, isect, -state.ray.direction)
+                    state, edfDispatcher.evaluate<Evaluator>(edf, intr, -state.ray.direction)
                 );
             }
             return false;
         }
 
-        addSurface(state, result.guide, isect.shadingNormal);
+        addSurface(state, result.guide, intr.shadingNormal);
 
         auto const &sample = result.continuation;
         ++state.depth;
@@ -97,7 +97,7 @@ public:
         if (!sample.isDelta())
             state.visibility = RayVisibility::Secondary;
         state.regularization.update(sample);
-        state.ray = isect.spawnRay(frame.toWorld(sample.wi));
+        state.ray = intr.spawnRay(frame.toWorld(sample.wi));
         sample.scatterFootprint(footprint);
         state.footprint = PackedRayFootprint::pack(footprint);
         return true;

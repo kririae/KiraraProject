@@ -18,26 +18,24 @@ template <typename GeometryImpl, typename TransformNormalFn>
     GeometryImpl const &geometry, PreliminaryIntersection const &preliminary,
     std::uint32_t primitiveIndex, Ray const &ray, TransformNormalFn &&transformNormalToWorld
 ) noexcept {
-    auto const geometryInteraction = geometry.computeInteraction(preliminary);
+    auto const geomIntr = geometry.computeInteraction(preliminary);
 
     // A parameterization gradient maps a position offset to a uv offset, so it is a covector
     // and transforms by the inverse transpose, exactly like a normal.
-    auto const uvGradU = transformNormalToWorld(geometryInteraction.uvGradU);
-    auto const uvGradV = transformNormalToWorld(geometryInteraction.uvGradV);
-    auto const geometricNormal =
-        transformNormalToWorld(geometryInteraction.geometricNormal).normalize();
-    auto const shadingNormal =
-        transformNormalToWorld(geometryInteraction.shadingNormal).normalize();
+    auto const uvGradU = transformNormalToWorld(geomIntr.uvGradU);
+    auto const uvGradV = transformNormalToWorld(geomIntr.uvGradV);
+    auto const geometricNormal = transformNormalToWorld(geomIntr.geometricNormal).normalize();
+    auto const shadingNormal = transformNormalToWorld(geomIntr.shadingNormal).normalize();
 
     return {
         .position = ray.origin + ray.direction * preliminary.distance,
         .geometricNormal = geometricNormal,
         .shadingNormal = faceForward(shadingNormal, geometricNormal),
-        .uv = geometryInteraction.uv,
+        .uv = geomIntr.uv,
         .uvGradU = uvGradU,
         .uvGradV = uvGradV,
         .primitiveIndex = primitiveIndex,
-        .elementIndex = geometryInteraction.elementIndex,
+        .elementIndex = geomIntr.elementIndex,
     };
 }
 } // namespace flux::optix

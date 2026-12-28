@@ -23,9 +23,9 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
             break;
         }
 
-        auto const &isect = params.scene.makeSurfaceInteraction(state.ray, hit);
+        auto const &intr = params.scene.makeSurfaceInteraction(state.ray, hit);
         if (!integrator.onSurfaceHit<OptixEvaluator>(
-                state, params.scene.table, isect, hit.preliminary.distance
+                state, params.scene.table, intr, hit.preliminary.distance
             ))
             break;
     }

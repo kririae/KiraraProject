@@ -203,19 +203,19 @@ public:
         template <typename Evaluator, typename BackendContext>
         KIRA_HOST_DEVICE void onEmitterHit(
             PathState &state, BackendContext const &backend, EDF::Dispatcher const &edfDispatcher,
-            Primitive::Impl const &prim, SurfaceInteraction const &isect, Vec3f const &wo
+            Primitive::Impl const &prim, SurfaceInteraction const &intr, Vec3f const &wo
         ) const noexcept {
             if (!prim.hasEDF() || state.depth >= maxDepth)
                 return;
 
             auto weight = 1.0F;
             if (state.depth > 0 && !state.prevDelta) {
-                auto const lightPdf = backend.pdfDirectLight(state.prevLightCtx, isect);
+                auto const lightPdf = backend.pdfDirectLight(state.prevLightCtx, intr);
                 weight = misWeight(state.prevBSDFPdf, lightPdf);
             }
 
             auto const emission = edfDispatcher.evaluate<Evaluator>(
-                backend.table.getEDF(prim.getEDFIndex()), isect, wo
+                backend.table.getEDF(prim.getEDFIndex()), intr, wo
             );
             state.radiance = state.radiance + state.throughput * emission * weight;
         }
@@ -226,12 +226,12 @@ public:
         ///
         /// \param wi World-space direction toward the next path vertex.
         KIRA_HOST_DEVICE void onSurfaceHit(
-            PathState &state, SurfaceInteraction const &isect, Vec3f const &wi,
+            PathState &state, SurfaceInteraction const &intr, Vec3f const &wi,
             BSDFSample const &sample
         ) const noexcept {
             state.prevLightCtx = {
-                .position = isect.position,
-                .normal = isect.geometricNormal,
+                .position = intr.position,
+                .normal = intr.geometricNormal,
             };
             state.prevBSDFPdf = sample.pdf;
             state.prevDelta = sample.isDelta();

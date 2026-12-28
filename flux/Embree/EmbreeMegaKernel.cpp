@@ -63,9 +63,9 @@ void traceGuides(
             integrator.onMiss<EmbreeEvaluator>(state, params.scene.lightSampler.table.envMap);
             break;
         }
-        auto const isect = params.scene.makeSurfaceInteraction(state.ray, hit);
+        auto const intr = params.scene.makeSurfaceInteraction(state.ray, hit);
         if (!integrator.onSurfaceHit<EmbreeEvaluator>(
-                state, params.scene.table, isect, hit.preliminary.distance
+                state, params.scene.table, intr, hit.preliminary.distance
             ))
             break;
     }
@@ -115,16 +115,16 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                 break;
             }
 
-            auto const isect = params.scene.makeSurfaceInteraction(traced, hit);
+            auto const intr = params.scene.makeSurfaceInteraction(traced, hit);
             auto const &primitive = params.scene.table.getPrimitive(hit.primitiveIndex);
             auto const isPrimary = state.depth == 0;
             auto const wo = -traced.direction;
             if (writesColor)
                 params.integrator.onEmitterHit<EmbreeEvaluator>(
-                    state, params.scene, edfDispatcher, primitive, isect, wo
+                    state, params.scene, edfDispatcher, primitive, intr, wo
                 );
             if (isPrimary) {
-                depthSum = depthSum + Vec2f{params.camera.getDepth(isect.position), 1.0F};
+                depthSum = depthSum + Vec2f{params.camera.getDepth(intr.position), 1.0F};
                 if (params.accumSamples == 0 && batchIndex == 0) {
                     params.film.set<ObjectIdChannel>(pixel, primitive.objectId);
                     params.film.set<InstanceIdChannel>(pixel, primitive.instanceId);
@@ -135,13 +135,13 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
 
             auto const directLight = params.integrator.sampleDirectLight<EmbreeEvaluator>(
                 state, params.scene, edfDispatcher,
-                {.position = isect.position, .normal = isect.geometricNormal},
+                {.position = intr.position, .normal = intr.geometricNormal},
                 params.scene.lightSampler.table.envMap != nullptr
             );
 
             auto candidate = DirectLightCandidate{};
             {
-                auto const frame = Frame{isect.shadingNormal};
+                auto const frame = Frame{intr.shadingNormal};
                 auto const localWo = frame.toLocal(wo);
                 auto const localLightWi = frame.toLocal(directLight.wi);
                 auto const u = state.sampler.get3D(SampleUse::Bsdf, state.depth);
@@ -151,7 +151,7 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                 auto footprint = state.footprint.unpack();
                 footprint.propagate(hit.preliminary.distance);
                 auto const ctx = makeShadingContext(
-                    isect, traced.direction, footprint,
+                    intr, traced.direction, footprint,
                     state.regularization.computeMinMicrofacetAlpha(params.integrator.filterGlossy)
                 );
                 auto const result = bsdfDispatcher.execute<EmbreeEvaluator>(
@@ -162,7 +162,7 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                     state.throughput, directLight, result.evaluation
                 );
                 params.integrator.onSurfaceHit(
-                    state, isect, frame.toWorld(result.sample.wi), result.sample
+                    state, intr, frame.toWorld(result.sample.wi), result.sample
                 );
                 if (state.active) {
                     result.sample.scatterFootprint(footprint);
@@ -174,8 +174,8 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
                 continue;
 
             auto const shadowRay = directLight.isInfLight()
-                                       ? isect.spawnRay(directLight.wi)
-                                       : isect.spawnRayTo(directLight.position, directLight.normal);
+                                       ? intr.spawnRay(directLight.wi)
+                                       : intr.spawnRayTo(directLight.position, directLight.normal);
             if (params.scene.isVisible(shadowRay))
                 state.radiance = state.radiance + candidate.contribution;
         }

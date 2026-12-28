@@ -23,6 +23,7 @@ How FLux writes C++, beyond what `.clang-format` and `.clang-tidy` check.
 - Code that meets another library may follow its style, as [naming](../../.agents/skills/naming/SKILL.md) says. hdFLux names the functions of a class derived from a Hydra class in upper camel case, such as `Clear`, as USD and hdEmbree do. An OptiX program starts with the prefix that OptiX requires, such as `__raygen__`.
 - A mimic of a standard class keeps its names, case included, as [naming](../../.agents/skills/naming/SKILL.md) says, such as `size` and `data` of a buffer.
 - A test name is a sentence in the present tense that states the behavior it checks, such as `EmptyRangeDoesNotLaunch`.
+- An interaction is the geometry at a point, whether a ray hit the point or a light sample chose it. Name a local `SurfaceInteraction` `intr`, as pbrt-v4 does, and a local of another interaction type with a prefix, such as `geomIntr`.
 - A value that fully describes what to build is a spec, named `XSpec`. Equal specs build the same result. A spec holds values only, never a pointer to a live object, since a new object at the same address would compare equal.
 - Give a new type that only wraps CUDA the prefix `Cuda`, and a new type of the OptiX backend the prefix `Optix`.
 - `XImpl.h` holds the inline code that the render kernels use, such as the functions of `X::Impl`. `XPImpl.h` defines the private implementation of `X`, so that a second class can reach it without accessors.
