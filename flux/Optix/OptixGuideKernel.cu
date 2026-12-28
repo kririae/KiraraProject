@@ -31,9 +31,9 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
     }
 
     auto const pixel = params.getLaunchSample(pathIndex).pixel;
-    auto const weight = params.getSampleWeight();
-    params.film.accumulate<flux::AlbedoChannel>(pixel, state.albedo * weight);
-    params.film.accumulate<flux::NormalChannel>(pixel, state.normal * weight);
+    auto const weight = params.batch.getSampleWeight();
+    params.batch.film.accumulate<flux::AlbedoChannel>(pixel, state.albedo * weight);
+    params.batch.film.accumulate<flux::NormalChannel>(pixel, state.normal * weight);
 }
 } // namespace
 

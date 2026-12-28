@@ -29,7 +29,8 @@ struct ShadowQuery {
 [[nodiscard]] KIRA_DEVICE bool
 shouldSuspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
     auto const &params{optixLaunchParams};
-    if (!params.canSuspend || !params.suspendedPaths.count || !params.integrator.canContinue(path))
+    if (!params.canSuspend || params.surfaceHits.next.capacity == 0 ||
+        !params.integrator.canContinue(path))
         return false;
 
     auto const &table{params.scene.table};
@@ -74,21 +75,22 @@ public:
     ///
     /// A full batch fits even if every path suspends. In a smaller table each lane
     /// keeps one slot in reserve and can refill only while there are spare slots.
-    /// \pre The lane owns the path. The launch meets the contract of \c suspendedPaths.
+    /// \pre The lane owns the path. The launch meets the contract of \c surfaceHits.next.
     [[nodiscard]] KIRA_DEVICE Phase
     suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
         auto const &params{optixLaunchParams};
-        auto const &output{params.suspendedPaths};
+        auto const &output{params.surfaceHits.next};
         auto const ticket{output.append(pathIndex_, path, hit, getSortKey(hit))};
 
         auto const spare{output.capacity - optixGetLaunchDimensions().x};
-        bool const canRefill{output.capacity >= params.activePathCount || ticket < spare};
+        bool const canRefill{output.capacity >= params.batch.getPathCount() || ticket < spare};
         phase_ = canRefill ? Phase::Idle : Phase::Retired;
         return phase_;
     }
 
     [[nodiscard]] KIRA_DEVICE bool canResume() const noexcept {
-        return optixLaunchParams.canSuspend && optixLaunchParams.nextInputSlot && !inputExhausted_;
+        return optixLaunchParams.canSuspend && optixLaunchParams.surfaceHits.curr.nextTicket &&
+               !inputExhausted_;
     }
 
     /// \brief Claims an unshaded hit for a free lane and restores its path.
@@ -100,15 +102,17 @@ public:
         if (!canResume())
             return false;
 
-        auto const &input{params.pathsToResume};
-        auto const ticket{atomicAdd(params.nextInputSlot, 1ULL)};
+        auto const &input{params.surfaceHits.curr.paths};
+        auto const ticket{atomicAdd(params.surfaceHits.curr.nextTicket, 1ULL)};
         if (ticket >= *input.count) {
             inputExhausted_ = true;
             return false;
         }
 
         auto const index{static_cast<std::uint32_t>(ticket)};
-        auto const slot{params.inputOrder ? params.inputOrder[index] : index};
+        auto const slot{
+            params.surfaceHits.curr.slots ? params.surfaceHits.curr.slots[index] : index
+        };
         outPath = input.load(slot, params.sampler.type, pathIndex_, outHit);
         phase_ = Phase::Running;
         return true;
@@ -136,7 +140,7 @@ private:
 [[nodiscard]] KIRA_DEVICE __forceinline__ ShadowQuery shade(
     flux::PathState &state, flux::OptixContext::Impl::Hit const &hit, std::uint32_t index
 ) noexcept {
-    auto const sampleWeight = optixLaunchParams.getSampleWeight();
+    auto const sampleWeight = optixLaunchParams.batch.getSampleWeight();
 
     // NVCC generates a faster path when the unpacked footprint stays in this scope.
     auto const &isect = optixLaunchParams.scene.makeSurfaceInteraction(state.getRay(), hit);
@@ -152,13 +156,13 @@ private:
     if (isPrimary) {
         auto const pixel = optixLaunchParams.getLaunchSample(index).pixel;
         auto const depth = optixLaunchParams.camera.getDepth(isect.position);
-        optixLaunchParams.film.accumulate<flux::DepthChannel>(
+        optixLaunchParams.batch.film.accumulate<flux::DepthChannel>(
             pixel, flux::Vec2f{depth, 1.0F} * sampleWeight
         );
-        if (optixLaunchParams.accumSamples == 0 &&
-            index < optixLaunchParams.film.width * optixLaunchParams.film.height) {
-            optixLaunchParams.film.set<flux::ObjectIdChannel>(pixel, primitive.objectId);
-            optixLaunchParams.film.set<flux::InstanceIdChannel>(pixel, primitive.instanceId);
+        if (optixLaunchParams.batch.accumSamples == 0 &&
+            index < optixLaunchParams.batch.film.width * optixLaunchParams.batch.film.height) {
+            optixLaunchParams.batch.film.set<flux::ObjectIdChannel>(pixel, primitive.objectId);
+            optixLaunchParams.batch.film.set<flux::InstanceIdChannel>(pixel, primitive.instanceId);
         }
     }
     if (!primitive.hasBSDF() || !optixLaunchParams.integrator.canContinue(state)) {
@@ -213,12 +217,14 @@ private:
 KIRA_DEVICE __forceinline__ void
 accumulateRadiance(std::uint32_t pathIndex, flux::Spectrum const &radiance) noexcept {
     auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
-    flux::Spectrum *colorTarget{optixLaunchParams.film.channels.get<flux::ColorChannel>().data};
-    if (optixLaunchParams.classAColor != nullptr &&
+    flux::Spectrum *colorTarget{
+        optixLaunchParams.batch.film.channels.get<flux::ColorChannel>().data
+    };
+    if (optixLaunchParams.batch.classAColor != nullptr &&
         flux::isAdaptiveClassASample(sample.accumSampleIndex))
-        colorTarget = optixLaunchParams.classAColor;
+        colorTarget = optixLaunchParams.batch.classAColor;
     if (colorTarget != nullptr) {
-        flux::Spectrum const weighted{radiance * optixLaunchParams.getSampleWeight()};
+        flux::Spectrum const weighted{radiance * optixLaunchParams.batch.getSampleWeight()};
         flux::Spectrum &destination{colorTarget[sample.pixelIndex]};
         atomicAdd(&destination[0], weighted.x());
         atomicAdd(&destination[1], weighted.y());
