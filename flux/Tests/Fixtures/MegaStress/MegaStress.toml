@@ -1,7 +1,7 @@
 # Stress scene covering every OptiX megakernel specialization axis in one render:
 # Sobol sampler, light tree, Diffuse + Principled + MaterialX Shader BSDFs,
 # built-in Constant + MaterialX Shader EDFs, shader execution reordering,
-# environment map, and chunk_size = 1.
+# and environment map.
 [camera]
 position = [0.0, 1.0, 6.2]
 look_at = [0.0, 1.0, 0.0]
@@ -18,7 +18,6 @@ max_depth = 8
 rr_depth = 2
 light_sampler = "tree"
 shader_reorder = true
-chunk_size = 1
 
 [sampler]
 type = "sobol"

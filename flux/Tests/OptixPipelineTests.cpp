@@ -594,55 +594,6 @@ TEST(OptixPipelineTests, RejectsAFilmWithoutTheDenoisedColorOrOfAnotherResolutio
     EXPECT_THROW(denoiser.denoise(smaller.getImpl()), std::invalid_argument);
 }
 
-TEST(OptixPipelineTests, RendersTheSameSamplesForAnyChunkSize) {
-    if (!flux::test::hasCudaMemoryPoolSupport())
-        GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
-
-    // The scene fills every channel, and some pixels miss.
-    auto scene = makeNoisyScene();
-    auto &context = *scene.context;
-
-    struct Image {
-        std::vector<flux::Vec3f> color;
-        std::vector<flux::Vec3f> normal;
-        std::vector<flux::Vec3f> albedo;
-    };
-    flux::OptixDeviceSession const session{0};
-    flux::OptixHandler handler(session, scene.context);
-    // A launch of one thread, which claims every chunk.
-    handler.setLaunchWaves(1e-9);
-    flux::OptixAccumulationBuffer buffer(
-        session, flux::FilmSpec{flux::Vec2u{8, 8}, flux::FilmChannels::All}
-    );
-    flux::Film film{flux::FilmSpec{flux::Vec2u{8, 8}, flux::FilmChannels::All}};
-    auto const render = [&](std::uint32_t chunkSize) {
-        kira::Properties props;
-        props.set("chunk_size", chunkSize);
-        context.setActiveIntegrator(context.create<flux::PathIntegrator>(props));
-        handler.sync();
-        buffer.clear();
-        handler.render(*scene.camera, buffer, 8);
-        buffer.download(film);
-        auto const copy = [](auto span) {
-            return std::vector<flux::Vec3f>(span.begin(), span.end());
-        };
-        return Image{
-            .color = copy(film.getChannel<flux::ColorChannel>()),
-            .normal = copy(film.getChannel<flux::NormalChannel>()),
-            .albedo = copy(film.getChannel<flux::AlbedoChannel>()),
-        };
-    };
-
-    auto const expected = render(1);
-    for (auto const chunkSize : {0U, 3U, 8U, 64U}) {
-        SCOPED_TRACE(chunkSize);
-        auto const actual = render(chunkSize);
-        expectNear(expected.color, actual.color);
-        expectNear(expected.normal, actual.normal);
-        expectNear(expected.albedo, actual.albedo);
-    }
-}
-
 TEST(OptixPipelineTests, ReleasesContextAfterConstructionFails) {
     if (!flux::test::hasCudaMemoryPoolSupport())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";

@@ -677,14 +677,13 @@ TEST(OptixShaderTests, AFloorLitByATwoTexelShaderEmitterMatchesOneLitByItsTwoCon
     }
 }
 
-TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixelsAcrossChunkBoundaries) {
+TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixels) {
     if (!flux::test::hasCudaMemoryPoolSupport())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
     auto const context{flux::Context::create()};
     flux::test::setActiveDefaults(*context);
     kira::Properties integrator;
-    integrator.set("chunk_size", 3U);
     integrator.set("wavefront", true);
     context->setActiveIntegrator(context->create<flux::PathIntegrator>(integrator));
 
