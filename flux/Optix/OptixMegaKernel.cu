@@ -136,19 +136,19 @@ private:
     auto const sampleWeight = optixLaunchParams.batch.getSampleWeight();
 
     // NVCC generates a faster path when the unpacked footprint stays in this scope.
-    auto const &isect = optixLaunchParams.scene.makeSurfaceInteraction(state.getRay(), hit);
+    auto const &intr = optixLaunchParams.scene.makeSurfaceInteraction(state.getRay(), hit);
     auto footprint = state.footprint.unpack();
     footprint.propagate(hit.preliminary.distance);
 
-    auto const &primitive = optixLaunchParams.scene.table.getPrimitive(isect.primitiveIndex);
+    auto const &primitive = optixLaunchParams.scene.table.getPrimitive(intr.primitiveIndex);
     auto const isPrimary = state.depth == 0;
     auto const wo = -state.rayDirection;
     optixLaunchParams.integrator.onEmitterHit<OptixEvaluator>(
-        state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher, primitive, isect, wo
+        state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher, primitive, intr, wo
     );
     if (isPrimary) {
         auto const sample = optixLaunchParams.getPathSample(pathIndex);
-        auto const depth = optixLaunchParams.camera.getDepth(isect.position);
+        auto const depth = optixLaunchParams.camera.getDepth(intr.position);
         optixLaunchParams.batch.film.accumulate<flux::DepthChannel>(
             sample.pixel, flux::Vec2f{depth, 1.0F} * sampleWeight
         );
@@ -168,10 +168,10 @@ private:
 
     auto const directLight = optixLaunchParams.integrator.sampleDirectLight<OptixEvaluator>(
         state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher,
-        {.position = isect.position, .normal = isect.geometricNormal}, optixLaunchParams.hasEnvMap
+        {.position = intr.position, .normal = intr.geometricNormal}, optixLaunchParams.hasEnvMap
     );
 
-    auto const frame = flux::Frame{isect.shadingNormal};
+    auto const frame = flux::Frame{intr.shadingNormal};
     auto const localWo = frame.toLocal(wo);
     auto const localLightWi = frame.toLocal(directLight.wi);
 
@@ -182,7 +182,7 @@ private:
     auto const uDirection = flux::Vec2f{u.y(), u.z()};
     auto const &bsdf = optixLaunchParams.scene.table.getBSDF(primitive.getBSDFIndex());
     auto const ctx = flux::makeShadingContext(
-        isect, state.rayDirection, footprint,
+        intr, state.rayDirection, footprint,
         state.regularization.computeMinMicrofacetAlpha(optixLaunchParams.integrator.filterGlossy)
     );
     auto const result = optixLaunchParams.bsdfDispatcher.execute<OptixEvaluator>(
@@ -193,7 +193,7 @@ private:
         state.throughput, directLight, result.evaluation
     );
     optixLaunchParams.integrator.onSurfaceHit(
-        state, isect, frame.toWorld(result.sample.wi), result.sample
+        state, intr, frame.toWorld(result.sample.wi), result.sample
     );
     result.sample.scatterFootprint(footprint);
     state.footprint = flux::PackedRayFootprint::pack(footprint);
@@ -201,9 +201,8 @@ private:
     if (!candidate.valid)
         return ShadowQuery{};
     return ShadowQuery{
-        .ray = directLight.isInfLight()
-                   ? isect.spawnRay(directLight.wi)
-                   : isect.spawnRayTo(directLight.position, directLight.normal),
+        .ray = directLight.isInfLight() ? intr.spawnRay(directLight.wi)
+                                        : intr.spawnRayTo(directLight.position, directLight.normal),
         .contribution = candidate.contribution,
         .mask = static_cast<unsigned int>(flux::RayVisibility::Secondary),
     };

@@ -520,14 +520,14 @@ TEST(ShadingTests, EvaluatesOneSidedConstantEmission) {
     auto edf = context->create<flux::ConstantEDF>(props);
     auto const impl = edf->getImpl();
     auto const dispatcher = flux::EDF::Dispatcher{.types = flux::edfTypeBit(impl.type)};
-    auto const isect = flux::SurfaceInteraction{.geometricNormal = {0.0F, 0.0F, 1.0F}};
+    auto const intr = flux::SurfaceInteraction{.geometricNormal = {0.0F, 0.0F, 1.0F}};
 
     EXPECT_EQ(
-        dispatcher.evaluate<TestImageTextureEvaluator>(impl, isect, {0.0F, 0.0F, 1.0F}),
+        dispatcher.evaluate<TestImageTextureEvaluator>(impl, intr, {0.0F, 0.0F, 1.0F}),
         (flux::Spectrum{1.0F, 2.0F, 3.0F})
     );
     EXPECT_EQ(
-        dispatcher.evaluate<TestImageTextureEvaluator>(impl, isect, {0.0F, 0.0F, -1.0F}),
+        dispatcher.evaluate<TestImageTextureEvaluator>(impl, intr, {0.0F, 0.0F, -1.0F}),
         flux::Spectrum{}
     );
 }

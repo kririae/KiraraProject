@@ -56,13 +56,13 @@ TEST(GeometryTests, TextureGradientsAreTranslationInvariant) {
         mesh.triangles = indices.data();
         mesh.texCoords = uvs.data();
         mesh.texCoordIndices = uvIndices.data();
-        auto const interaction = mesh.computeInteraction(
+        auto const geomIntr = mesh.computeInteraction(
             flux::PreliminaryIntersection{.coordinates = {}, .elementIndex = 0}
         );
         auto const dpdx = flux::Vec3f{0.01F, 0.02F, 0.0F};
         auto const dpdy = flux::Vec3f{-0.02F, 0.01F, 0.0F};
-        auto const dx = flux::Vec2f{dpdx.dot(interaction.uvGradU), dpdx.dot(interaction.uvGradV)};
-        auto const dy = flux::Vec2f{dpdy.dot(interaction.uvGradU), dpdy.dot(interaction.uvGradV)};
+        auto const dx = flux::Vec2f{dpdx.dot(geomIntr.uvGradU), dpdx.dot(geomIntr.uvGradV)};
+        auto const dy = flux::Vec2f{dpdy.dot(geomIntr.uvGradU), dpdy.dot(geomIntr.uvGradV)};
         EXPECT_NEAR(dx.x(), 0.02F, 1.0e-6F);
         EXPECT_NEAR(dx.y(), 0.06F, 1.0e-6F);
         EXPECT_NEAR(dy.x(), -0.04F, 1.0e-6F);

@@ -19,11 +19,11 @@ faceForward(Vec3f const &n, Vec3f const &reference) noexcept {
     return n.dot(reference) < 0.0F ? -n : n;
 }
 
-/// \brief Geometric information at a ray-surface intersection.
+/// \brief Geometric information at a point on a surface.
 ///
 /// Positions and normals use world space.
 struct SurfaceInteraction {
-    /// World-space position at the intersection.
+    /// World-space position of the point.
     Vec3f position{};
 
     /// World-space normal defined by Geometry.
@@ -121,26 +121,26 @@ computeShadingTangent(Vec3f const &normal, Vec3f const &uvGradU) noexcept {
     return Frame{normal}.getTangent();
 }
 
-/// \brief Returns the shading context at \p isect.
+/// \brief Returns the shading context at \p intr.
 ///
-/// \p footprint is projected to the plane of \p isect.
+/// \p footprint is projected to the plane of \p intr.
 [[nodiscard]] KIRA_HOST_DEVICE inline ShadingContext makeShadingContext(
-    SurfaceInteraction const &isect, Vec3f const &direction, RayFootprint const &footprint,
+    SurfaceInteraction const &intr, Vec3f const &direction, RayFootprint const &footprint,
     float minMicrofacetAlpha
 ) noexcept {
     auto dpdx = Vec3f{};
     auto dpdy = Vec3f{};
-    footprint.project(direction, isect.geometricNormal, dpdx, dpdy);
+    footprint.project(direction, intr.geometricNormal, dpdx, dpdy);
     return {
-        .position = isect.position,
-        .normal = isect.shadingNormal,
-        .tangent = computeShadingTangent(isect.shadingNormal, isect.uvGradU),
-        .geometricNormal = isect.geometricNormal,
+        .position = intr.position,
+        .normal = intr.shadingNormal,
+        .tangent = computeShadingTangent(intr.shadingNormal, intr.uvGradU),
+        .geometricNormal = intr.geometricNormal,
         .texture =
             {
-                .uv = isect.uv,
-                .duvdx = {dpdx.dot(isect.uvGradU), dpdx.dot(isect.uvGradV)},
-                .duvdy = {dpdy.dot(isect.uvGradU), dpdy.dot(isect.uvGradV)},
+                .uv = intr.uv,
+                .duvdx = {dpdx.dot(intr.uvGradU), dpdx.dot(intr.uvGradV)},
+                .duvdy = {dpdy.dot(intr.uvGradU), dpdy.dot(intr.uvGradV)},
             },
         .minMicrofacetAlpha = minMicrofacetAlpha,
     };

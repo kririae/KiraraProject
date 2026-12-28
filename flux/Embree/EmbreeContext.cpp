@@ -331,14 +331,14 @@ SurfaceInteraction
 EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept {
     auto const &primitive = table.getPrimitive(hit.primitiveIndex);
     auto const &geometry = table.getGeometry(primitive.getGeometryIndex());
-    auto const geometryInteraction = geometry.computeInteraction(hit.preliminary);
+    auto const geomIntr = geometry.computeInteraction(hit.preliminary);
     auto const shadingNormal =
         geometry.interpolateShadingNormal(hit.preliminary, hit.geometricNormal);
     auto const &normalTransform = normalTransforms[hit.primitiveIndex];
     // A parameterization gradient maps a position offset to a uv offset, so it is a covector
     // and transforms by the inverse transpose, exactly like a normal.
-    auto const uvGradU = transformVec(normalTransform.data(), geometryInteraction.uvGradU);
-    auto const uvGradV = transformVec(normalTransform.data(), geometryInteraction.uvGradV);
+    auto const uvGradU = transformVec(normalTransform.data(), geomIntr.uvGradU);
+    auto const uvGradV = transformVec(normalTransform.data(), geomIntr.uvGradV);
     auto const geometricNormal =
         transformVec(normalTransform.data(), hit.geometricNormal).normalize();
     return {
@@ -347,7 +347,7 @@ EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) cons
         .shadingNormal = faceForward(
             transformVec(normalTransform.data(), shadingNormal).normalize(), geometricNormal
         ),
-        .uv = geometryInteraction.uv,
+        .uv = geomIntr.uv,
         .uvGradU = uvGradU,
         .uvGradV = uvGradV,
         .primitiveIndex = hit.primitiveIndex,
@@ -356,9 +356,9 @@ EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) cons
 }
 
 float EmbreeContext::Impl::pdfDirectLight(
-    LightSamplingContext const &ctx, SurfaceInteraction const &isect
+    LightSamplingContext const &ctx, SurfaceInteraction const &intr
 ) const noexcept {
-    return flux::pdfDirectLight(*this, ctx, isect);
+    return flux::pdfDirectLight(*this, ctx, intr);
 }
 
 } // namespace flux

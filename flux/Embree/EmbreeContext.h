@@ -162,11 +162,11 @@ public:
         };
     }
 
-    /// \brief Returns the PDF of sampling \p isect from \p ctx.
+    /// \brief Returns the PDF of sampling \p intr from \p ctx.
     ///
     /// The PDF includes light selection.
     [[nodiscard]] float
-    pdfDirectLight(LightSamplingContext const &ctx, SurfaceInteraction const &isect) const noexcept;
+    pdfDirectLight(LightSamplingContext const &ctx, SurfaceInteraction const &intr) const noexcept;
 };
 
 static_assert(std::is_standard_layout_v<EmbreeContext::Impl>);

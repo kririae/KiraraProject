@@ -11,28 +11,28 @@
 
 namespace flux {
 namespace detail {
-/// \brief Returns the world-space interaction that \p interaction describes on primitive
+/// \brief Returns the world-space interaction that \p geomIntr describes on primitive
 /// \p primitiveIndex.
 ///
 /// A parameterization gradient is a covector, so it transforms like a normal.
 template <typename Scene>
 [[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE SurfaceInteraction makeSurfaceInteraction(
-    Scene const &scene, std::uint32_t primitiveIndex, GeometryInteraction const &interaction
+    Scene const &scene, std::uint32_t primitiveIndex, GeometryInteraction const &geomIntr
 ) noexcept {
     auto const geometricNormal =
-        scene.transformNormalToWorld(primitiveIndex, interaction.geometricNormal).normalize();
+        scene.transformNormalToWorld(primitiveIndex, geomIntr.geometricNormal).normalize();
     return {
-        .position = scene.transformPointToWorld(primitiveIndex, interaction.position),
+        .position = scene.transformPointToWorld(primitiveIndex, geomIntr.position),
         .geometricNormal = geometricNormal,
         .shadingNormal = faceForward(
-            scene.transformNormalToWorld(primitiveIndex, interaction.shadingNormal).normalize(),
+            scene.transformNormalToWorld(primitiveIndex, geomIntr.shadingNormal).normalize(),
             geometricNormal
         ),
-        .uv = interaction.uv,
-        .uvGradU = scene.transformNormalToWorld(primitiveIndex, interaction.uvGradU),
-        .uvGradV = scene.transformNormalToWorld(primitiveIndex, interaction.uvGradV),
+        .uv = geomIntr.uv,
+        .uvGradU = scene.transformNormalToWorld(primitiveIndex, geomIntr.uvGradU),
+        .uvGradV = scene.transformNormalToWorld(primitiveIndex, geomIntr.uvGradV),
         .primitiveIndex = primitiveIndex,
-        .elementIndex = interaction.elementIndex,
+        .elementIndex = geomIntr.elementIndex,
     };
 }
 
@@ -66,14 +66,14 @@ template <typename Evaluator, typename Scene>
     if (geomSample.pdf <= 0.0F)
         return {};
 
-    auto const isect = makeSurfaceInteraction(
+    auto const intr = makeSurfaceInteraction(
         scene, primIndex,
         geometry.computeInteraction(
             {.coordinates = geomSample.coordinates, .elementIndex = geomSample.elementIndex}
         )
     );
-    auto const &p = isect.position;
-    auto const &n = isect.geometricNormal;
+    auto const &p = intr.position;
+    auto const &n = intr.geometricNormal;
     auto const d = p - ctx.position;
     auto const dist2 = d.norm2();
     if (!(dist2 > 0.0F))
@@ -89,7 +89,7 @@ template <typename Evaluator, typename Scene>
     // Convert the geometry-space area density to world-space solid angle.
     return {
         .radiance =
-            edfDispatcher.evaluate<Evaluator>(scene.table.getEDF(prim.getEDFIndex()), isect, -wi),
+            edfDispatcher.evaluate<Evaluator>(scene.table.getEDF(prim.getEDFIndex()), intr, -wi),
         .wi = wi,
         .position = p,
         .normal = n,
@@ -137,28 +137,28 @@ template <typename Evaluator, typename Scene>
 
 template <typename Scene>
 [[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE float pdfDirectLight(
-    Scene const &scene, LightSamplingContext const &ctx, SurfaceInteraction const &isect
+    Scene const &scene, LightSamplingContext const &ctx, SurfaceInteraction const &intr
 ) noexcept {
-    auto const primIndex = isect.primitiveIndex;
+    auto const primIndex = intr.primitiveIndex;
     auto const selectPmf =
         scene.lightSampler.pmf(ctx, {.type = LightType::Primitive, .index = primIndex});
     if (!(selectPmf > 0.0F))
         return 0.0F;
 
-    auto const d = isect.position - ctx.position;
+    auto const d = intr.position - ctx.position;
     auto const dist2 = d.norm2();
     if (!(dist2 > 0.0F))
         return 0.0F;
 
     auto const wi = d / std::sqrt(dist2);
-    auto const cosLight = std::abs(isect.geometricNormal.dot(-wi));
-    auto const areaScale = detail::computeAreaScale(scene, primIndex, isect.geometricNormal);
+    auto const cosLight = std::abs(intr.geometricNormal.dot(-wi));
+    auto const areaScale = detail::computeAreaScale(scene, primIndex, intr.geometricNormal);
     if (!(cosLight > 0.0F) || !(areaScale > 0.0F))
         return 0.0F;
 
     // Convert the geometry-space area density to world-space solid angle.
     auto const &prim = scene.table.getPrimitive(primIndex);
-    auto const condPdf = scene.table.getGeometry(prim.getGeometryIndex()).pdf(isect.elementIndex) /
+    auto const condPdf = scene.table.getGeometry(prim.getGeometryIndex()).pdf(intr.elementIndex) /
                          areaScale * dist2 / cosLight;
     return selectPmf * condPdf;
 }

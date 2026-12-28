@@ -201,30 +201,29 @@ struct EDF::Dispatcher {
     EDFTypeMask types;
 
 public:
-    /// \brief Returns the radiance that the surface at \p isect emits toward \p wo.
+    /// \brief Returns the radiance that the surface at \p intr emits toward \p wo.
     ///
     /// \p wo points away from the surface in world space.
     ///
     /// \pre \p wo is normalized.
     /// \pre \c types contains \p edf's implementation type, or is empty.
     template <typename Evaluator>
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum evaluate(
-        EDF::Impl const &edf, SurfaceInteraction const &isect, Vec3f const &wo
-    ) const noexcept {
+    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
+    evaluate(EDF::Impl const &edf, SurfaceInteraction const &intr, Vec3f const &wo) const noexcept {
         auto selectedType = edf.type;
         if (types == edfTypeBit(EDFType::Shader))
             selectedType = EDFType::Shader;
         else if ((types & edfTypeBit(EDFType::Shader)) == 0)
             selectedType = EDFType::Constant;
 
-        if (!edf.twoSided && !(isect.geometricNormal.dot(wo) > 0.0F))
+        if (!edf.twoSided && !(intr.geometricNormal.dot(wo) > 0.0F))
             return {};
 
         if (selectedType == EDFType::Constant)
             return edf.storage.constant.radiance;
         if (selectedType == EDFType::Shader)
             return Evaluator::evaluateShaderEDF(
-                edf.storage.shader.index, isect.uv, isect.shadingNormal, wo
+                edf.storage.shader.index, intr.uv, intr.shadingNormal, wo
             );
         KIRA_UNREACHABLE();
     }

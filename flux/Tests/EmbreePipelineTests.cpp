@@ -413,20 +413,20 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
         };
         flux::EmbreeContext::Hit hit{};
         ASSERT_TRUE(scene.intersect(ray, hit, flux::RayVisibility::Secondary));
-        auto const hitInteraction = scene.makeSurfaceInteraction(ray, hit);
+        auto const hitIntr = scene.makeSurfaceInteraction(ray, hit);
 
         EXPECT_EQ(hit.primitiveIndex, primitiveIndex);
         EXPECT_EQ(hit.preliminary.elementIndex, elementIndex);
         EXPECT_NEAR(hit.preliminary.coordinates.x(), coordinates.x(), 1e-4F);
         EXPECT_NEAR(hit.preliminary.coordinates.y(), coordinates.y(), 1e-4F);
-        EXPECT_NEAR((hitInteraction.position - sampled.position).norm(), 0.0F, 1e-4F);
-        EXPECT_NEAR((hitInteraction.geometricNormal - sampled.geometricNormal).norm(), 0.0F, 1e-5F);
-        EXPECT_NEAR((hitInteraction.shadingNormal - sampled.shadingNormal).norm(), 0.0F, 1e-5F);
-        EXPECT_NEAR((hitInteraction.uv - sampled.uv).norm(), 0.0F, 1e-4F);
-        EXPECT_NEAR((hitInteraction.uvGradU - sampled.uvGradU).norm(), 0.0F, 1e-4F);
-        EXPECT_NEAR((hitInteraction.uvGradV - sampled.uvGradV).norm(), 0.0F, 1e-4F);
-        EXPECT_EQ(hitInteraction.primitiveIndex, sampled.primitiveIndex);
-        EXPECT_EQ(hitInteraction.elementIndex, sampled.elementIndex);
+        EXPECT_NEAR((hitIntr.position - sampled.position).norm(), 0.0F, 1e-4F);
+        EXPECT_NEAR((hitIntr.geometricNormal - sampled.geometricNormal).norm(), 0.0F, 1e-5F);
+        EXPECT_NEAR((hitIntr.shadingNormal - sampled.shadingNormal).norm(), 0.0F, 1e-5F);
+        EXPECT_NEAR((hitIntr.uv - sampled.uv).norm(), 0.0F, 1e-4F);
+        EXPECT_NEAR((hitIntr.uvGradU - sampled.uvGradU).norm(), 0.0F, 1e-4F);
+        EXPECT_NEAR((hitIntr.uvGradV - sampled.uvGradV).norm(), 0.0F, 1e-4F);
+        EXPECT_EQ(hitIntr.primitiveIndex, sampled.primitiveIndex);
+        EXPECT_EQ(hitIntr.elementIndex, sampled.elementIndex);
     }
 
     // A light sample has the density of a hit at its point, and it is the density over the world
@@ -454,9 +454,9 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
         auto const ray = flux::Ray{.origin = receiver.position, .direction = light.wi};
         flux::EmbreeContext::Hit hit{};
         ASSERT_TRUE(scene.intersect(ray, hit, flux::RayVisibility::Secondary));
-        auto const hitInteraction = scene.makeSurfaceInteraction(ray, hit);
-        EXPECT_NEAR(scene.pdfDirectLight(receiver, hitInteraction), light.pdf, 1e-4F * light.pdf);
-        EXPECT_NEAR((hitInteraction.geometricNormal - light.normal).norm(), 0.0F, 1e-5F);
+        auto const hitIntr = scene.makeSurfaceInteraction(ray, hit);
+        EXPECT_NEAR(scene.pdfDirectLight(receiver, hitIntr), light.pdf, 1e-4F * light.pdf);
+        EXPECT_NEAR((hitIntr.geometricNormal - light.normal).norm(), 0.0F, 1e-5F);
     }
 }
 
