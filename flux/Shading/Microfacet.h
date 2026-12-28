@@ -7,7 +7,7 @@
 #include <cmath>
 #include <numbers>
 
-#include "flux/Core/MathUtils.h"
+#include "flux/Sampling/Warp.h"
 #include "kira/Compiler.h"
 
 namespace flux {

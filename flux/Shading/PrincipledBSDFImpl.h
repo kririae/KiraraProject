@@ -14,6 +14,7 @@
 #include <numbers>
 
 #include "flux/Core/MathUtils.h"
+#include "flux/Sampling/Warp.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/Fresnel.h"
 #include "flux/Shading/Microfacet.h"

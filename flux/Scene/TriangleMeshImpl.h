@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "flux/Core/MathUtils.h"
+#include "flux/Sampling/Warp.h"
 #include "flux/Scene/TriangleMesh.h"
 
 namespace flux {
