@@ -8,7 +8,7 @@ Non-UDIM image textures dominate the hot shading path in simpler scenes. Adding 
 
 ## Decision
 
-Share Mari tile grid constants (`udimMinTileId`, `udimMaxTileId`, `udimColumns`, `udimRows`) in the NVRTC-safe header `flux/Scene/Udim.h`, and parse single-`<UDIM>` patterns in one helper (`splitUdimPattern`).
+Share Mari tile grid constants (`udimMinTileId`, `udimMaxTileId`, `udimColumns`, `udimRows`) in the NVRTC-safe header `flux/Core/Udim.h`, and parse single-`<UDIM>` patterns in one helper (`splitUdimPattern`).
 
 Discover UDIM tiles in `ImageAssetPool::getOrCreateUdimTiles` so `FileSystem` stays encapsulated inside the asset pool. Scan local directories first following OpenImageIO's `inventory_udim` filename pattern rules (including relative filenames without a parent directory and rejecting repeated `<UDIM>` tokens). When local scanning matches nothing and a virtual `FileSystem` is attached (such as `HdFLuxArFileSystem` for USDZ packages and Ar URIs), delegate to `FileSystem::resolveUdimTiles`. Filter out-of-range tile IDs and deduplicate repeated tile IDs before returning sorted `ImageAssetTile` entries.
 

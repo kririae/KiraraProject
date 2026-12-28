@@ -5,8 +5,8 @@
 ///
 /// Includes only headers that NVRTC compiles: no kira and no standard library header.
 
+#include "flux/Core/Udim.h"
 #include "flux/Optix/OptixImageTexture.h"
-#include "flux/Scene/Udim.h"
 
 namespace flux {
 __device__ inline float4

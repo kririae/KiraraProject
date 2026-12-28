@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "flux/Core/ResolvedPath.h"
-#include "flux/Scene/Udim.h"
+#include "flux/Core/Udim.h"
 
 namespace flux {
 /// \brief Token replaced by a four-digit Mari tile number in a UDIM image path.
