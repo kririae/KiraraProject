@@ -35,7 +35,7 @@ public:
     /// \brief Returns the private pool for this session's device buffers.
     [[nodiscard]] cudaMemPool_t getMemoryPool() const noexcept { return memoryPool_; }
 
-    /// \brief Returns the estimated number of megakernel threads the device keeps resident.
+    /// \brief Returns the estimated number of raygen threads the device keeps resident.
     [[nodiscard]] std::uint32_t getEstimatedResidentThreads() const noexcept {
         return estimatedResidentThreads_;
     }

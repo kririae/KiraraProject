@@ -37,9 +37,9 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
 }
 } // namespace
 
-extern "C" __global__ void __miss__megakernel() {} // NOLINT
+extern "C" __global__ void __miss__empty() {} // NOLINT
 
-extern "C" __global__ void __raygen__guides() { // NOLINT
+extern "C" __global__ void __raygen__guide() { // NOLINT
     std::uint32_t pathIndex{};
     while (claimCameraPath(pathIndex))
         traceGuides(pathIndex);

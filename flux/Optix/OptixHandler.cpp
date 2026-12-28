@@ -18,9 +18,9 @@
 #include "flux/Optix/OptixContext.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixLaunchParams.h"
-#include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixPathTable.h"
 #include "flux/Optix/OptixProgram.h"
+#include "flux/Optix/OptixRaygenModule.h"
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/Camera.h"
@@ -43,7 +43,7 @@ struct OptixHandler::pImpl final {
 public:
     pImpl(
         OptixDeviceSession const &session, Ref<Context> hostContext,
-        std::span<char const> megaKernelIR
+        std::span<char const> pathRaygenIR
     );
 
     Ref<Context> context;
@@ -95,10 +95,10 @@ public:
 
 OptixHandler::pImpl::pImpl(
     OptixDeviceSession const &borrowedSession, Ref<Context> hostContext,
-    std::span<char const> megaKernelIR
+    std::span<char const> pathRaygenIR
 )
     : context(requireContext(std::move(hostContext))), session(borrowedSession),
-      optixContext(*context, session.get(), deletionQueue, session.getMemoryPool(), megaKernelIR) {
+      optixContext(*context, session.get(), deletionQueue, session.getMemoryPool(), pathRaygenIR) {
     sync();
 }
 
@@ -125,10 +125,10 @@ void OptixHandler::pImpl::sync() {
 }
 
 OptixHandler::OptixHandler(
-    OptixDeviceSession const &session, Ref<Context> context, std::span<char const> megaKernelIR
+    OptixDeviceSession const &session, Ref<Context> context, std::span<char const> pathRaygenIR
 ) {
     CudaContextGuard const guard(session.getPrimaryContext());
-    pImpl_ = std::make_unique<pImpl>(session, std::move(context), megaKernelIR);
+    pImpl_ = std::make_unique<pImpl>(session, std::move(context), pathRaygenIR);
 }
 
 OptixHandler::~OptixHandler() {
@@ -204,7 +204,7 @@ void OptixHandler::pImpl::launch(
     };
 
     auto const pathCount = batch.getPathCount();
-    if (!program.getMegaKernelModuleSpec().canSuspend) {
+    if (!program.getRaygenModuleSpec().canSuspend) {
         enqueue(computeLaunchSize(pathCount), {});
         return;
     }
@@ -253,7 +253,7 @@ OptixLaunchParams OptixHandler::pImpl::makeLaunchParams(
     OptixProgram const &program, Camera const &camera, OptixBatchParams const &batch,
     unsigned long long *nextCameraPath, OptixLaunchParams::SurfaceHits const &surfaceHits
 ) const {
-    auto const &spec = program.getMegaKernelModuleSpec();
+    auto const &spec = program.getRaygenModuleSpec();
 
     // Without color, a path ends at its primary hit, which supplies the depth and the IDs. The
     // guide program still follows a path up to the depth limit.

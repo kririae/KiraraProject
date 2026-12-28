@@ -10,8 +10,8 @@
 
 #include "flux/Core/Logging.h"
 #include "flux/Optix/CudaUtils.h"
-#include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixRayQueryStubs.h"
+#include "flux/Optix/OptixRaygenModule.h"
 #include "flux/Optix/OptixUtils.h"
 #include "kira/Anyhow.h"
 
@@ -58,11 +58,11 @@ tryCreateRaygenContext(detail::RayQueryExtensionSupport const &support) {
     return nullptr;
 }
 
-/// \brief Estimates how many megakernel threads \p properties keeps resident.
+/// \brief Estimates how many raygen threads \p properties keeps resident.
 [[nodiscard]] std::uint32_t estimateResidentThreads(cudaDeviceProp const &properties) noexcept {
     auto const perSM = std::min(
         properties.maxThreadsPerMultiProcessor,
-        static_cast<int>(properties.regsPerMultiprocessor / megakernelMaxRegisterCount)
+        static_cast<int>(properties.regsPerMultiprocessor / raygenMaxRegisterCount)
     );
     return static_cast<std::uint32_t>(properties.multiProcessorCount) *
            static_cast<std::uint32_t>(std::max(perSM, 1));

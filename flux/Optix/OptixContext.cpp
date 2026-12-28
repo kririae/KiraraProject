@@ -23,9 +23,9 @@
 #include "flux/Optix/OptixIas.h"
 #include "flux/Optix/OptixImageTexturePool.h"
 #include "flux/Optix/OptixLightSampler.h"
-#include "flux/Optix/OptixMegaKernelIR.h"
-#include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixProgram.h"
+#include "flux/Optix/OptixRaygenIR.h"
+#include "flux/Optix/OptixRaygenModule.h"
 #include "flux/Optix/OptixSbt.h"
 #include "flux/Optix/OptixShaderBinding.h"
 #include "flux/Optix/OptixShaderPool.h"
@@ -51,7 +51,7 @@ struct CompileStats {
     /// The wall time to compile the shaders and build their modules.
     std::chrono::nanoseconds shaderTime{};
 
-    std::chrono::nanoseconds megaKernelModuleTime{};
+    std::chrono::nanoseconds raygenModuleTime{};
 
     /// Absent if the sync linked no pipeline.
     std::optional<std::chrono::nanoseconds> linkTime;
@@ -96,12 +96,11 @@ void CompileStats::log() const {
         "\tSlang, summed (ms)         : {:>8.1f}\n"
         "\tNVRTC, summed (ms)         : {:>8.1f}\n"
         "\tshader module, summed (ms) : {:>8.1f}\n"
-        "\tmegakernel module (ms)     : {:>8.1f}\n"
+        "\traygen module (ms)         : {:>8.1f}\n"
         "\tlink (ms)                  : {:>8.1f}",
-        shaders.size(), liveShaderCount,
-        toMilliseconds(shaderTime + megaKernelModuleTime + *linkTime), toMilliseconds(slangTime),
-        toMilliseconds(nvrtcTime), toMilliseconds(moduleTime), toMilliseconds(megaKernelModuleTime),
-        toMilliseconds(*linkTime)
+        shaders.size(), liveShaderCount, toMilliseconds(shaderTime + raygenModuleTime + *linkTime),
+        toMilliseconds(slangTime), toMilliseconds(nvrtcTime), toMilliseconds(moduleTime),
+        toMilliseconds(raygenModuleTime), toMilliseconds(*linkTime)
     );
 }
 } // namespace
@@ -110,11 +109,11 @@ struct OptixContext::pImpl final : private CudaStreamMixin {
 public:
     pImpl(
         Context &context, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-        cudaMemPool_t memoryPool, std::span<char const> megaKernelIR
+        cudaMemPool_t memoryPool, std::span<char const> pathRaygenIR
     )
         : CudaStreamMixin(deletionQueue.getStream()), context(context),
           deviceContext(deviceContext), deletionQueue(deletionQueue), memoryPool(memoryPool),
-          megaKernelIR(megaKernelIR) {}
+          pathRaygenIR(pathRaygenIR) {}
 
     ~pImpl() {
         // Work on the stream may still use the texture objects and programs, and they are not
@@ -184,10 +183,10 @@ public:
 
     void syncPrograms(CompileStats &stats);
 
-    std::span<char const> megaKernelIR;
-    std::shared_ptr<OptixMegaKernelModule const> pathModule;
+    std::span<char const> pathRaygenIR;
+    std::shared_ptr<OptixRaygenModule const> pathModule;
     std::unique_ptr<OptixProgram> pathProgram;
-    std::shared_ptr<OptixMegaKernelModule const> guideModule;
+    std::shared_ptr<OptixRaygenModule const> guideModule;
     std::unique_ptr<OptixProgram> guideProgram;
 
 public:
@@ -206,10 +205,10 @@ public:
 
 OptixContext::OptixContext(
     Context &context, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-    cudaMemPool_t memoryPool, std::span<char const> megaKernelIR
+    cudaMemPool_t memoryPool, std::span<char const> pathRaygenIR
 )
     : pImpl_(
-          std::make_unique<pImpl>(context, deviceContext, deletionQueue, memoryPool, megaKernelIR)
+          std::make_unique<pImpl>(context, deviceContext, deletionQueue, memoryPool, pathRaygenIR)
       ) {}
 
 OptixContext::~OptixContext() = default;
@@ -401,7 +400,7 @@ void OptixContext::pImpl::syncShaders(CompileStats &stats) {
 }
 
 void OptixContext::pImpl::syncPrograms(CompileStats &stats) {
-    auto const spec = OptixMegaKernelModule::makeSpec(context);
+    auto const spec = OptixRaygenModule::makeSpec(context);
     auto const getModules = [&](std::vector<std::size_t> const &ids) {
         std::vector<std::shared_ptr<OptixShaderModule const>> modules;
         modules.reserve(ids.size());
@@ -423,8 +422,8 @@ void OptixContext::pImpl::syncPrograms(CompileStats &stats) {
     if (!pathModule || pathModule->getSpec() != spec) {
         guideModule.reset();
         auto const start = std::chrono::steady_clock::now();
-        pathModule = std::make_shared<OptixMegaKernelModule>(deviceContext, megaKernelIR, spec);
-        stats.megaKernelModuleTime = std::chrono::steady_clock::now() - start;
+        pathModule = std::make_shared<OptixRaygenModule>(deviceContext, pathRaygenIR, spec);
+        stats.raygenModuleTime = std::chrono::steady_clock::now() - start;
     }
     auto const start = std::chrono::steady_clock::now();
     pathProgram = std::make_unique<OptixProgram>(
@@ -443,8 +442,8 @@ OptixProgram const &OptixContext::getGuideProgram() {
         auto spec = pImpl_->pathModule->getSpec();
         spec.raygen = OptixRaygen::Guide;
         spec.canSuspend = false;
-        pImpl_->guideModule = std::make_shared<OptixMegaKernelModule>(
-            pImpl_->deviceContext, getOptixGuideKernelIR(), spec
+        pImpl_->guideModule = std::make_shared<OptixRaygenModule>(
+            pImpl_->deviceContext, getOptixGuideRaygenIR(), spec
         );
     }
     pImpl_->guideProgram = std::make_unique<OptixProgram>(

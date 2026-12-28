@@ -6,7 +6,7 @@
 
 #include "flux/Core/Object.h"
 #include "flux/Core/RenderStats.h"
-#include "flux/Optix/OptixMegaKernelIR.h"
+#include "flux/Optix/OptixRaygenIR.h"
 
 namespace flux {
 class Camera;
@@ -28,7 +28,7 @@ class OptixHandler final : private Noncopyable {
 public:
     /// \brief Creates a handler and builds its OptiX scene.
     ///
-    /// \p megaKernelIR is the OptiX IR of the megakernel, which must outlive the handler.
+    /// \p pathRaygenIR is the OptiX IR of the path raygen program, which must outlive the handler.
     ///
     /// \pre \p session outlives the handler.
     /// \pre \p context is not null.
@@ -36,7 +36,7 @@ public:
     /// fails.
     OptixHandler(
         OptixDeviceSession const &session, Ref<Context> context,
-        std::span<char const> megaKernelIR = getOptixMegaKernelIR()
+        std::span<char const> pathRaygenIR = getOptixPathRaygenIR()
     );
 
     ~OptixHandler();

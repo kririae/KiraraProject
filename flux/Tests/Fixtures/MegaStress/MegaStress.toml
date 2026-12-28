@@ -1,4 +1,4 @@
-# Stress scene covering every OptiX megakernel specialization axis in one render:
+# Stress scene covering every OptiX raygen specialization axis in one render:
 # Sobol sampler, light tree, Diffuse + Principled + MaterialX Shader BSDFs,
 # built-in Constant + MaterialX Shader EDFs, shader execution reordering,
 # and environment map.

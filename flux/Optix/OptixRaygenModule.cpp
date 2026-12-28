@@ -1,4 +1,4 @@
-#include "flux/Optix/OptixMegaKernelModule.h"
+#include "flux/Optix/OptixRaygenModule.h"
 
 #include <optix_stubs.h>
 
@@ -16,23 +16,23 @@
 
 namespace flux {
 
-OptixMegaKernelModule::OptixMegaKernelModule(
-    OptixDeviceContext deviceContext, std::span<char const> ir, OptixMegaKernelModuleSpec spec
+OptixRaygenModule::OptixRaygenModule(
+    OptixDeviceContext deviceContext, std::span<char const> ir, OptixRaygenModuleSpec spec
 )
-    : OptixMegaKernelModule(EmptyState{}, deviceContext, spec) {
+    : OptixRaygenModule(EmptyState{}, deviceContext, spec) {
     if (!deviceContext_)
-        throw kira::Anyhow("OptixMegaKernelModule: device context must not be null");
+        throw kira::Anyhow("OptixRaygenModule: device context must not be null");
 
     buildModule(ir);
     buildProgramGroups();
 }
 
-OptixMegaKernelModule::OptixMegaKernelModule(
-    EmptyState, OptixDeviceContext deviceContext, OptixMegaKernelModuleSpec spec
+OptixRaygenModule::OptixRaygenModule(
+    EmptyState, OptixDeviceContext deviceContext, OptixRaygenModuleSpec spec
 ) noexcept
     : deviceContext_(deviceContext), spec_(spec) {}
 
-OptixMegaKernelModule::~OptixMegaKernelModule() {
+OptixRaygenModule::~OptixRaygenModule() {
     for (auto program = programs_.rbegin(); program != programs_.rend(); ++program)
         if (*program)
             optixCheck<false>(optixProgramGroupDestroy(*program));
@@ -40,13 +40,13 @@ OptixMegaKernelModule::~OptixMegaKernelModule() {
         optixCheck<false>(optixModuleDestroy(module_));
 }
 
-OptixMegaKernelModuleSpec OptixMegaKernelModule::makeSpec(Context const &context) {
+OptixRaygenModuleSpec OptixRaygenModule::makeSpec(Context const &context) {
     auto const integrator = context.getActiveIntegrator();
     auto const sampler = context.getActiveSampler();
     if (!integrator)
-        throw kira::Anyhow("OptixMegaKernelModule: context has no active integrator");
+        throw kira::Anyhow("OptixRaygenModule: context has no active integrator");
     if (!sampler)
-        throw kira::Anyhow("OptixMegaKernelModule: context has no active sampler");
+        throw kira::Anyhow("OptixRaygenModule: context has no active sampler");
     auto bsdfTypes = BSDFTypeMask{};
     for (auto const &primitive : context.getObjects<Primitive>()) {
         if (!primitive->isVisible())
@@ -83,10 +83,10 @@ OptixMegaKernelModuleSpec OptixMegaKernelModule::makeSpec(Context const &context
     };
 }
 
-void OptixMegaKernelModule::buildModule(std::span<char const> ir) {
+void OptixRaygenModule::buildModule(std::span<char const> ir) {
     OptixModuleCompileOptions moduleOptions{};
-    // Keep the megakernel below the measured OptiX register-allocation cliff.
-    moduleOptions.maxRegisterCount = megakernelMaxRegisterCount;
+    // Keep the raygen module below the measured OptiX register-allocation cliff.
+    moduleOptions.maxRegisterCount = raygenMaxRegisterCount;
     moduleOptions.optLevel = OPTIX_COMPILE_OPTIMIZATION_LEVEL_3;
     moduleOptions.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
 
@@ -175,14 +175,14 @@ void OptixMegaKernelModule::buildModule(std::span<char const> ir) {
     optixCheck(result, log, logSize);
 }
 
-void OptixMegaKernelModule::buildProgramGroups() {
+void OptixRaygenModule::buildProgramGroups() {
     auto const raygen = OptixProgramGroupDesc{
         .kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN,
         .flags = OPTIX_PROGRAM_GROUP_FLAGS_NONE,
         .raygen = {
             .module = module_,
             .entryFunctionName =
-                spec_.raygen == OptixRaygen::Path ? "__raygen__megakernel" : "__raygen__guides",
+                spec_.raygen == OptixRaygen::Path ? "__raygen__path" : "__raygen__guide",
         },
     };
     programs_[raygenProgram] = createProgramGroup(deviceContext_, raygen);
@@ -192,7 +192,7 @@ void OptixMegaKernelModule::buildProgramGroups() {
         .flags = OPTIX_PROGRAM_GROUP_FLAGS_NONE,
         .miss = {
             .module = module_,
-            .entryFunctionName = "__miss__megakernel",
+            .entryFunctionName = "__miss__empty",
         },
     };
     programs_[missProgram] = createProgramGroup(deviceContext_, miss);

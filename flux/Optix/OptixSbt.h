@@ -14,7 +14,7 @@
 #include "flux/Shading/BSDF.h"
 
 namespace flux {
-class OptixMegaKernelModule;
+class OptixRaygenModule;
 
 /// \brief Owns the records for the current OptiX pipeline.
 class OptixSbt final : private Noncopyable {
@@ -25,7 +25,7 @@ public:
         : deletionQueue_(deletionQueue), records_(deletionQueue.getStream(), pool) {}
 
     /// \brief Packs callable records in pipeline slot order.
-    void build(OptixMegaKernelModule const &module, std::span<OptixProgramGroup const> callables);
+    void build(OptixRaygenModule const &module, std::span<OptixProgramGroup const> callables);
 
     /// \brief Returns the populated shader binding table.
     [[nodiscard]] OptixShaderBindingTable const &getTable() const noexcept { return table_; }

@@ -228,9 +228,9 @@ accumulateRadiance(std::uint32_t pathIndex, flux::Spectrum const &radiance) noex
 
 } // namespace
 
-extern "C" __global__ void __miss__megakernel() {} // NOLINT
+extern "C" __global__ void __miss__empty() {} // NOLINT
 
-extern "C" __global__ void __raygen__megakernel() { // NOLINT
+extern "C" __global__ void __raygen__path() { // NOLINT
     auto const &params{optixLaunchParams};
     Lane lane{};
     flux::PathState path;
