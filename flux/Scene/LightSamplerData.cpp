@@ -10,6 +10,12 @@
 #include "flux/Shading/EDF.h"
 
 namespace flux {
+namespace {
+[[nodiscard]] bool canSample(Primitive const &primitive) {
+    return primitive.isLight() && primitive.getVisibility() != RayVisibility::Camera;
+}
+} // namespace
+
 void LightSamplerData::build(
     Context const &context, float sceneRadius, std::optional<float> envMapLumIntegral,
     std::uint32_t maxSlots
@@ -18,6 +24,8 @@ void LightSamplerData::build(
 
     // Bound the cap. A larger one would break the CDF precision.
     maxSlots = std::min(maxSlots, LightDistribution::maxLightCount);
+
+    lights.types = computeLightTypes(context);
 
     // Size the arrays.
     auto const points{context.getObjects<PointLight>()};
@@ -94,7 +102,7 @@ void LightSamplerData::build(
     // Assign slots to primitives that are lights, in Context ID order. An emitter past
     // the cap stays reachable by BSDF sampling, where MIS weights it one.
     for (auto const &primitive : contextPrimitives) {
-        if (!primitive->isLight() || primitive->getVisibility() == RayVisibility::Camera)
+        if (!canSample(*primitive))
             continue;
 
         auto const index = context.getIndex<Primitive>(primitive->getContextId());
@@ -137,6 +145,7 @@ void LightSamplerData::clear() noexcept {
     lights.points.clear();
     lights.distantLights.clear();
     lights.primVolumeScales.clear();
+    lights.types = 0;
     slots.handles.clear();
     slots.cdf.clear();
     slots.bins.clear();
@@ -151,12 +160,27 @@ void LightSamplerData::clear() noexcept {
     slots.infLightBins.clear();
 }
 
+LightTypeMask LightSamplerData::computeLightTypes(Context const &context) {
+    LightTypeMask types{};
+    if (context.getActiveEnvMap())
+        types |= lightTypeBit(LightType::EnvMap);
+    if (!context.getObjects<DistantLight>().empty())
+        types |= lightTypeBit(LightType::Distant);
+    if (!context.getObjects<PointLight>().empty())
+        types |= lightTypeBit(LightType::Point);
+    if (std::ranges::any_of(context.getObjects<Primitive>(), [](auto const &primitive) {
+        return canSample(*primitive);
+    }))
+        types |= lightTypeBit(LightType::Primitive);
+    return types;
+}
+
 LightSampler LightSamplerData::getLightSampler() const noexcept {
     return {
         .handles = slots.handles.data(),
         .primSlots = slots.primSlots.data(),
         .envMapSlot = slots.envMapSlot,
-        .hasDistantLights = !lights.distantLights.empty(),
+        .lightTypes = lights.types,
         .power =
             {
                 .cdf = slots.cdf.data(),

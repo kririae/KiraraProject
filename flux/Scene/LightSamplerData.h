@@ -37,6 +37,8 @@ struct LightSamplerData final : private Noncopyable {
 
         /// Volume scale of each emitter visible to secondary rays, by primitive index.
         std::vector<float> primVolumeScales;
+
+        LightTypeMask types{};
     } lights;
 
     /// How a light is selected. A slot is a position in the selection distribution.
@@ -84,6 +86,9 @@ public:
     );
 
     void clear() noexcept;
+
+    /// \brief Returns the types of the lights in \p context that can be sampled.
+    [[nodiscard]] static LightTypeMask computeLightTypes(Context const &context);
 
     /// The result remains valid until the next \c build or \c clear.
     [[nodiscard]] LightSampler getLightSampler() const noexcept;

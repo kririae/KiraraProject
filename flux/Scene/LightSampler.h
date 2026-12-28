@@ -26,18 +26,22 @@ struct LightSampler {
     LightHandle const *handles{};
     std::uint32_t const *primSlots{};
     std::uint32_t envMapSlot{LightSamplerData::invalidSlot};
+    /// Types of the lights that can be sampled.
+    LightTypeMask lightTypes{};
     LightSamplerType type{};
-    bool isEnvMapOnly{};
-    bool hasDistantLights{};
     LightDistribution power{};
     LightDistribution infLights{};
     LightTree tree{};
     float infLightIrradiance{};
 
 public:
+    [[nodiscard]] KIRA_HOST_DEVICE bool hasLights(LightType lightType) const noexcept {
+        return (lightTypes & lightTypeBit(lightType)) != 0;
+    }
+
     [[nodiscard]] KIRA_HOST_DEVICE SampledLight
     sample(LightSamplingContext const &ctx, float u) const noexcept {
-        if (isEnvMapOnly)
+        if (lightTypes == lightTypeBit(LightType::EnvMap))
             return {.light = {.type = LightType::EnvMap}, .pmf = 1.0F};
 
         float pmfValue;
@@ -65,7 +69,7 @@ public:
 
     [[nodiscard]] KIRA_HOST_DEVICE float
     pmf(LightSamplingContext const &ctx, LightHandle light) const noexcept {
-        if (isEnvMapOnly)
+        if (lightTypes == lightTypeBit(LightType::EnvMap))
             return light.type == LightType::EnvMap ? 1.0F : 0.0F;
 
         auto slot = LightSamplerData::invalidSlot;

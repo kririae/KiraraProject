@@ -102,7 +102,7 @@ template <typename Evaluator, typename Scene>
 template <typename Evaluator, typename Scene>
 [[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE DirectLightSample sampleDirectLight(
     Scene const &scene, EDF::Dispatcher const &edfDispatcher, LightSamplingContext const &ctx,
-    float uSelect, Vec2f const &uLight, bool hasEnvMap
+    float uSelect, Vec2f const &uLight
 ) noexcept {
     auto const selected = scene.lightSampler.sample(ctx, uSelect);
     if (selected.pmf <= 0.0F)
@@ -114,7 +114,7 @@ template <typename Evaluator, typename Scene>
         sample.pdf *= selected.pmf;
         return sample;
     }
-    if (light.type == LightType::Distant && scene.lightSampler.hasDistantLights) {
+    if (light.type == LightType::Distant && scene.lightSampler.hasLights(LightType::Distant)) {
         auto sample = scene.lightSampler.table.distantLights[light.index].sampleDirect(uLight);
         sample.pdf *= selected.pmf;
         return sample;
@@ -125,7 +125,7 @@ template <typename Evaluator, typename Scene>
         sample.pdf *= selected.pmf;
         return sample;
     }
-    if (light.type == LightType::EnvMap && hasEnvMap) {
+    if (light.type == LightType::EnvMap && scene.lightSampler.hasLights(LightType::EnvMap)) {
         auto sample =
             scene.lightSampler.table.envMap->template sampleDirect<Evaluator>(ctx, uLight);
         sample.pdf *= selected.pmf;

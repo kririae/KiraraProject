@@ -9,8 +9,7 @@
 #include "flux/Optix/OptixPipelineCompileOptions.h"
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/Context.h"
-#include "flux/Scene/EnvMapLight.h"
-#include "flux/Scene/Light.h"
+#include "flux/Scene/LightSamplerData.h"
 #include "flux/Scene/Primitive.h"
 #include "kira/Anyhow.h"
 
@@ -64,22 +63,15 @@ OptixRaygenModuleSpec OptixRaygenModule::makeSpec(Context const &context) {
         if (primitive->isLight())
             edfTypes |= edfTypeBit(primitive->getEDF()->getType());
 
-    bool const hasEnvMap{context.getActiveEnvMap() != nullptr};
-    bool isEnvMapOnly{hasEnvMap && edfTypes == 0};
-    for (auto const &light : context.getObjects<Light>())
-        isEnvMapOnly &= light->getType() == LightType::EnvMap;
-
     return {
         .samplerType = sampler->getType(),
         .lightSamplerType = integrator->getLightSamplerType(),
+        .lightTypes = LightSamplerData::computeLightTypes(context),
         .bsdfTypes = bsdfTypes,
         .edfTypes = edfTypes,
         .shaderReorder = integrator->usesShaderReorder(),
         .canSuspend = integrator->usesWavefront() &&
                       (bsdfTypes & OptixLaunchParams::suspendableBSDFTypes) != 0,
-        .hasEnvMap = hasEnvMap,
-        .isEnvMapOnly = isEnvMapOnly,
-        .hasDistantLights = !context.getObjects<DistantLight>().empty(),
     };
 }
 
@@ -123,10 +115,10 @@ void OptixRaygenModule::buildModule(std::span<char const> ir) {
         OptixModuleCompileBoundValueEntry{
             .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, scene) +
                                           offsetof(OptixContext::Impl, lightSampler) +
-                                          offsetof(LightSampler, isEnvMapOnly),
-            .sizeInBytes = sizeof(spec_.isEnvMapOnly),
-            .boundValuePtr = &spec_.isEnvMapOnly,
-            .annotation = "Environment map is the only light",
+                                          offsetof(LightSampler, lightTypes),
+            .sizeInBytes = sizeof(spec_.lightTypes),
+            .boundValuePtr = &spec_.lightTypes,
+            .annotation = "Types of the lights that can be sampled",
         },
         OptixModuleCompileBoundValueEntry{
             .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, shaderReorder),
@@ -139,20 +131,6 @@ void OptixRaygenModule::buildModule(std::span<char const> ir) {
             .sizeInBytes = sizeof(spec_.canSuspend),
             .boundValuePtr = &spec_.canSuspend,
             .annotation = "Path suspension",
-        },
-        OptixModuleCompileBoundValueEntry{
-            .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, hasEnvMap),
-            .sizeInBytes = sizeof(spec_.hasEnvMap),
-            .boundValuePtr = &spec_.hasEnvMap,
-            .annotation = "Active environment map presence",
-        },
-        OptixModuleCompileBoundValueEntry{
-            .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, scene) +
-                                          offsetof(OptixContext::Impl, lightSampler) +
-                                          offsetof(LightSampler, hasDistantLights),
-            .sizeInBytes = sizeof(spec_.hasDistantLights),
-            .boundValuePtr = &spec_.hasDistantLights,
-            .annotation = "Distant light presence",
         },
     };
     moduleOptions.boundValues = boundValues.data();

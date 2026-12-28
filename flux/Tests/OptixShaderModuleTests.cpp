@@ -99,11 +99,11 @@ TEST(OptixShaderModule, TwoSourcesThatDifferOnlyByACommentLinkIntoOnePipeline) {
         device.context, flux::getOptixPathRaygenIR(),
         {.samplerType = flux::SamplerType::Independent,
          .lightSamplerType = flux::LightSamplerType::Power,
+         .lightTypes = 0,
          .bsdfTypes = 0,
          .edfTypes = 0,
          .shaderReorder = false,
-         .canSuspend = false,
-         .hasEnvMap = false}
+         .canSuspend = false}
     );
     auto const raygenModuleGroups = raygenModule.getProgramGroups();
     std::vector<OptixProgramGroup> groups{raygenModuleGroups.begin(), raygenModuleGroups.end()};

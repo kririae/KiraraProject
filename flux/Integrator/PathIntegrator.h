@@ -121,35 +121,30 @@ public:
             return 1.0F / (1.0F + ratio * ratio);
         }
 
-        /// \brief Terminates a path that escaped the scene.
-        KIRA_HOST_DEVICE void onMiss(PathState &state) const noexcept { state.active = false; }
-
         /// \brief Adds environment emission and terminates an escaped path.
         template <typename Evaluator, typename BackendContext>
         KIRA_HOST_DEVICE void
         onMiss(PathState &state, BackendContext const &backend) const noexcept {
-            auto const *envMap = backend.lightSampler.table.envMap;
-            if (!envMap || state.depth >= maxDepth) {
-                state.active = false;
+            state.active = false;
+            if (!backend.lightSampler.hasLights(LightType::EnvMap) || state.depth >= maxDepth)
                 return;
-            }
 
+            auto const &envMap{*backend.lightSampler.table.envMap};
             bool const usesMis{state.depth > 0 && !state.prevDelta};
 
             // Under MIS, both strategies read the unfiltered map.
             float const angle{usesMis ? 0.0F : state.footprint.unpack().angle()};
-            Spectrum const radiance{envMap->template eval<Evaluator>(state.rayDirection, angle)};
+            Spectrum const radiance{envMap.template eval<Evaluator>(state.rayDirection, angle)};
 
             float weight{1.0F};
             if (usesMis) {
                 float const selectPmf{backend.lightSampler.pmf(
                     state.prevLightCtx, {.type = LightType::EnvMap, .index = 0}
                 )};
-                weight = misWeight(state.prevBSDFPdf, selectPmf * envMap->pdf(state.rayDirection));
+                weight = misWeight(state.prevBSDFPdf, selectPmf * envMap.pdf(state.rayDirection));
             }
 
             state.radiance = state.radiance + state.throughput * radiance * weight;
-            state.active = false;
         }
 
         [[nodiscard]] KIRA_HOST_DEVICE bool canContinue(PathState const &state) const noexcept {
@@ -168,14 +163,12 @@ public:
         template <typename Evaluator, typename BackendContext>
         [[nodiscard]] KIRA_HOST_DEVICE DirectLightSample sampleDirectLight(
             PathState &state, BackendContext const &backend, EDF::Dispatcher const &edfDispatcher,
-            LightSamplingContext const &ctx, bool hasEnvMap
+            LightSamplingContext const &ctx
         ) const noexcept {
             auto const u = state.sampler.get3D(SampleUse::Light, state.depth);
             auto const uSelect = u.x();
             auto const uLight = Vec2f{u.y(), u.z()};
-            return flux::sampleDirectLight<Evaluator>(
-                backend, edfDispatcher, ctx, uSelect, uLight, hasEnvMap
-            );
+            return flux::sampleDirectLight<Evaluator>(backend, edfDispatcher, ctx, uSelect, uLight);
         }
 
         [[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE DirectLightCandidate

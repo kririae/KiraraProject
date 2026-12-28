@@ -163,7 +163,7 @@ private:
 
     auto const directLight = optixLaunchParams.integrator.sampleDirectLight<OptixEvaluator>(
         state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher,
-        {.position = intr.position, .normal = intr.geometricNormal}, optixLaunchParams.hasEnvMap
+        {.position = intr.position, .normal = intr.geometricNormal}
     );
 
     auto const frame = flux::Frame{intr.shadingNormal};
@@ -254,10 +254,7 @@ extern "C" __global__ void __raygen__path() { // NOLINT
             if (!mayTakePath)
                 return;
         } else if (hadRay && !hitSurface) {
-            if (params.hasEnvMap)
-                params.integrator.onMiss<OptixEvaluator>(path, params.scene);
-            else
-                params.integrator.onMiss(path);
+            params.integrator.onMiss<OptixEvaluator>(path, params.scene);
 
             // A miss has no pending shadow contribution. Its lane can resume immediately.
             if (lane.mayResume()) {

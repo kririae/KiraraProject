@@ -27,13 +27,11 @@ enum class OptixRaygen { Path, Guide };
 struct OptixRaygenModuleSpec {
     SamplerType samplerType;
     LightSamplerType lightSamplerType;
+    LightTypeMask lightTypes;
     BSDFTypeMask bsdfTypes;
     EDFTypeMask edfTypes;
     bool shaderReorder;
     bool canSuspend;
-    bool hasEnvMap;
-    bool isEnvMapOnly{};
-    bool hasDistantLights;
     OptixRaygen raygen{OptixRaygen::Path};
 
     [[nodiscard]] bool operator==(OptixRaygenModuleSpec const &) const = default;
