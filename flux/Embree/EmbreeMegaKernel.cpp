@@ -89,10 +89,10 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
 
     auto const accumGuideSamples = params.film.getGuideSampleCount(params.accumSamples);
     auto const totalGuideSamples =
-        params.film.getGuideSampleCount(params.accumSamples + params.batchSize);
+        params.film.getGuideSampleCount(params.accumSamples + params.samplesPerPixel);
     auto const guideBatchSize = totalGuideSamples - accumGuideSamples;
 
-    for (std::uint32_t batchIndex = 0; batchIndex < params.batchSize; ++batchIndex) {
+    for (std::uint32_t batchIndex = 0; batchIndex < params.samplesPerPixel; ++batchIndex) {
         auto const camera = sampleCameraRay(
             params.camera, params.sampler, pixel, params.getSampleIndex(batchIndex), resolution,
             params.targetSamples

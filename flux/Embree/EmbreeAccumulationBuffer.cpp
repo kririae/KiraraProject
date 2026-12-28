@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <type_traits>
 
@@ -27,12 +28,49 @@ EmbreeAccumulationBuffer::pImpl::pImpl(
         film.channels.template get<Channel>().data = channel.values.data();
     });
 
-    if (usesAdaptiveSampling()) {
+    if (adaptiveSampling.isEnabled() && film.hasChannel<ColorChannel>()) {
         classAColor.assign(pixelCount, Spectrum{});
         classBColor.assign(pixelCount, Spectrum{});
-        activeMask.assign(pixelCount, std::uint8_t{1U});
-        votes.assign(pixelCount, std::uint8_t{0U});
+        activePixels.emplace(spec.resolution);
     }
+}
+
+EmbreeAccumulationBuffer::pImpl::Batch
+EmbreeAccumulationBuffer::pImpl::beginBatch(std::uint32_t samplesPerPixel) {
+    auto const batch = Batch{
+        .activePixelCount = activePixelCount,
+        .accumSamples = samples,
+        .totalSamples = samples + samplesPerPixel,
+    };
+
+    clear();
+    if (batch.accumSamples != 0)
+        return batch;
+
+    clearChannels();
+    if (activePixels)
+        activePixels->activateAll();
+    return batch;
+}
+
+void EmbreeAccumulationBuffer::pImpl::endBatch(Batch const &batch) {
+    auto activeCount = batch.activePixelCount;
+    if (activePixels && shouldEvaluateAdaptiveSampling(adaptiveSampling, batch.totalSamples))
+        activeCount = activePixels->retireConverged(
+            classAColor.data(), classBColor.data(), adaptiveSampling.noiseThreshold
+        );
+
+    samples = batch.totalSamples;
+    activePixelCount = activeCount;
+}
+
+void EmbreeAccumulationBuffer::pImpl::clearChannels() {
+    storage.forEach([](auto &channel) {
+        using Channel = typename std::remove_reference_t<decltype(channel)>::ChannelType;
+        std::ranges::fill(channel.values, Channel::getClearValue());
+    });
+    std::ranges::fill(classAColor, Spectrum{});
+    std::ranges::fill(classBColor, Spectrum{});
 }
 
 FilmSpec EmbreeAccumulationBuffer::pImpl::getSpec() const noexcept {
@@ -52,7 +90,7 @@ EmbreeAccumulationBuffer::EmbreeAccumulationBuffer(
 
 EmbreeAccumulationBuffer::~EmbreeAccumulationBuffer() = default;
 
-void EmbreeAccumulationBuffer::clear() noexcept { pImpl_->reset(); }
+void EmbreeAccumulationBuffer::clear() noexcept { pImpl_->clear(); }
 
 std::uint64_t EmbreeAccumulationBuffer::getSampleCount() const noexcept { return pImpl_->samples; }
 

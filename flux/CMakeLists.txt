@@ -92,6 +92,7 @@ add_library(
     Core/Object.cpp
     Core/RenderStats.cpp
     Embree/EmbreeAccumulationBuffer.cpp
+    Embree/EmbreeActivePixels.cpp
     Embree/EmbreeContext.cpp
     Embree/EmbreeHandler.cpp
     Embree/EmbreeLightSampler.cpp
@@ -99,6 +100,7 @@ add_library(
     Integrator/PathIntegrator.cpp
     Optix/DeletionQueue.cpp
     Optix/OptixAccumulationBuffer.cu
+    Optix/OptixActivePixels.cu
     Optix/OptixComputePipeline.cpp
     Optix/OptixShaderModule.cpp
     Optix/OptixShaderPool.cpp

@@ -42,24 +42,25 @@ struct EmbreeLaunchParams {
     Spectrum *classBColor{};
 
     /// Positive number of samples assigned to each active pixel in this batch.
-    std::uint32_t batchSize;
+    std::uint32_t samplesPerPixel;
 
 public:
     /// \brief Returns the absolute sequence index for one batch element.
     ///
-    /// \pre \p batchIndex is less than \c batchSize.
+    /// \pre \p batchIndex is less than \c samplesPerPixel.
     [[nodiscard]] std::uint64_t getSampleIndex(std::uint32_t batchIndex) const noexcept {
         return accumSamples + sampleOffset + batchIndex;
     }
 
     /// \brief Returns the contribution weight for one sample in this batch.
     [[nodiscard]] float getSampleWeight() const noexcept {
-        return 1.0F / static_cast<float>(accumSamples + batchSize);
+        return 1.0F / static_cast<float>(accumSamples + samplesPerPixel);
     }
 
     /// \brief Returns the weight retained from previous batches.
     [[nodiscard]] float getAccumWeight() const noexcept {
-        return static_cast<float>(accumSamples) / static_cast<float>(accumSamples + batchSize);
+        return static_cast<float>(accumSamples) /
+               static_cast<float>(accumSamples + samplesPerPixel);
     }
 };
 

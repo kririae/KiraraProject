@@ -1,30 +1,27 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include "flux/Embree/EmbreeAccumulationBuffer.h"
+#include "flux/Embree/EmbreeActivePixels.h"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Film.h"
 #include "kira/SmallVector.h"
 
 namespace flux {
 struct EmbreeAccumulationBuffer::pImpl final {
+public:
     pImpl(FilmSpec const &spec, std::uint64_t targetSamples, AdaptiveSamplingSpec adaptiveSampling);
+
+public:
+    // Channels.
 
     /// \brief Returns the spec that \c film views.
     [[nodiscard]] FilmSpec getSpec() const noexcept;
 
     [[nodiscard]] std::uint64_t getPixelCount() const noexcept {
         return static_cast<std::uint64_t>(film.width) * static_cast<std::uint64_t>(film.height);
-    }
-
-    [[nodiscard]] bool usesAdaptiveSampling() const noexcept {
-        return adaptiveSampling.isEnabled() && film.hasChannel<ColorChannel>();
-    }
-
-    void reset() noexcept {
-        samples = 0;
-        activePixelCount = getPixelCount();
     }
 
     template <typename Channel> struct ChannelStorage {
@@ -40,35 +37,51 @@ struct EmbreeAccumulationBuffer::pImpl final {
     /// A channel is held exactly when its pointer is not null.
     Film::Impl film;
 
+public:
+    // Samples. A pixel value is the mean of the samples that the buffer counts.
+
+    /// \brief The counts of one batch.
+    struct Batch {
+        std::uint64_t activePixelCount;
+        std::uint64_t accumSamples;
+        std::uint64_t totalSamples;
+    };
+
+    /// \brief Prepares the channels for \p samplesPerPixel more samples per active pixel.
+    ///
+    /// The buffer counts no samples until \c endBatch returns.
+    [[nodiscard]] Batch beginBatch(std::uint32_t samplesPerPixel);
+
+    /// \brief Counts the samples of \p batch.
+    ///
+    /// \pre Every path of \p batch has written its sample.
+    void endBatch(Batch const &batch);
+
+    void clear() noexcept {
+        samples = 0;
+        activePixelCount = getPixelCount();
+    }
+
+    void clearChannels();
+
     /// Number of samples completed by the accumulation.
     std::uint64_t samples{};
 
     /// Planned samples per pixel for this accumulation, or 0 if unknown.
     std::uint64_t targetSamples{};
 
+    /// Number of pixels still receiving samples.
+    std::uint64_t activePixelCount{};
+
+public:
+    // Adaptive sampling. It runs if and only if activePixels holds a value.
+
     AdaptiveSamplingSpec adaptiveSampling{};
 
-    /// Number of pixels still receiving samples.
-    std::uint64_t activePixelCount{0};
-
-    /// Per-pixel Class A color sum divided by the pixel's sample count.
-    ///
-    /// Empty unless \c usesAdaptiveSampling holds.
+    /// The two halves of the color channel, or empty when adaptive sampling does not run.
     kira::SmallVector<Spectrum, 0> classAColor;
-
-    /// Per-pixel Class B color sum divided by the pixel's sample count.
-    ///
-    /// Empty unless \c usesAdaptiveSampling holds.
     kira::SmallVector<Spectrum, 0> classBColor;
 
-    /// Per-pixel active flags (1 = active, 0 = retired).
-    ///
-    /// Empty unless \c usesAdaptiveSampling holds.
-    kira::SmallVector<std::uint8_t, 0> activeMask;
-
-    /// Scratch buffer for per-pixel unconverged votes before dilation.
-    ///
-    /// Empty unless \c usesAdaptiveSampling holds.
-    kira::SmallVector<std::uint8_t, 0> votes;
+    std::optional<EmbreeActivePixels> activePixels;
 };
 } // namespace flux
