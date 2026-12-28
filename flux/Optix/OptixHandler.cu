@@ -107,8 +107,8 @@ struct OptixHandler::pImpl final {
     PathIntegrator::Impl integrator;
     DeviceBuffer<OptixLaunchParams> launchParams{getStream(), session.getMemoryPool()};
 
-    /// \brief Counts camera claim attempts after the initial lane assignment.
-    DeviceBuffer<std::uint32_t> nextLaunchPath{getStream(), session.getMemoryPool()};
+    /// \brief Counts the attempts of the lanes to claim a camera path.
+    DeviceBuffer<unsigned long long> nextCameraPath{getStream(), session.getMemoryPool()};
     CudaStreamTimer timer{getStream()};
 
     /// Threads to launch as a multiple of the estimated resident thread count.
@@ -124,7 +124,7 @@ OptixHandler::pImpl::pImpl(
     : context(requireContext(std::move(hostContext))), session(borrowedSession),
       cudaContextGuard(std::in_place, session.getPrimaryContext()),
       optixContext(*context, session.get(), deletionQueue, session.getMemoryPool(), megaKernelIr) {
-    nextLaunchPath.resize(1);
+    nextCameraPath.resize(1);
     sync();
     cudaContextGuard.reset();
 }
@@ -177,19 +177,11 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
     auto const pool{session.getMemoryPool()};
 
     auto const capacity{std::min(params.activePathCount, wavefrontCapacity)};
-    DeviceBuffer<unsigned long long> nextCameraPath{stream, pool};
-    if (capacity < params.activePathCount) {
-        nextCameraPath.resize(1);
-        nextCameraPath.zero();
-        params.nextCameraPath = nextCameraPath.data();
-        params.nextLaunchPath = nullptr;
-    } else {
-        nextLaunchPath.zero();
-    }
+    bool hasCameraPaths{capacity < params.activePathCount};
 
     auto const launch = [&](OptixPathTable &output, std::uint32_t workItems) {
         auto const width{getLaunchSize(workItems)};
-        bool const drain{params.nextInputSlot && !params.nextCameraPath && width == workItems};
+        bool const drain{params.nextInputSlot && !hasCameraPaths && width == workItems};
         params.suspendedPaths = drain ? OptixPathTable::Impl{} : output.getImpl();
         if (drain)
             params.outputKeys = nullptr;
@@ -204,7 +196,7 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
         auto const count{output.getCount()};
         deletionQueue.deleteFinished();
         if (count < capacity)
-            params.nextCameraPath = nullptr;
+            hasCameraPaths = false;
         return count;
     };
 
@@ -248,7 +240,6 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
     };
 
     // (3) Resume
-    params.nextLaunchPath = nullptr;
     params.nextInputSlot = nextInputSlot.data();
     auto *input{&first};
     auto *output{&second};
@@ -312,7 +303,6 @@ RenderStats OptixHandler::pImpl::render(
             .accumSamples = batch.accumSamples,
             .sampleOffset = sampleOffset,
             .targetSamples = buffer.targetSamples,
-            .nextLaunchPath = nextLaunchPath.data(),
             .classAColor = batch.classAColor,
             .activePixels = batch.activePixels,
             .film = batch.film,
@@ -322,12 +312,13 @@ RenderStats OptixHandler::pImpl::render(
             .shaderReorder = spec.shaderReorder,
             .canSuspend = spec.canSuspend,
             .hasEnvMap = spec.hasEnvMap,
+            .nextCameraPath = nextCameraPath.data(),
         };
 
+        nextCameraPath.zero();
         if (params.canSuspend)
             return renderWavefront(program, params);
 
-        nextLaunchPath.zero();
         launchParams.copyFromHost({&params, 1}, deletionQueue);
         program.launch(
             getStream(), devicePointer(launchParams.data()), sizeof(params),

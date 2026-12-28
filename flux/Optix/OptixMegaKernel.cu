@@ -54,43 +54,18 @@ getSortKey(flux::OptixContext::Impl::Hit const &hit) noexcept {
 /// A retired lane cannot claim another path.
 class PathScheduler {
 public:
-    enum class Phase { Initial, Running, Idle, Retired };
+    enum class Phase { Idle, Running, Retired };
 
     /// \brief Returns true only when the lane acquires a new camera path.
     /// A lane that already owns a path keeps it and returns false.
     [[nodiscard]] KIRA_DEVICE bool tryClaimCameraPath() noexcept {
-        auto const &params{optixLaunchParams};
-        if (hasPath() || phase_ == Phase::Retired)
+        // Retiring all lanes takes a full table. Until every input hit has an owner,
+        // the claimed hits alone cannot fill it.
+        if (hasPath() || phase_ == Phase::Retired || canResume())
+            return false;
+        if (!claimCameraPath(pathIndex_))
             return false;
 
-        if (params.canSuspend && params.nextCameraPath) {
-            // Retiring all lanes takes a full table. Until every input hit has an owner,
-            // the claimed hits alone cannot fill it.
-            if (canResume())
-                return false;
-
-            auto const ticket{atomicAdd(params.nextCameraPath, 1ULL)};
-            if (ticket >= params.activePathCount)
-                return false;
-
-            auto const slot{static_cast<std::uint32_t>(ticket)};
-            pathIndex_ = params.activePixels ? params.getActivePathIndex(slot) : slot;
-            phase_ = Phase::Running;
-            return true;
-        }
-
-        if (!params.nextLaunchPath)
-            return false;
-
-        auto slot{optixGetLaunchIndex().x};
-        if (phase_ != Phase::Initial) {
-            auto const width{optixGetLaunchDimensions().x};
-            auto const claimed{atomicAdd(params.nextLaunchPath, 1U)};
-            if (claimed >= params.activePathCount - width)
-                return false;
-            slot = width + claimed;
-        }
-        pathIndex_ = params.getCameraPathIndex(slot);
         phase_ = Phase::Running;
         return true;
     }
@@ -151,7 +126,7 @@ public:
     KIRA_DEVICE void releasePath() noexcept { phase_ = Phase::Idle; }
 
 private:
-    Phase phase_{Phase::Initial};
+    Phase phase_{Phase::Idle};
     bool inputExhausted_{};
     std::uint32_t pathIndex_{};
 };
@@ -300,7 +275,7 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
         // (4) Resumption
         if (!scheduler.hasPath()) {
             hitSurface = scheduler.tryResume(path, hit);
-            if (!hadRay && !hitSurface && !params.nextCameraPath)
+            if (!hadRay && !hitSurface && !mayHaveCameraPath())
                 return;
         }
 
