@@ -6,11 +6,11 @@
 #include <vector>
 
 #include "flux/Core/Object.h"
+#include "flux/Optix/CudaTextureObject.h"
 #include "flux/Optix/DeletionQueue.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixImagePool.h"
 #include "flux/Optix/OptixImageTexture.h"
-#include "flux/Optix/OptixTextureObject.h"
 
 namespace flux {
 class Context;
