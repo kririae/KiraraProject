@@ -111,8 +111,6 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
             if (!params.scene.intersect(traced, hit, state.visibility)) {
                 if (writesColor)
                     params.integrator.onMiss<EmbreeEvaluator>(state, params.scene);
-                else
-                    params.integrator.onMiss(state);
                 break;
             }
 
@@ -136,8 +134,7 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
 
             auto const directLight = params.integrator.sampleDirectLight<EmbreeEvaluator>(
                 state, params.scene, edfDispatcher,
-                {.position = intr.position, .normal = intr.geometricNormal},
-                params.scene.lightSampler.table.envMap != nullptr
+                {.position = intr.position, .normal = intr.geometricNormal}
             );
 
             auto candidate = DirectLightCandidate{};

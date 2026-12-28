@@ -193,7 +193,7 @@ LightSampler OptixLightSampler::getImpl() const noexcept {
         .handles = handles_.data(),
         .primSlots = primSlots_.data(),
         .envMapSlot = table_.slots.envMapSlot,
-        .hasDistantLights = !table_.lights.distantLights.empty(),
+        .lightTypes = table_.lights.types,
         .power =
             {
                 .cdf = cdf_.data(),

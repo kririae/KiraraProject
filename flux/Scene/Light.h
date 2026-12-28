@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "flux/Core/EnumFlags.h"
@@ -20,6 +21,17 @@ enum class LightType : std::uint8_t {
     Distant,
     Count,
 };
+
+/// \brief Bit mask of concrete light implementations.
+using LightTypeMask = std::uint32_t;
+
+static_assert(
+    static_cast<std::uint8_t>(LightType::Count) < std::numeric_limits<LightTypeMask>::digits
+);
+
+[[nodiscard]] constexpr LightTypeMask lightTypeBit(LightType type) noexcept {
+    return LightTypeMask{1} << static_cast<std::uint8_t>(type);
+}
 
 /// \brief Identifies one concrete light in a backend scene.
 struct LightHandle {

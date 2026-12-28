@@ -54,9 +54,6 @@ public:
     BSDF::Dispatcher bsdfDispatcher;
     EDF::Dispatcher edfDispatcher;
 
-    /// Whether the scene has an active environment map.
-    bool hasEnvMap;
-
     /// Whether radiance traversal uses shader execution reordering.
     bool shaderReorder;
 

@@ -270,7 +270,6 @@ OptixLaunchParams OptixHandler::pImpl::makeLaunchParams(
         .integrator = launchIntegrator,
         .bsdfDispatcher = {.types = spec.bsdfTypes},
         .edfDispatcher = {.types = spec.edfTypes},
-        .hasEnvMap = spec.hasEnvMap,
         .shaderReorder = spec.shaderReorder,
         .canSuspend = spec.canSuspend,
         .batch = batch,
