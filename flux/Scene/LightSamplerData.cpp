@@ -1,4 +1,4 @@
-#include "flux/Scene/LightTableData.h"
+#include "flux/Scene/LightSamplerData.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -10,7 +10,7 @@
 #include "flux/Shading/EDF.h"
 
 namespace flux {
-void LightTableData::build(
+void LightSamplerData::build(
     Context const &context, float sceneRadius, std::optional<float> envMapLumIntegral,
     std::uint32_t maxSlots
 ) {
@@ -113,7 +113,7 @@ void LightTableData::build(
     // Report lights past the cap.
     if (numDropped > 0)
         LogWarn(
-            "LightTableData: {} lights exceed the limit of {} and cannot be sampled directly",
+            "LightSamplerData: {} lights exceed the limit of {} and cannot be sampled directly",
             numDropped, maxSlots
         );
 
@@ -133,7 +133,7 @@ void LightTableData::build(
         slots.tree = buildLightTree(boundedLights);
 }
 
-void LightTableData::clear() noexcept {
+void LightSamplerData::clear() noexcept {
     lights.points.clear();
     lights.distantLights.clear();
     lights.primVolumeScales.clear();
@@ -151,7 +151,7 @@ void LightTableData::clear() noexcept {
     slots.infLightBins.clear();
 }
 
-LightSampler LightTableData::getLightSampler() const noexcept {
+LightSampler LightSamplerData::getLightSampler() const noexcept {
     return {
         .handles = slots.handles.data(),
         .primSlots = slots.primSlots.data(),

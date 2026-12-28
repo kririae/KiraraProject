@@ -133,7 +133,7 @@ add_library(
     Scene/Film.cpp
     Scene/Geometry.cpp
     Scene/Light.cpp
-    Scene/LightTableData.cpp
+    Scene/LightSamplerData.cpp
     Scene/Primitive.cpp
     Scene/RenderObject.cpp
     Scene/SceneTableData.cpp

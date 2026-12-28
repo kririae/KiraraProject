@@ -5,7 +5,7 @@
 #include "flux/Core/Object.h"
 #include "flux/Embree/EmbreeImageTexturePool.h"
 #include "flux/Scene/LightSampler.h"
-#include "flux/Scene/LightTableData.h"
+#include "flux/Scene/LightSamplerData.h"
 #include "kira/SmallVector.h"
 
 namespace flux {
@@ -29,7 +29,7 @@ private:
     [[nodiscard]] float
     buildEnvMap(EnvMapLight const &envMap, EmbreeImageTexturePool::Impl imageTextures);
 
-    LightTableData tableData_;
+    LightSamplerData tableData_;
     kira::SmallVector<float, 0> envMapCDF_;
     kira::SmallVector<float, 0> envMapRows_;
     std::optional<EnvMapLight::Impl> envMap_;

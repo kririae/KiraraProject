@@ -9,7 +9,7 @@
 #include "flux/Sampling/LightDistribution.h"
 #include "flux/Sampling/LightTree.h"
 #include "flux/Scene/Light.h"
-#include "flux/Scene/LightTableData.h"
+#include "flux/Scene/LightSamplerData.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -25,7 +25,7 @@ struct LightSampler {
 
     LightHandle const *handles{};
     std::uint32_t const *primSlots{};
-    std::uint32_t envMapSlot{LightTableData::invalidSlot};
+    std::uint32_t envMapSlot{LightSamplerData::invalidSlot};
     LightSamplerType type{};
     bool isEnvMapOnly{};
     bool hasDistantLights{};
@@ -42,7 +42,7 @@ public:
 
         float pmfValue;
         float remapped;
-        auto slot = LightTableData::invalidSlot;
+        auto slot = LightSamplerData::invalidSlot;
         if (type == LightSamplerType::Power) {
             slot = power.sample(u, pmfValue, remapped);
         } else {
@@ -68,7 +68,7 @@ public:
         if (isEnvMapOnly)
             return light.type == LightType::EnvMap ? 1.0F : 0.0F;
 
-        auto slot = LightTableData::invalidSlot;
+        auto slot = LightSamplerData::invalidSlot;
         if (light.type == LightType::Primitive)
             slot = primSlots[light.index];
         else if (light.type == LightType::EnvMap)
