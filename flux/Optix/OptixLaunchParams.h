@@ -16,7 +16,7 @@
 
 namespace flux {
 /// \brief The pixel and the sequence index of one path.
-struct OptixLaunchSample {
+struct OptixPathSample {
     /// Pixel receiving this sample.
     Vec2u pixel;
 
@@ -139,8 +139,8 @@ public:
     ///
     /// \pre The film dimensions are nonzero.
     /// \pre \p pathIndex is smaller than the number of pixels times the samples of the batch.
-    [[nodiscard]] KIRA_DEVICE OptixLaunchSample
-    getLaunchSample(std::uint32_t pathIndex) const noexcept {
+    [[nodiscard]] KIRA_DEVICE OptixPathSample
+    getPathSample(std::uint32_t pathIndex) const noexcept {
         auto const pixelCount = batch.film.width * batch.film.height;
         auto const sample = pathIndex / pixelCount;
         auto const pixelIndex = pathIndex % pixelCount;
@@ -153,8 +153,8 @@ public:
     }
 };
 
-static_assert(std::is_standard_layout_v<OptixLaunchSample>);
-static_assert(std::is_trivially_copyable_v<OptixLaunchSample>);
+static_assert(std::is_standard_layout_v<OptixPathSample>);
+static_assert(std::is_trivially_copyable_v<OptixPathSample>);
 static_assert(std::is_standard_layout_v<OptixLaunchParams>);
 static_assert(std::is_trivially_copyable_v<OptixLaunchParams>);
 static_assert(offsetof(OptixLaunchParams, callable) == 0);

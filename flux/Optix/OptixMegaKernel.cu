@@ -147,7 +147,7 @@ private:
         state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher, primitive, isect, wo
     );
     if (isPrimary) {
-        auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
+        auto const sample = optixLaunchParams.getPathSample(pathIndex);
         auto const depth = optixLaunchParams.camera.getDepth(isect.position);
         optixLaunchParams.batch.film.accumulate<flux::DepthChannel>(
             sample.pixel, flux::Vec2f{depth, 1.0F} * sampleWeight
@@ -211,7 +211,7 @@ private:
 
 KIRA_DEVICE __forceinline__ void
 accumulateRadiance(std::uint32_t pathIndex, flux::Spectrum const &radiance) noexcept {
-    auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
+    auto const sample = optixLaunchParams.getPathSample(pathIndex);
     flux::Spectrum *colorTarget{
         optixLaunchParams.batch.film.channels.get<flux::ColorChannel>().data
     };

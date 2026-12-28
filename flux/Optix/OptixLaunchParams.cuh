@@ -10,7 +10,7 @@ __constant__ flux::OptixLaunchParams optixLaunchParams{};
 namespace {
 [[nodiscard]] KIRA_DEVICE __forceinline__ flux::CameraRaySample
 sampleCameraRay(std::uint32_t pathIndex) noexcept {
-    auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
+    auto const sample = optixLaunchParams.getPathSample(pathIndex);
     auto const resolution =
         flux::Vec2u{optixLaunchParams.batch.film.width, optixLaunchParams.batch.film.height};
     return flux::sampleCameraRay(
