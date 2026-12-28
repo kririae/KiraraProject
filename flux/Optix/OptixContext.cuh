@@ -20,18 +20,21 @@ KIRA_DEVICE inline bool OptixContext::Impl::intersect(
     Ray const &ray, Hit &hit, bool shaderReorder, unsigned int mask
 ) const noexcept {
 #if defined(FLUX_USE_RAY_QUERY)
-    if (!traversable || mask == 0U)
-        return false;
+    bool hasHit{false};
+    std::uint32_t primitiveIndex{};
+    if (traversable && mask != 0U) {
+        auto query{optix::RayQuery::trace(
+            traversable, ray, mask,
+            OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT
+        )};
+        while (query.proceed()) {}
 
-    auto query{optix::RayQuery::trace(
-        traversable, ray, mask, OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT
-    )};
-    while (query.proceed()) {}
-    if (!query.hasCommittedHit())
-        return false;
-
-    std::uint32_t const primitiveIndex{query.getCommittedInstanceId()};
-    hit.preliminary = query.getCommittedIntersection();
+        hasHit = query.hasCommittedHit();
+        if (hasHit) {
+            primitiveIndex = query.getCommittedInstanceId();
+            hit.preliminary = query.getCommittedIntersection();
+        }
+    }
 #else
     // A branch around a traversal would give every continuation its own copy of the loop.
     // clang-format off
@@ -50,18 +53,26 @@ KIRA_DEVICE inline bool OptixContext::Impl::intersect(
         /* missSbtIndex =    */ 0);
     // clang-format on
 
-    if (!optixHitObjectIsHit())
-        return false;
-
-    std::uint32_t const primitiveIndex{optixHitObjectGetInstanceId()};
+    bool const hasHit{optixHitObjectIsHit()};
+    std::uint32_t const primitiveIndex{hasHit ? optixHitObjectGetInstanceId() : 0U};
 #endif
-    auto const &primitive = table.getPrimitive(primitiveIndex);
 
     if (shaderReorder) {
-        // Sort by the SBT record, then by the slot of a shader BSDF. Every other hit hints 0.
-        auto const hint = primitive.hasBSDF() ? getShaderBSDFSlot(primitive.getBSDFIndex()) : 0U;
+        // A miss reorders too. A branch around a reorder would also give every continuation its own
+        // copy of the loop.
+        //
+        // Sort by the SBT record, then by the slot of a shader BSDF. Everything else hints 0.
+        unsigned int hint{0U};
+        if (hasHit) {
+            auto const &primitive = table.getPrimitive(primitiveIndex);
+            if (primitive.hasBSDF())
+                hint = getShaderBSDFSlot(primitive.getBSDFIndex());
+        }
         optixReorder(hint, shaderBSDFSlotBits);
     }
+
+    if (!hasHit)
+        return false;
 
 #if !defined(FLUX_USE_RAY_QUERY)
     auto const barycentrics = optixHitObjectGetTriangleBarycentrics();
