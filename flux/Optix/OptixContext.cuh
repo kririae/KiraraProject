@@ -8,7 +8,7 @@
 #include "flux/Optix/OptixContext.h"
 #include "flux/Optix/OptixInteraction.cuh"
 #include "flux/Scene/GeometryImpl.h"
-#include "flux/Scene/LightSamplingImpl.h"
+#include "flux/Scene/LightSampling.h"
 #include "flux/Shading/EDF.h"
 
 #if defined(FLUX_USE_RAY_QUERY)

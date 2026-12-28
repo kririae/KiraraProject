@@ -13,7 +13,7 @@
 #include "flux/Embree/EmbreeUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/GeometryImpl.h"
-#include "flux/Scene/LightSamplingImpl.h"
+#include "flux/Scene/LightSampling.h"
 #include "flux/Scene/TriangleMeshImpl.h"
 #include "flux/Shading/EDF.h"
 #include "kira/Anyhow.h"
