@@ -46,7 +46,7 @@ extern "C" __global__ void __raygen__guides() { // NOLINT
     while (true) {
         traceGuides(params.getCameraPathIndex(slot));
 
-        auto const claimed = atomicAdd(params.nextChunk, 1U);
+        auto const claimed = atomicAdd(params.nextLaunchPath, 1U);
         if (claimed >= params.activePathCount - width)
             return;
         slot = width + claimed;

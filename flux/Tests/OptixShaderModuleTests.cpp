@@ -102,8 +102,7 @@ TEST(OptixShaderModule, TwoSourcesThatDifferOnlyByACommentLinkIntoOnePipeline) {
          .edfTypes = 0,
          .shaderReorder = false,
          .canSuspend = false,
-         .hasEnvMap = false,
-         .chunkSize = 1}
+         .hasEnvMap = false}
     );
     auto const megaKernelGroups = megaKernel.getProgramGroups();
     std::vector<OptixProgramGroup> groups{megaKernelGroups.begin(), megaKernelGroups.end()};

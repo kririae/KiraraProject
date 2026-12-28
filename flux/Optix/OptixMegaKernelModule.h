@@ -34,7 +34,6 @@ struct OptixMegaKernelModuleSpec {
     bool hasEnvMap;
     bool isEnvMapOnly{};
     bool hasDistantLights;
-    std::uint32_t chunkSize;
     OptixRaygen raygen{OptixRaygen::Path};
 
     [[nodiscard]] bool operator==(OptixMegaKernelModuleSpec const &) const = default;

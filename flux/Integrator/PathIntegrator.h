@@ -269,8 +269,6 @@ public:
     /// \brief Returns whether an OptiX path may suspend at an unshaded hit and resume later.
     [[nodiscard]] bool usesWavefront() const noexcept { return wavefront_; }
 
-    [[nodiscard]] std::uint32_t getChunkSize() const noexcept { return chunkSize_; }
-
     [[nodiscard]] LightSamplerType getLightSamplerType() const noexcept {
         return lightSamplerType_;
     }
@@ -281,7 +279,6 @@ private:
     Impl impl_;
     bool shaderReorder_;
     bool wavefront_;
-    std::uint32_t chunkSize_;
     LightSamplerType lightSamplerType_;
 };
 

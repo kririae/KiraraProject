@@ -108,7 +108,7 @@ struct OptixHandler::pImpl final {
     DeviceBuffer<OptixLaunchParams> launchParams{getStream(), session.getMemoryPool()};
 
     /// \brief Counts camera claim attempts after the initial lane assignment.
-    DeviceBuffer<std::uint32_t> chunkCounter{getStream(), session.getMemoryPool()};
+    DeviceBuffer<std::uint32_t> nextLaunchPath{getStream(), session.getMemoryPool()};
     CudaStreamTimer timer{getStream()};
 
     /// Threads to launch as a multiple of the estimated resident thread count.
@@ -124,7 +124,7 @@ OptixHandler::pImpl::pImpl(
     : context(requireContext(std::move(hostContext))), session(borrowedSession),
       cudaContextGuard(std::in_place, session.getPrimaryContext()),
       optixContext(*context, session.get(), deletionQueue, session.getMemoryPool(), megaKernelIr) {
-    chunkCounter.resize(1);
+    nextLaunchPath.resize(1);
     sync();
     cudaContextGuard.reset();
 }
@@ -179,14 +179,12 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
     auto const capacity{std::min(params.activePathCount, wavefrontCapacity)};
     DeviceBuffer<unsigned long long> nextCameraPath{stream, pool};
     if (capacity < params.activePathCount) {
-        // A lane can retire after any hit. Claim one path at a time so retirement
-        // cannot discard the rest of a camera chunk.
         nextCameraPath.resize(1);
         nextCameraPath.zero();
         params.nextCameraPath = nextCameraPath.data();
-        params.nextChunk = nullptr;
+        params.nextLaunchPath = nullptr;
     } else {
-        chunkCounter.zero();
+        nextLaunchPath.zero();
     }
 
     auto const launch = [&](OptixPathTable &output, std::uint32_t workItems) {
@@ -218,7 +216,7 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
         keys.resize(capacity);
         params.outputKeys = keys.data();
     }
-    auto pending{launch(first, params.nextCameraPath ? capacity : params.chunkCount)};
+    auto pending{launch(first, capacity)};
     if (pending == 0)
         return;
 
@@ -250,7 +248,7 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
     };
 
     // (3) Resume
-    params.nextChunk = nullptr;
+    params.nextLaunchPath = nullptr;
     params.nextInputSlot = nextInputSlot.data();
     auto *input{&first};
     auto *output{&second};
@@ -273,7 +271,7 @@ RenderStats OptixHandler::pImpl::render(
         return {};
 
     std::uint64_t const pixelCount{buffer.getPixelCount()};
-    constexpr auto maxPaths = std::numeric_limits<decltype(OptixLaunchParams::pathCount)>::max();
+    constexpr auto maxPaths = std::numeric_limits<std::uint32_t>::max();
     if (pixelCount > maxPaths / samples)
         throw std::length_error("OptixHandler: render has more paths than the path index counts");
 
@@ -293,11 +291,7 @@ RenderStats OptixHandler::pImpl::render(
 
     auto const launch = [&](OptixProgram const &program, std::uint32_t batchSize) {
         auto const &spec = program.getMegaKernelModuleSpec();
-        auto const pathCount = static_cast<std::uint32_t>(pixelCount * batchSize);
         auto const activePathCount = static_cast<std::uint32_t>(batch.activePixelCount * batchSize);
-        std::uint32_t const chunkCount{
-            batch.activePixels ? activePathCount : (pathCount - 1) / spec.chunkSize + 1
-        };
 
         auto scene = optixContext.getImpl();
         scene.lightSampler.type = spec.lightSamplerType;
@@ -318,16 +312,13 @@ RenderStats OptixHandler::pImpl::render(
             .accumSamples = batch.accumSamples,
             .sampleOffset = sampleOffset,
             .targetSamples = buffer.targetSamples,
-            .nextChunk = chunkCounter.data(),
+            .nextLaunchPath = nextLaunchPath.data(),
             .classAColor = batch.classAColor,
             .activePixels = batch.activePixels,
             .film = batch.film,
             .activePixelCount = static_cast<std::uint32_t>(batch.activePixelCount),
             .activePathCount = activePathCount,
             .batchSize = batchSize,
-            .pathCount = pathCount,
-            .chunkSize = spec.chunkSize,
-            .chunkCount = chunkCount,
             .shaderReorder = spec.shaderReorder,
             .canSuspend = spec.canSuspend,
             .hasEnvMap = spec.hasEnvMap,
@@ -336,11 +327,11 @@ RenderStats OptixHandler::pImpl::render(
         if (params.canSuspend)
             return renderWavefront(program, params);
 
-        chunkCounter.zero();
+        nextLaunchPath.zero();
         launchParams.copyFromHost({&params, 1}, deletionQueue);
         program.launch(
             getStream(), devicePointer(launchParams.data()), sizeof(params),
-            getLaunchSize(chunkCount)
+            getLaunchSize(activePathCount)
         );
     };
 

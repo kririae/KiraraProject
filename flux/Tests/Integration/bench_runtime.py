@@ -619,8 +619,6 @@ def build_flux_command(
         cmd.extend(["--noise-threshold", str(case["noise_threshold"])])
     if "min_samples" in case:
         cmd.extend(["--min-samples", str(case["min_samples"])])
-    if "chunk_size" in case:
-        cmd.extend(["--chunk-size", str(case["chunk_size"])])
     if "launch_waves" in case:
         cmd.extend(["--launch-waves", str(case["launch_waves"])])
     if case.get("ray_query"):

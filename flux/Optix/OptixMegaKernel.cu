@@ -79,29 +79,18 @@ public:
             return true;
         }
 
-        if (!params.nextChunk)
+        if (!params.nextLaunchPath)
             return false;
 
-        auto const chunkSize{std::min(params.chunkSize, params.pathCount)};
-
-        if (phase_ == Phase::Initial) {
-            auto const lane{optixGetLaunchIndex().x};
-            pathIndex_ = params.getCameraPathIndex(params.activePixels ? lane : lane * chunkSize);
-        } else if (!params.activePixels && (pathIndex_ + 1U) % chunkSize != 0) {
-            if (pathIndex_ + 1U == params.pathCount)
-                return false;
-            ++pathIndex_;
-        } else {
+        auto slot{optixGetLaunchIndex().x};
+        if (phase_ != Phase::Initial) {
             auto const width{optixGetLaunchDimensions().x};
-            auto const ticket{atomicAdd(params.nextChunk, 1U)};
-            if (ticket >= params.chunkCount - width)
+            auto const claimed{atomicAdd(params.nextLaunchPath, 1U)};
+            if (claimed >= params.activePathCount - width)
                 return false;
-            pathIndex_ = params.getCameraPathIndex(
-                params.activePixels ? width + ticket
-                                    : params.getChunkBegin(ticket, width, chunkSize)
-            );
+            slot = width + claimed;
         }
-
+        pathIndex_ = params.getCameraPathIndex(slot);
         phase_ = Phase::Running;
         return true;
     }

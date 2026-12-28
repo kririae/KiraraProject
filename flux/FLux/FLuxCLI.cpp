@@ -36,9 +36,6 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
             "OptiX megakernel threads as a multiple of the estimated resident thread count; "
             "lanes claim the rest, default: 2"
         );
-    program.add_argument("--chunk-size")
-        .scan<'u', std::uint32_t>()
-        .help("maximum number of consecutive camera paths an OptiX thread claims at once");
     program.add_argument("--warmup")
         .scan<'u', std::uint32_t>()
         .help("discarded warm-up renders before timed trials, default: 0");
@@ -67,8 +64,6 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
             throw kira::Anyhow("--launch-waves must be greater than zero");
         options.launchWaves = waves;
     }
-
-    options.chunkSize = program.present<std::uint32_t>("--chunk-size");
 
     if (auto warmup = program.present<std::uint32_t>("--warmup"))
         options.warmupRuns = *warmup;

@@ -80,7 +80,6 @@ OptixMegaKernelModuleSpec OptixMegaKernelModule::makeSpec(Context const &context
         .hasEnvMap = hasEnvMap,
         .isEnvMapOnly = isEnvMapOnly,
         .hasDistantLights = !context.getObjects<DistantLight>().empty(),
-        .chunkSize = integrator->getChunkSize(),
     };
 }
 
@@ -154,12 +153,6 @@ void OptixMegaKernelModule::buildModule(std::span<char const> ir) {
             .sizeInBytes = sizeof(spec_.hasDistantLights),
             .boundValuePtr = &spec_.hasDistantLights,
             .annotation = "Distant light presence",
-        },
-        OptixModuleCompileBoundValueEntry{
-            .pipelineParamOffsetInBytes = offsetof(OptixLaunchParams, chunkSize),
-            .sizeInBytes = sizeof(spec_.chunkSize),
-            .boundValuePtr = &spec_.chunkSize,
-            .annotation = "Paths per chunk",
         },
     };
     moduleOptions.boundValues = boundValues.data();

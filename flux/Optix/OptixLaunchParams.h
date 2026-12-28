@@ -55,9 +55,8 @@ struct OptixLaunchParams {
     /// Planned samples per pixel for the accumulation, or 0 if unknown.
     std::uint64_t targetSamples;
 
-    /// Zeroed counter of the claims after the initial assignment, or null for no claims.
-    /// A radiance launch claims chunks, and a guide launch claims single paths.
-    std::uint32_t *nextChunk;
+    /// Zeroed counter of the camera paths that lanes claim after their first one, or null.
+    std::uint32_t *nextLaunchPath{};
 
     /// Per-pixel Class A color buffer, or null when adaptive sampling does not run.
     ///
@@ -77,14 +76,6 @@ struct OptixLaunchParams {
     /// Number of samples assigned to each active pixel in this batch.
     std::uint32_t batchSize;
 
-    std::uint32_t pathCount;
-
-    /// Consecutive paths in a chunk.
-    std::uint32_t chunkSize;
-
-    /// Number of chunks in the batch, or \c activePathCount when \c activePixels is non-null.
-    std::uint32_t chunkCount;
-
     /// Whether radiance traversal uses shader execution reordering.
     bool shaderReorder;
 
@@ -98,7 +89,7 @@ struct OptixLaunchParams {
     bool hasEnvMap;
 
     /// Cleared output for incoming paths and hits awaiting shading.
-    /// Reserve a slot per launch lane. Multi-path camera chunks require a slot per active path.
+    /// Reserve a slot per launch lane.
     /// To drain all work in a launch, reserve a slot for each input path.
     /// An empty view keeps the entire path on the lane.
     OptixPathTable::Impl suspendedPaths{};
@@ -107,7 +98,7 @@ struct OptixLaunchParams {
     std::uint32_t *outputKeys{};
 
     /// Unshaded surface hits from a completed launch of this batch with the same sampler.
-    /// A consumer leaves camera chunks unbound. Any suspension output must be a separate table.
+    /// A consumer leaves \c nextLaunchPath null. Any suspension output must be a separate table.
     OptixPathTable::Impl pathsToResume{};
 
     /// Maps each successful input ticket to a slot in \c pathsToResume. Null uses append order.
@@ -119,7 +110,8 @@ struct OptixLaunchParams {
 
     /// Shared active-path cursor for a batch spanning several camera launches.
     /// After the input runs out, lanes claim one path at a time until this counter reaches
-    /// \c activePathCount. Null for chunk launches and launches that only resume hits.
+    /// \c activePathCount. Null when one launch
+    /// starts every path, and for launches that only resume hits.
     unsigned long long *nextCameraPath{};
 
 public:
@@ -151,14 +143,13 @@ public:
     /// sample    0..31     0..31 |  32..39    32..39
     /// \endverbatim
     ///
-    /// A launch that can suspend paths, that claims several paths at once, or that has few samples
-    /// per pixel takes the paths in the order of their indices, which is one sample of every active
-    /// pixel after another.
+    /// A launch that can suspend paths, or that has few samples per pixel, takes the paths in the
+    /// order of their indices, which is one sample of every active pixel after another.
     ///
     /// \pre \p slot is smaller than \c activePathCount.
     [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE std::uint32_t
     getCameraPathIndex(std::uint32_t slot) const noexcept {
-        if (canSuspend || chunkSize != 1 || batchSize < 4)
+        if (canSuspend || batchSize < 4)
             return activePixels ? getActivePathIndex(slot) : slot;
 
         // At most this many consecutive slots share a pixel, whatever the batch size.
@@ -178,7 +169,7 @@ public:
     /// \brief Decodes a path index into the sample it renders.
     ///
     /// \pre The film dimensions are nonzero.
-    /// \pre \p pathIndex is smaller than \c pathCount.
+    /// \pre \p pathIndex is smaller than the number of pixels times \c batchSize.
     [[nodiscard]] KIRA_DEVICE OptixLaunchSample
     getLaunchSample(std::uint32_t pathIndex) const noexcept {
         auto const pixelCount = film.width * film.height;
@@ -190,19 +181,6 @@ public:
             .sampleIndex = accumSamples + sampleOffset + batchIndex,
             .accumSampleIndex = accumSamples + batchIndex,
         };
-    }
-
-    /// \brief Returns the first path of the chunk that a lane claims, or \c pathCount if none is
-    /// left.
-    ///
-    /// \p claimed is the number of earlier claims.
-    ///
-    /// \pre \c chunkCount is \c pathCount over \p chunkSize, rounded up.
-    /// \pre \p launchSize is at most \c chunkCount.
-    [[nodiscard]] KIRA_DEVICE std::uint32_t getChunkBegin(
-        std::uint32_t claimed, std::uint32_t launchSize, std::uint32_t chunkSize
-    ) const noexcept {
-        return claimed < chunkCount - launchSize ? (launchSize + claimed) * chunkSize : pathCount;
     }
 
     /// \brief Returns the contribution weight for one sample in this batch.

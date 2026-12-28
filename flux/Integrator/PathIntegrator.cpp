@@ -2,7 +2,6 @@
 
 #include <string>
 
-#include "flux/Core/Logging.h"
 #include "flux/Scene/TXContext.h"
 #include "kira/Anyhow.h"
 
@@ -27,15 +26,9 @@ PathIntegrator::PathIntegrator(TXContext &tx, kira::Properties const &props)
       },
       shaderReorder_(props.use_or<bool>("shader_reorder", false)),
       wavefront_(props.use_or<bool>("wavefront", false)),
-      chunkSize_(props.use_or<std::uint32_t>("chunk_size", 1)),
       lightSamplerType_(parseLightSamplerType(props)) {
     auto const type = props.use_or<std::string>("type", "path");
     if (type != "path")
         throw kira::Anyhow("PathIntegrator: unsupported type '{}'", type);
-
-    if (chunkSize_ == 0) {
-        LogWarn("PathIntegrator: chunk size is 0, using 1");
-        chunkSize_ = 1;
-    }
 }
 } // namespace flux

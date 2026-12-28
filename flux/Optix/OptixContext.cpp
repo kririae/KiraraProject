@@ -437,7 +437,6 @@ OptixProgram const &OptixContext::getGuideProgram() {
         auto spec = pImpl_->pathModule->getSpec();
         spec.raygen = OptixRaygen::Guide;
         spec.canSuspend = false;
-        spec.chunkSize = 1;
         pImpl_->guideModule = std::make_shared<OptixMegaKernelModule>(
             pImpl_->deviceContext, getOptixGuideKernelIr(), spec
         );
