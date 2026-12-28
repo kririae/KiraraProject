@@ -64,7 +64,7 @@ struct DirectLightSample {
     bool delta{};
     LightType type{LightType::Point};
 
-    [[nodiscard]] KIRA_HOST_DEVICE bool isInfinite() const noexcept {
+    [[nodiscard]] KIRA_HOST_DEVICE bool isInfLight() const noexcept {
         return type == LightType::EnvMap || type == LightType::Distant;
     }
 };

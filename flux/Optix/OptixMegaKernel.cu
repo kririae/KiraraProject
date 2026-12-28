@@ -239,7 +239,7 @@ private:
     if (!candidate.valid)
         return ShadowQuery{};
     return ShadowQuery{
-        .ray = directLight.isInfinite()
+        .ray = directLight.isInfLight()
                    ? isect.spawnRay(directLight.wi)
                    : isect.spawnRayTo(directLight.position, directLight.normal),
         .contribution = candidate.contribution,
