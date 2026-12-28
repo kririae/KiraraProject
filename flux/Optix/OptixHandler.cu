@@ -194,10 +194,6 @@ struct OptixHandler::pImpl final {
     double launchWaves{2.0};
 
     std::uint32_t wavefrontCapacity{defaultWavefrontCapacity};
-
-    /// Whether an exception has escaped \c sync or \c render. It is set once and never cleared.
-    /// The scene may then be partly updated, so the handler does no later work.
-    bool failed{};
 };
 
 OptixHandler::pImpl::pImpl(
@@ -249,15 +245,8 @@ OptixHandler::OptixHandler(
 OptixHandler::~OptixHandler() = default;
 
 void OptixHandler::sync() {
-    if (pImpl_->failed)
-        return;
-    try {
-        CudaContextGuard const guard(pImpl_->session.getPrimaryContext());
-        pImpl_->sync();
-    } catch (...) {
-        pImpl_->failed = true;
-        throw;
-    }
+    CudaContextGuard const guard(pImpl_->session.getPrimaryContext());
+    pImpl_->sync();
 }
 
 std::uint64_t OptixHandler::getSyncedVersion() const noexcept { return *pImpl_->syncedVersion; }
@@ -538,14 +527,9 @@ RenderStats OptixHandler::pImpl::render(
 
 RenderStats
 OptixHandler::render(Camera const &camera, OptixAccumulationBuffer &buffer, std::uint32_t samples) {
-    if (pImpl_->failed || samples == 0)
+    if (samples == 0)
         return {};
-    try {
-        return pImpl_->render(camera, *buffer.pImpl_, samples);
-    } catch (...) {
-        pImpl_->failed = true;
-        throw;
-    }
+    return pImpl_->render(camera, *buffer.pImpl_, samples);
 }
 
 void OptixHandler::setLaunchWaves(double waves) {
@@ -559,8 +543,6 @@ void OptixHandler::setWavefrontCapacity(std::uint32_t capacity) {
         throw std::invalid_argument("OptixHandler: wavefront capacity must be positive");
     pImpl_->wavefrontCapacity = capacity;
 }
-
-bool OptixHandler::hasFailed() const noexcept { return pImpl_->failed; }
 
 Ref<Context> OptixHandler::getContext() const { return pImpl_->context; }
 } // namespace flux

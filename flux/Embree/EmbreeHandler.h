@@ -16,7 +16,7 @@ class EmbreeAccumulationBuffer;
 /// The handler keeps its host \c Context.
 ///
 /// \par Failure
-/// An exception that escapes \c sync or \c render makes the handler failed for good.
+/// Once \c sync or \c render has thrown, call neither again.
 /// Create a new handler to render again.
 ///
 /// \remark A handler is not thread-safe.
@@ -33,16 +33,14 @@ public:
 
     /// \brief Rebuilds the Embree scene from the host \c Context.
     ///
-    /// Does nothing if the context version has not changed since the last sync, or once the
-    /// handler has failed.
+    /// Does nothing if the context version has not changed since the last sync.
     ///
     /// \throw kira::Anyhow If the context has no active integrator or sampler, or Embree fails.
     void sync();
 
     /// \brief Renders \p samples additional samples per active pixel from \p camera into \p buffer.
     ///
-    /// If \p samples is 0, no active pixels remain, or the handler has failed, nothing runs and
-    /// \p buffer keeps its samples.
+    /// If \p samples is 0 or no active pixels remain, nothing runs and \p buffer keeps its samples.
     ///
     /// Renders the scene as of the last \c sync.
     ///
@@ -60,11 +58,6 @@ public:
     render(Camera const &camera, EmbreeAccumulationBuffer &buffer, std::uint32_t samples);
 
 public:
-    /// \brief Returns whether an exception has escaped \c sync or \c render.
-    ///
-    /// Once true, it stays true.
-    [[nodiscard]] bool hasFailed() const noexcept;
-
     [[nodiscard]] Ref<Context> getContext() const;
 
 private:

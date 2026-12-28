@@ -20,7 +20,7 @@ class OptixAccumulationBuffer;
 /// They leave the current CUDA context of the calling thread unchanged.
 ///
 /// \par Failure
-/// An exception that escapes \c sync or \c render makes the handler failed for good.
+/// Once \c sync or \c render has thrown, call neither again.
 /// Rendering again takes a new handler, and a new session if CUDA failed.
 ///
 /// \remark Calls to a handler do not overlap, unless a function states otherwise.
@@ -43,8 +43,7 @@ public:
 
     /// \brief Updates the OptiX scene from the host \c Context.
     ///
-    /// Does nothing if the context version has not changed since the last sync, or once the
-    /// handler has failed.
+    /// Does nothing if the context version has not changed since the last sync.
     ///
     /// \throw kira::Anyhow If the context has no active integrator or sampler, or CUDA or OptiX
     /// fails.
@@ -59,8 +58,7 @@ public:
     ///
     /// Waits until the samples are in \p buffer.
     ///
-    /// If \p samples is 0, no active pixels remain, or the handler has failed, nothing runs and
-    /// \p buffer keeps its samples.
+    /// If \p samples is 0 or no active pixels remain, nothing runs and \p buffer keeps its samples.
     ///
     /// Renders the scene as of the last \c sync.
     /// The context may be edited and collected while it runs.
@@ -94,11 +92,6 @@ public:
     /// The batch can contain more paths. The limit does not enable wavefront.
     /// \pre \p capacity is positive.
     void setWavefrontCapacity(std::uint32_t capacity);
-
-    /// \brief Returns whether an exception has escaped \c sync or \c render.
-    ///
-    /// Once true, it stays true.
-    [[nodiscard]] bool hasFailed() const noexcept;
 
     [[nodiscard]] Ref<Context> getContext() const;
 

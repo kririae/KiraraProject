@@ -1610,13 +1610,9 @@ namespace {
 }
 } // namespace
 
-// A sync that fails before the OptiX scene update leaves the handler failed for good. A new handler
-// on the same context renders the edits.
-// Building the megakernel module reads the IR. With a corrupt IR, the live handler can sync only
-// while the module is kept, and a failed sync leaves it failed for good.
-// A failed update of the OptiX scene leaves the handler failed for good, even after the cause is
-// gone and a clear dropped the tracked changes of the failed edits. A new handler renders them.
-TEST(OptixFuzzUpdateTests, FailsForGoodAfterAFailedSync) {
+// Building the megakernel module reads the IR, so a corrupt IR fails a sync that rebuilds the
+// module. A new handler renders the edits, even after a clear dropped their tracked changes.
+TEST(OptixFuzzUpdateTests, ANewHandlerRendersTheEditsOfAFailedSync) {
     if (skipWithoutCuda())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
@@ -1632,18 +1628,14 @@ TEST(OptixFuzzUpdateTests, FailsForGoodAfterAFailedSync) {
     rig.move(base.occluder, makeTransform(0.6F, 1.1F, false, {0.3F, 0.2F, 0.5F}));
     rig.switchSampler(true, false);
     EXPECT_THROW(rig.handler->sync(), kira::Anyhow);
-    EXPECT_TRUE(rig.handler->hasFailed());
 
-    // Drop the tracked changes and restore the IR. The failed handler still does nothing.
+    // Drop the tracked changes and restore the IR.
     rig.clearOnly();
     std::ranges::copy(flux::getOptixMegaKernelIr(), megaKernelIr.begin());
     rig.context->collectGarbage();
-    rig.handler->sync();
-    EXPECT_TRUE(rig.handler->hasFailed());
 
     rig.restartHandler(megaKernelIr);
     auto const after = rig.compare();
-    EXPECT_FALSE(rig.handler->hasFailed());
     EXPECT_FALSE(after == before);
     EXPECT_TRUE(rig.ok);
 }

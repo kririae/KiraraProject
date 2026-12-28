@@ -172,10 +172,6 @@ struct EmbreeHandler::pImpl {
     std::uint64_t sampleOffset{};
     PathIntegrator::Impl integrator;
     LightSamplerType lightSamplerType{};
-
-    /// Whether an exception has escaped \c sync or \c render. It is set once and never cleared.
-    /// The scene may then be partly updated, so the handler does no later work.
-    bool failed{};
 };
 
 EmbreeHandler::EmbreeHandler(Ref<Context> context)
@@ -183,16 +179,7 @@ EmbreeHandler::EmbreeHandler(Ref<Context> context)
 
 EmbreeHandler::~EmbreeHandler() = default;
 
-void EmbreeHandler::sync() {
-    if (pImpl_->failed)
-        return;
-    try {
-        pImpl_->sync();
-    } catch (...) {
-        pImpl_->failed = true;
-        throw;
-    }
-}
+void EmbreeHandler::sync() { pImpl_->sync(); }
 
 RenderStats EmbreeHandler::pImpl::render(
     Camera const &camera, EmbreeAccumulationBuffer::pImpl &buffer, std::uint32_t samples
@@ -265,17 +252,10 @@ RenderStats EmbreeHandler::pImpl::render(
 RenderStats EmbreeHandler::render(
     Camera const &camera, EmbreeAccumulationBuffer &buffer, std::uint32_t samples
 ) {
-    if (pImpl_->failed || samples == 0)
+    if (samples == 0)
         return {};
-    try {
-        return pImpl_->render(camera, *buffer.pImpl_, samples);
-    } catch (...) {
-        pImpl_->failed = true;
-        throw;
-    }
+    return pImpl_->render(camera, *buffer.pImpl_, samples);
 }
-
-bool EmbreeHandler::hasFailed() const noexcept { return pImpl_->failed; }
 
 Ref<Context> EmbreeHandler::getContext() const { return pImpl_->context; }
 } // namespace flux

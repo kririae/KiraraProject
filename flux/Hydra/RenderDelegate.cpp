@@ -311,6 +311,9 @@ void HdFLuxRenderDelegate::CommitResources(pxr::HdChangeTracker *) try {
     context->collectGarbage();
     if (context->getVersion() != renderParam_->GetHandler().getSyncedVersion()) {
         renderThread_.StopRender();
+        // After the stop, the render thread reports no more failures.
+        if (renderParam_->HasFailed())
+            return;
         renderParam_->GetHandler().sync();
     }
 
