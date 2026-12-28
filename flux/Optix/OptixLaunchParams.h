@@ -91,9 +91,6 @@ struct OptixLaunchParams {
     /// An empty view keeps the entire path on the lane.
     OptixPathTable::Impl suspendedPaths{};
 
-    /// Optional shader BSDF slot per appended hit, with the same capacity as \c suspendedPaths.
-    std::uint32_t *outputKeys{};
-
     /// Unshaded surface hits from a completed launch of this batch with the same sampler.
     /// Any suspension output must be a separate table.
     OptixPathTable::Impl pathsToResume{};
