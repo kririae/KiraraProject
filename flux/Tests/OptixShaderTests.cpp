@@ -21,6 +21,7 @@
 #include "flux/Optix/OptixMegaKernelIr.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixShaderCompiler.h"
+#include "flux/Sampling/Warp.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/EnvMapLight.h"

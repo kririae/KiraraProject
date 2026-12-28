@@ -19,6 +19,7 @@
 #include "flux/Sampling/LightDistribution.h"
 #include "flux/Sampling/LightTree.h"
 #include "flux/Sampling/SamplerImpl.h"
+#include "flux/Sampling/Warp.h"
 #include "flux/Scene/Context.h"
 #include "kira/Anyhow.h"
 

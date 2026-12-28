@@ -5,6 +5,7 @@
 #include <numbers>
 
 #include "flux/Core/MathUtils.h"
+#include "flux/Sampling/Warp.h"
 #include "flux/Scene/EnvMapLight.h"
 
 namespace flux {

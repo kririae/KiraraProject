@@ -1,6 +1,6 @@
 #pragma once
 
-#include "flux/Core/MathUtils.h"
+#include "flux/Sampling/Warp.h"
 #include "flux/Scene/Camera.h"
 
 namespace flux {

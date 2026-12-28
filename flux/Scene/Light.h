@@ -6,7 +6,7 @@
 
 #include "flux/Core/EnumFlags.h"
 #include "flux/Core/Math.h"
-#include "flux/Core/MathUtils.h"
+#include "flux/Sampling/Warp.h"
 #include "flux/Scene/RenderObject.h"
 #include "flux/Shading/Frame.h"
 #include "kira/Compiler.h"
