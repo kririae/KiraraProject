@@ -26,6 +26,9 @@ struct LoadedScene {
 /// The command line controls wavefront permission even if the scene sets it.
 /// \p mtlxRoot is the folder that holds the MaterialX \c libraries folder.
 ///
+/// \par World medium
+/// The optional table \c world_medium holds the properties of the \c Medium that fills the world.
+///
 /// \par BSDF properties
 /// - \c name: required string, which primitives use to refer to the BSDF.
 ///

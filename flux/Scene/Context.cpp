@@ -3,6 +3,7 @@
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/EnvMapLight.h"
+#include "flux/Shading/Medium.h"
 
 namespace flux {
 Ref<Context> Context::create(std::unique_ptr<FileSystem const> fileSystem) {
@@ -149,11 +150,23 @@ void Context::setActiveEnvMap(Ref<EnvMapLight const> envMap) {
     markDirty(DirtyBits::ActiveEnvMap);
 }
 
+void Context::setWorldMedium(Ref<Medium const> medium) {
+    std::scoped_lock const lock(mutex_);
+    if (medium && medium->getContext() != this)
+        throw std::invalid_argument("Context: medium is not in this context");
+    if (worldMedium_ == medium)
+        return;
+    worldMedium_ = std::move(medium);
+    markDirty(DirtyBits::WorldMedium);
+}
+
 Ref<PathIntegrator const> Context::getActiveIntegrator() const { return activeIntegrator_; }
 
 Ref<Sampler const> Context::getActiveSampler() const { return activeSampler_; }
 
 Ref<EnvMapLight const> Context::getActiveEnvMap() const { return activeEnvMap_; }
+
+Ref<Medium const> Context::getWorldMedium() const { return worldMedium_; }
 
 void Context::clearDirty() {
     // Zero the masks. The sets are exact, so every ID is in the scene.
