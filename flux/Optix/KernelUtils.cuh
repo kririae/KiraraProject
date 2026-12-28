@@ -5,12 +5,14 @@
 
 #include <cuda_runtime_api.h>
 
+#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
 
+#include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixUtils.h"
 
 namespace flux {
@@ -59,5 +61,21 @@ void launchLinearKernel(std::size_t elementCount, Functor functor, cudaStream_t 
     auto const block = dim3{static_cast<unsigned int>(blockSize), 1U, 1U};
     detail::linearKernel<BlockSize><<<grid, block, 0, stream>>>(elementCount, functor);
     cudaCheck(cudaGetLastError());
+}
+
+/// \brief Launches a CUB algorithm with the temporary storage that it asks for.
+///
+/// \p algorithm forwards a storage pointer and a size to the algorithm, and returns its error.
+///
+/// \pre \p storage is bound to the stream of the algorithm.
+/// \throw kira::Anyhow If CUDA fails.
+template <typename Algorithm>
+void launchCub(DeviceBuffer<std::byte> &storage, Algorithm const &algorithm) {
+    std::size_t bytes{};
+    cudaCheck(algorithm(nullptr, bytes));
+
+    storage.resize(std::max({storage.size(), bytes, std::size_t{1}}));
+    bytes = storage.size();
+    cudaCheck(algorithm(storage.data(), bytes));
 }
 } // namespace flux

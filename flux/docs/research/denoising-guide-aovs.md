@@ -42,7 +42,7 @@ With independent sampling, binding the guide flag alone reduced continuation spi
 
 In a separate run with `--log-level debug`, both `2ad2216fc` and `7684ae8ce` reported 128 bytes of continuation stack and 276 bytes of spills for independent sampling. Both reported 96 and 252 bytes for Sobol.
 
-[OptixAccumulationBuffer::pImpl::prepareFilm](../../Optix/OptixAccumulationBuffer.cu) clears and rescales film channels in a separate CUDA translation unit from adaptive compaction. In the color-only trace, median `cuLibraryLoadData` time for independent Cbox was 128.13 ms on `2ad2216fc` and 11.15 ms on `70f651c19`. This accounts for most of the CLI time difference between the two mainline builds.
+[OptixAccumulationBuffer](../../Optix/OptixAccumulationBuffer.cu) clears and rescales film channels in a separate CUDA translation unit from adaptive compaction. In the color-only trace, median `cuLibraryLoadData` time for independent Cbox was 128.13 ms on `2ad2216fc` and 11.15 ms on `70f651c19`. This accounts for most of the CLI time difference between the two mainline builds.
 
 ## Surface features
 

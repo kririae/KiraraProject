@@ -34,6 +34,20 @@ struct ScaleFilmChannels {
             classAColor[pixelIndex] = classAColor[pixelIndex] * accumWeight;
     }
 };
+
+struct Resolve {
+    Spectrum *color;
+    Spectrum const *classAColor;
+    Spectrum const *classBColor;
+    std::uint32_t const *activePixels;
+
+    KIRA_DEVICE void operator()(std::size_t index) const noexcept {
+        std::size_t const pixelIndex{
+            activePixels != nullptr ? static_cast<std::size_t>(activePixels[index]) : index
+        };
+        color[pixelIndex] = classAColor[pixelIndex] + classBColor[pixelIndex];
+    }
+};
 } // namespace
 
 OptixAccumulationBuffer::pImpl::pImpl(
@@ -41,13 +55,6 @@ OptixAccumulationBuffer::pImpl::pImpl(
     AdaptiveSamplingSpec adaptiveSpec
 )
     : session(deviceSession), cudaContextGuard(std::in_place, deviceSession.getPrimaryContext()),
-      storage(std::in_place, deviceSession.getStream(), deviceSession.getMemoryPool()),
-      classAColor{deviceSession.getStream(), deviceSession.getMemoryPool()},
-      classBColor{deviceSession.getStream(), deviceSession.getMemoryPool()},
-      activeMask{deviceSession.getStream(), deviceSession.getMemoryPool()},
-      votes{deviceSession.getStream(), deviceSession.getMemoryPool()},
-      activePixels{deviceSession.getStream(), deviceSession.getMemoryPool()},
-      activeCounter{deviceSession.getStream(), deviceSession.getMemoryPool()},
       targetSamples{target}, adaptiveSampling{adaptiveSpec} {
     detail::checkFilmSpec(spec);
     detail::checkAdaptiveSamplingSpec(adaptiveSampling);
@@ -64,13 +71,10 @@ OptixAccumulationBuffer::pImpl::pImpl(
         film.channels.template get<Channel>().data = channel.buffer.data();
     });
 
-    if (usesAdaptiveSampling()) {
+    if (adaptiveSampling.isEnabled() && film.hasChannel<ColorChannel>()) {
         classAColor.resize(pixelCount);
         classBColor.resize(pixelCount);
-        activeMask.resize(pixelCount);
-        votes.resize(pixelCount);
-        activePixels.resize(pixelCount);
-        activeCounter.resize(1);
+        activePixels.emplace(session, spec.resolution);
     }
 
     // The allocations are stream-ordered, so wait for them before the buffer is used.
@@ -85,44 +89,85 @@ OptixAccumulationBuffer::pImpl::~pImpl() {
     cudaContextGuard.emplace(session.getPrimaryContext(), std::nothrow);
 }
 
-Film::Impl OptixAccumulationBuffer::pImpl::prepareFilm(
-    std::uint64_t totalSamples, std::uint32_t const *indices
-) {
-    auto const accumSamples = samples;
-    auto const activeCount = activePixelCount;
-    reset();
-
-    auto const stream = session.getStream();
-    auto const adaptive = usesAdaptiveSampling();
-    auto target = film;
-    if (adaptive)
-        target.channels.get<ColorChannel>().data = classBColor.data();
-
-    if (getSpec().channels == FilmChannels::None)
-        return target;
-
-    if (accumSamples == 0) {
-        launchLinearKernel(getPixelCount(), ClearFilmChannels{.film = film}, stream);
-        if (adaptive) {
-            classAColor.zero();
-            classBColor.zero();
-            cudaCheck(cudaMemsetAsync(activeMask.data(), 1, activeMask.size(), stream));
-        }
-    } else {
-        launchLinearKernel(
-            activeCount,
-            ScaleFilmChannels{
-                .film = target,
-                .classAColor = adaptive ? classAColor.data() : nullptr,
-                .activePixels = indices,
-                .accumWeight = static_cast<float>(accumSamples) / static_cast<float>(totalSamples),
-                .accumGuideWeight = static_cast<float>(film.getGuideSampleCount(accumSamples)) /
-                                    static_cast<float>(film.getGuideSampleCount(totalSamples)),
-            },
-            stream
-        );
+OptixAccumulationBuffer::pImpl::Batch
+OptixAccumulationBuffer::pImpl::beginBatch(std::uint32_t batchSize) {
+    auto batch = Batch{
+        .film = film,
+        .activePixelCount = activePixelCount,
+        .accumSamples = samples,
+        .totalSamples = samples + batchSize,
+    };
+    if (activePixels) {
+        batch.film.channels.get<ColorChannel>().data = classBColor.data();
+        batch.classAColor = classAColor.data();
+        if (activePixelCount < getPixelCount())
+            batch.activePixels = activePixels->getIndices();
     }
-    return target;
+
+    clear();
+    if (batch.accumSamples != 0) {
+        scaleChannels(batch);
+        return batch;
+    }
+
+    clearChannels();
+    if (activePixels)
+        activePixels->activateAll();
+    return batch;
+}
+
+void OptixAccumulationBuffer::pImpl::endBatch(Batch const &batch) {
+    auto activeCount = batch.activePixelCount;
+    if (activePixels) {
+        resolve(batch);
+        if (shouldEvaluateAdaptiveSampling(adaptiveSampling, batch.totalSamples))
+            activeCount = activePixels->retireConverged(
+                classAColor.data(), classBColor.data(), adaptiveSampling.noiseThreshold
+            );
+    }
+
+    cudaCheck(cudaStreamSynchronize(session.getStream()));
+    samples = batch.totalSamples;
+    activePixelCount = activeCount;
+}
+
+void OptixAccumulationBuffer::pImpl::clearChannels() {
+    launchLinearKernel(getPixelCount(), ClearFilmChannels{.film = film}, session.getStream());
+    classAColor.zero();
+    classBColor.zero();
+}
+
+void OptixAccumulationBuffer::pImpl::scaleChannels(Batch const &batch) {
+    auto const getWeight = [](std::uint64_t accumSamples, std::uint64_t totalSamples) {
+        return static_cast<float>(accumSamples) / static_cast<float>(totalSamples);
+    };
+    launchLinearKernel(
+        batch.activePixelCount,
+        ScaleFilmChannels{
+            .film = batch.film,
+            .classAColor = batch.classAColor,
+            .activePixels = batch.activePixels,
+            .accumWeight = getWeight(batch.accumSamples, batch.totalSamples),
+            .accumGuideWeight = getWeight(
+                film.getGuideSampleCount(batch.accumSamples),
+                film.getGuideSampleCount(batch.totalSamples)
+            ),
+        },
+        session.getStream()
+    );
+}
+
+void OptixAccumulationBuffer::pImpl::resolve(Batch const &batch) {
+    launchLinearKernel(
+        batch.activePixelCount,
+        Resolve{
+            .color = film.channels.get<ColorChannel>().data,
+            .classAColor = classAColor.data(),
+            .classBColor = classBColor.data(),
+            .activePixels = batch.activePixels,
+        },
+        session.getStream()
+    );
 }
 
 FilmSpec OptixAccumulationBuffer::pImpl::getSpec() const noexcept {
@@ -143,7 +188,7 @@ OptixAccumulationBuffer::OptixAccumulationBuffer(
 
 OptixAccumulationBuffer::~OptixAccumulationBuffer() = default;
 
-void OptixAccumulationBuffer::clear() noexcept { pImpl_->reset(); }
+void OptixAccumulationBuffer::clear() noexcept { pImpl_->clear(); }
 
 std::uint64_t OptixAccumulationBuffer::getSampleCount() const noexcept { return pImpl_->samples; }
 

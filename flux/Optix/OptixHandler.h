@@ -69,7 +69,7 @@ public:
     /// When adaptive sampling runs on \p buffer, convergence is evaluated once after the batch
     /// whenever \c shouldEvaluateAdaptiveSampling holds.
     ///
-    /// If \c render throws, \p buffer keeps its samples or has none.
+    /// If \c render throws, every sample that \p buffer counts is still complete.
     ///
     /// \pre \p buffer was built on the session of the handler.
     /// \throw std::length_error If the pixel count of \p buffer times \p samples is more
