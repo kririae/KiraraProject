@@ -11,8 +11,9 @@
 #include "flux/Shading/Frame.h"
 
 namespace {
-[[nodiscard]] KIRA_DEVICE __forceinline__ flux::PathState startPath(std::uint32_t index) noexcept {
-    return flux::PathState::fromCameraRay(sampleCameraRay(index));
+[[nodiscard]] KIRA_DEVICE __forceinline__ flux::PathState
+startPath(std::uint32_t pathIndex) noexcept {
+    return flux::PathState::fromCameraRay(sampleCameraRay(pathIndex));
 }
 
 /// \brief What one path vertex asks of the shadow ray.
@@ -49,96 +50,88 @@ getSortKey(flux::OptixContext::Impl::Hit const &hit) noexcept {
     return scene.getShaderBSDFSlot(bsdfIndex);
 }
 
-/// \brief Tracks which path a raygen lane owns.
+/// \brief A raygen lane and the path that it owns.
 ///
-/// A lane owns its path until it publishes the unshaded hit or commits the radiance.
-/// A retired lane cannot claim another path.
-class PathScheduler {
+/// A lane owns its path until it suspends the path or commits the radiance.
+class Lane {
 public:
-    enum class Phase { Idle, Running, Retired };
+    [[nodiscard]] KIRA_DEVICE bool hasPath() const noexcept { return state_ == State::Running; }
+
+    /// \brief Returns the index of the path in the batch.
+    /// \pre hasPath()
+    [[nodiscard]] KIRA_DEVICE std::uint32_t getPathIndex() const noexcept { return pathIndex_; }
 
     /// \brief Returns true only when the lane acquires a new camera path.
     /// A lane that already owns a path keeps it and returns false.
     [[nodiscard]] KIRA_DEVICE bool tryClaimCameraPath() noexcept {
-        // Retiring all lanes takes a full table. Until every input hit has an owner,
-        // the claimed hits alone cannot fill it.
-        if (hasPath() || phase_ == Phase::Retired || canResume())
-            return false;
-        if (!claimCameraPath(pathIndex_))
+        // The next table has room for every hit to resume, so these go before camera paths.
+        if (hasPath() || mayResume())
             return false;
 
-        phase_ = Phase::Running;
+        if (!claimCameraPath(pathIndex_))
+            return false;
+        state_ = State::Running;
         return true;
     }
 
-    /// \brief Publishes the current path and its unshaded hit and returns the lane's new phase.
-    ///
-    /// A full batch fits even if every path suspends. In a smaller table each lane
-    /// keeps one slot in reserve and can refill only while there are spare slots.
-    /// \pre The lane owns the path. The launch meets the contract of \c surfaceHits.next.
-    [[nodiscard]] KIRA_DEVICE Phase
-    suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
-        auto const &params{optixLaunchParams};
-        auto const &output{params.surfaceHits.next};
-        auto const ticket{output.append(pathIndex_, path, hit, getSortKey(hit))};
-
-        auto const spare{output.capacity - optixGetLaunchDimensions().x};
-        bool const canRefill{output.capacity >= params.batch.getPathCount() || ticket < spare};
-        phase_ = canRefill ? Phase::Idle : Phase::Retired;
-        return phase_;
-    }
-
-    [[nodiscard]] KIRA_DEVICE bool canResume() const noexcept {
+    /// \brief Returns false only when the lanes have claimed every hit to resume.
+    [[nodiscard]] KIRA_DEVICE bool mayResume() const noexcept {
         return optixLaunchParams.canSuspend && optixLaunchParams.surfaceHits.curr.nextTicket &&
-               !inputExhausted_;
+               !surfaceHitsExhausted_;
     }
 
-    /// \brief Claims an unshaded hit for a free lane and restores its path.
-    /// Returns false without changing either output when no input remains.
-    /// \pre The lane is neither running nor retired.
+    /// \brief Claims an unshaded hit and restores its path.
+    /// Returns false without changing either argument when no hit remains.
+    /// \pre !hasPath()
     [[nodiscard]] KIRA_DEVICE bool
     tryResume(flux::PathState &outPath, flux::OptixContext::Impl::Hit &outHit) noexcept {
-        auto const &params{optixLaunchParams};
-        if (!canResume())
+        if (!mayResume())
             return false;
 
-        auto const &input{params.surfaceHits.curr.paths};
-        auto const ticket{atomicAdd(params.surfaceHits.curr.nextTicket, 1ULL)};
-        if (ticket >= *input.count) {
-            inputExhausted_ = true;
+        auto const &curr{optixLaunchParams.surfaceHits.curr};
+        auto const ticket{atomicAdd(curr.nextTicket, 1ULL)};
+        if (ticket >= *curr.paths.count) {
+            surfaceHitsExhausted_ = true;
             return false;
         }
 
-        auto const index{static_cast<std::uint32_t>(ticket)};
-        auto const slot{
-            params.surfaceHits.curr.slots ? params.surfaceHits.curr.slots[index] : index
-        };
-        outPath = input.load(slot, params.sampler.type, pathIndex_, outHit);
-        phase_ = Phase::Running;
+        auto const slot{curr.slots ? curr.slots[ticket] : static_cast<std::uint32_t>(ticket)};
+        outPath = curr.paths.load(slot, optixLaunchParams.sampler.type, pathIndex_, outHit);
+        state_ = State::Running;
         return true;
     }
 
-    [[nodiscard]] KIRA_DEVICE bool hasPath() const noexcept { return phase_ == Phase::Running; }
+    /// \brief Suspends the path at its unshaded hit, and returns whether the lane may take
+    /// another path.
+    ///
+    /// The table keeps a slot for each lane that may still own a path.
+    /// \pre hasPath(). The launch meets the contract of \c surfaceHits.next.
+    [[nodiscard]] KIRA_DEVICE bool
+    suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
+        auto const &next{optixLaunchParams.surfaceHits.next};
+        auto const slot{next.append(pathIndex_, path, hit, getSortKey(hit))};
+        state_ = State::Idle;
+        return slot < next.capacity - optixGetLaunchDimensions().x;
+    }
 
-    /// \brief Returns the full launch index of the current path.
-    /// \pre hasPath()
-    [[nodiscard]] KIRA_DEVICE std::uint32_t getPathIndex() const noexcept { return pathIndex_; }
-
-    /// \pre The lane has committed the current path's radiance.
-    KIRA_DEVICE void releasePath() noexcept { phase_ = Phase::Idle; }
+    /// \pre The lane has committed the radiance of the path.
+    KIRA_DEVICE void releasePath() noexcept { state_ = State::Idle; }
 
 private:
-    Phase phase_{Phase::Idle};
-    bool inputExhausted_{};
+    // NVCC generates a slower launch when the state is a bool.
+    enum class State { Idle, Running };
+
+    State state_{State::Idle};
+    bool surfaceHitsExhausted_{};
     std::uint32_t pathIndex_{};
 };
 
-/// \brief Shades the vertex \p hit of path \p index and returns its shadow request.
+/// \brief Shades the vertex \p hit of path \p pathIndex and returns its shadow request.
 ///
 /// Reaches no traversal site, so an early return here cannot desynchronize a warp: the caller
 /// traces the shadow ray either way.
 [[nodiscard]] KIRA_DEVICE __forceinline__ ShadowQuery shade(
-    flux::PathState &state, flux::OptixContext::Impl::Hit const &hit, std::uint32_t index
+    flux::PathState &state, flux::OptixContext::Impl::Hit const &hit, std::uint32_t pathIndex
 ) noexcept {
     auto const sampleWeight = optixLaunchParams.batch.getSampleWeight();
 
@@ -154,15 +147,18 @@ private:
         state, optixLaunchParams.scene, optixLaunchParams.edfDispatcher, primitive, isect, wo
     );
     if (isPrimary) {
-        auto const pixel = optixLaunchParams.getLaunchSample(index).pixel;
+        auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
         auto const depth = optixLaunchParams.camera.getDepth(isect.position);
         optixLaunchParams.batch.film.accumulate<flux::DepthChannel>(
-            pixel, flux::Vec2f{depth, 1.0F} * sampleWeight
+            sample.pixel, flux::Vec2f{depth, 1.0F} * sampleWeight
         );
-        if (optixLaunchParams.batch.accumSamples == 0 &&
-            index < optixLaunchParams.batch.film.width * optixLaunchParams.batch.film.height) {
-            optixLaunchParams.batch.film.set<flux::ObjectIdChannel>(pixel, primitive.objectId);
-            optixLaunchParams.batch.film.set<flux::InstanceIdChannel>(pixel, primitive.instanceId);
+        if (sample.accumSampleIndex == 0) {
+            optixLaunchParams.batch.film.set<flux::ObjectIdChannel>(
+                sample.pixel, primitive.objectId
+            );
+            optixLaunchParams.batch.film.set<flux::InstanceIdChannel>(
+                sample.pixel, primitive.instanceId
+            );
         }
     }
     if (!primitive.hasBSDF() || !optixLaunchParams.integrator.canContinue(state)) {
@@ -213,7 +209,6 @@ private:
     };
 }
 
-///
 KIRA_DEVICE __forceinline__ void
 accumulateRadiance(std::uint32_t pathIndex, flux::Spectrum const &radiance) noexcept {
     auto const sample = optixLaunchParams.getLaunchSample(pathIndex);
@@ -238,17 +233,17 @@ extern "C" __global__ void __miss__megakernel() {} // NOLINT
 
 extern "C" __global__ void __raygen__megakernel() { // NOLINT
     auto const &params{optixLaunchParams};
-    PathScheduler scheduler{};
+    Lane lane{};
     flux::PathState path;
 
     for (;;) {
         // (1) Camera
-        if (scheduler.tryClaimCameraPath())
-            path = startPath(scheduler.getPathIndex());
+        if (lane.tryClaimCameraPath())
+            path = startPath(lane.getPathIndex());
 
         // (2) Intersection
-        bool const hadRay{scheduler.hasPath()};
-        if (!hadRay && !scheduler.canResume())
+        bool const hadRay{lane.hasPath()};
+        if (!hadRay && !lane.mayResume())
             return;
 
         // Lanes that can resume must reach the same traversal site as lanes tracing a ray.
@@ -261,7 +256,8 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
 
         // (3) Suspension or miss
         if (hitSurface && shouldSuspend(path, hit)) {
-            if (scheduler.suspend(path, hit) == PathScheduler::Phase::Retired)
+            bool const mayTakePath{lane.suspend(path, hit)};
+            if (!mayTakePath)
                 return;
         } else if (hadRay && !hitSurface) {
             if (params.hasEnvMap)
@@ -270,33 +266,34 @@ extern "C" __global__ void __raygen__megakernel() { // NOLINT
                 params.integrator.onMiss(path);
 
             // A miss has no pending shadow contribution. Its lane can resume immediately.
-            if (scheduler.canResume()) {
-                accumulateRadiance(scheduler.getPathIndex(), path.radiance);
-                scheduler.releasePath();
+            if (lane.mayResume()) {
+                accumulateRadiance(lane.getPathIndex(), path.radiance);
+                lane.releasePath();
             }
         }
 
         // (4) Resumption
-        if (!scheduler.hasPath()) {
-            hitSurface = scheduler.tryResume(path, hit);
+        if (!lane.hasPath()) {
+            hitSurface = lane.tryResume(path, hit);
             if (!hadRay && !hitSurface && !mayHaveCameraPath())
                 return;
         }
 
         // (5) Shading
         ShadowQuery query{};
-        if (scheduler.hasPath() && hitSurface)
-            query = shade(path, hit, scheduler.getPathIndex());
+        if (lane.hasPath() && hitSurface)
+            query = shade(path, hit, lane.getPathIndex());
 
-        // (6) A zero mask keeps a lane that can refill at the same traversal site as its peers.
+        // (6) A zero mask keeps a lane that may take another path at the same traversal site as its
+        // peers.
         auto const visible{params.scene.isVisible(query.ray, query.mask)};
         if (query.mask != 0U && visible)
             path.radiance = path.radiance + query.contribution;
 
         // (7) Completion
-        if (scheduler.hasPath() && !path.active) {
-            accumulateRadiance(scheduler.getPathIndex(), path.radiance);
-            scheduler.releasePath();
+        if (lane.hasPath() && !path.active) {
+            accumulateRadiance(lane.getPathIndex(), path.radiance);
+            lane.releasePath();
         }
     }
 }
