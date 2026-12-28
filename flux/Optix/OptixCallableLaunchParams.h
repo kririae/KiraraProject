@@ -10,7 +10,7 @@
 namespace flux {
 /// \brief The start of the launch parameters.
 ///
-/// Its layout is the ABI between the megakernel and the callables.
+/// Its layout is the ABI between the ray generation programs and the callables.
 struct OptixCallableLaunchParams {
     /// Image textures by image-texture index.
     OptixImageTextureTable imageTextures;

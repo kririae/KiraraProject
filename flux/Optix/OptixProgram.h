@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "flux/Core/Object.h"
-#include "flux/Optix/OptixMegaKernelModule.h"
+#include "flux/Optix/OptixRaygenModule.h"
 #include "flux/Optix/OptixSbt.h"
 #include "flux/Optix/OptixShaderModule.h"
 
@@ -24,18 +24,18 @@ public:
     /// The table uploads on the stream of \p deletionQueue.
     /// \param bsdfModules Surface shaders in slot order.
     /// \param edfModules Emission shaders in slot order after the surface shaders.
-    /// \pre \p megaKernelModule, each of \p bsdfModules, and each of \p edfModules are not null.
+    /// \pre \p raygenModule, each of \p bsdfModules, and each of \p edfModules are not null.
     OptixProgram(
         OptixDeviceContext deviceContext, DeletionQueue &deletionQueue, cudaMemPool_t pool,
-        std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
+        std::shared_ptr<OptixRaygenModule const> raygenModule,
         std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
         std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
     );
 
     ~OptixProgram();
 
-    [[nodiscard]] auto const &getMegaKernelModuleSpec() const noexcept {
-        return megaKernelModule_->getSpec();
+    [[nodiscard]] auto const &getRaygenModuleSpec() const noexcept {
+        return raygenModule_->getSpec();
     }
 
     /// \pre The upload of the binding table precedes the launch on \p stream.
@@ -54,7 +54,7 @@ private:
 
     OptixProgram(
         EmptyState, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-        cudaMemPool_t pool, std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
+        cudaMemPool_t pool, std::shared_ptr<OptixRaygenModule const> raygenModule,
         std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
         std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
     ) noexcept;
@@ -62,7 +62,7 @@ private:
     void buildPipeline();
 
     OptixDeviceContext deviceContext_;
-    std::shared_ptr<OptixMegaKernelModule const> megaKernelModule_;
+    std::shared_ptr<OptixRaygenModule const> raygenModule_;
     std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules_;
     std::vector<std::shared_ptr<OptixShaderModule const>> edfModules_;
     OptixPipeline pipeline_{};

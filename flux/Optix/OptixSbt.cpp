@@ -5,12 +5,12 @@
 #include <vector>
 
 #include "flux/Optix/CudaUtils.h"
-#include "flux/Optix/OptixMegaKernelModule.h"
+#include "flux/Optix/OptixRaygenModule.h"
 #include "flux/Optix/OptixUtils.h"
 
 namespace flux {
 void OptixSbt::build(
-    OptixMegaKernelModule const &module, std::span<OptixProgramGroup const> callables
+    OptixRaygenModule const &module, std::span<OptixProgramGroup const> callables
 ) {
     auto const numCallables = callables.size();
     std::vector<Record> records(callablesRecords + numCallables);

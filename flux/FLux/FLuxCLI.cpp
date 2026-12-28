@@ -33,7 +33,7 @@ FLuxCLIOptions parseFLuxCLI(int argc, char **argv) {
     program.add_argument("--launch-waves")
         .scan<'g', double>()
         .help(
-            "OptiX megakernel threads as a multiple of the estimated resident thread count; "
+            "OptiX raygen threads as a multiple of the estimated resident thread count; "
             "lanes claim the rest, default: 2"
         );
     program.add_argument("--warmup")

@@ -26,7 +26,7 @@ _COMPILE_FIELDS = {
     "Slang, summed (ms)": ("slang_ms", float),
     "NVRTC, summed (ms)": ("nvrtc_ms", float),
     "shader module, summed (ms)": ("shader_module_ms", float),
-    "megakernel module (ms)": ("megakernel_module_ms", float),
+    "raygen module (ms)": ("megakernel_module_ms", float),
     "link (ms)": ("link_ms", float),
 }
 _FUNCTION_FIELDS = {
@@ -107,6 +107,9 @@ def parse_flux_log(text: str, *, expect_cold_optix: bool = False) -> dict:
     a statistic more than once, the last report wins. With `expect_cold_optix`, `warnings`
     names each sign that the OptiX compiler did not run cold.
     """
+    # The binary of an anchor may still print the names that these had before.
+    text = text.replace("__raygen__megakernel", "__raygen__path")
+    text = text.replace("megakernel module (ms)", "raygen module (ms)")
     result = {
         "device_name": None,
         "estimated_resident_threads": None,
@@ -159,14 +162,14 @@ def parse_flux_log(text: str, *, expect_cold_optix: bool = False) -> dict:
             properties = _read_fields(lines, _FUNCTION_FIELDS)
             if properties is None:
                 continue
-            if _is_entry(match[1], "__raygen__megakernel"):
+            if _is_entry(match[1], "__raygen__path"):
                 result["raygen_properties"] = properties
             elif _is_entry(match[1], "__direct_callable__bsdf"):
                 callables["bsdf"].append(properties)
             elif _is_entry(match[1], "__direct_callable__edf"):
                 callables["edf"].append(properties)
         elif (match := _ENTRY_PROPERTIES.search(header)) and _is_entry(
-            match[1], "__raygen__megakernel"
+            match[1], "__raygen__path"
         ):
             raygen_entry = _read_fields(lines, _ENTRY_FIELDS) or raygen_entry
 

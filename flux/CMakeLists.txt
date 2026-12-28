@@ -114,8 +114,8 @@ add_library(
     Optix/OptixIas.cpp
     Optix/OptixImageTexturePool.cpp
     Optix/OptixLightSampler.cu
-    Optix/OptixMegaKernelIR.cpp
-    Optix/OptixMegaKernelModule.cpp
+    Optix/OptixRaygenIR.cpp
+    Optix/OptixRaygenModule.cpp
     Optix/OptixPathTable.cu
     Optix/OptixProgram.cpp
     Optix/OptixSbt.cpp
@@ -254,19 +254,19 @@ function(flux_add_optix_ir target source)
     target_compile_options(${target} PRIVATE --gpu-architecture=compute_75 --use_fast_math)
 endfunction()
 
-function(flux_embed_kernel target kernel source)
+function(flux_embed_raygen target raygen source)
     flux_add_optix_ir(${target} ${source})
     krr_embed(
-        flux flux::optix${kernel}IRFiles
-        OUTPUT flux/Optix/Optix${kernel}IRFiles.inc
+        flux flux::optix${raygen}IRFiles
+        OUTPUT flux/Optix/Optix${raygen}IRFiles.inc
         BASE_DIR "$<PATH:GET_PARENT_PATH,$<TARGET_OBJECTS:${target}>>"
         FILES "$<TARGET_OBJECTS:${target}>")
 endfunction()
 
-flux_embed_kernel(flux_megakernel_ir MegaKernel Optix/OptixMegaKernel.cu)
-flux_embed_kernel(flux_ray_query_kernel_ir RayQueryKernel Optix/OptixMegaKernel.cu)
-target_compile_definitions(flux_ray_query_kernel_ir PRIVATE FLUX_USE_RAY_QUERY)
-flux_embed_kernel(flux_guide_ir GuideKernel Optix/OptixGuideKernel.cu)
+flux_embed_raygen(flux_path_raygen_ir PathRaygen Optix/OptixPathRaygen.cu)
+flux_embed_raygen(flux_path_raygen_ray_query_ir PathRaygenRayQuery Optix/OptixPathRaygen.cu)
+target_compile_definitions(flux_path_raygen_ray_query_ir PRIVATE FLUX_USE_RAY_QUERY)
+flux_embed_raygen(flux_guide_raygen_ir GuideRaygen Optix/OptixGuideRaygen.cu)
 
 # ----------------------------------------------------------
 # Licenses

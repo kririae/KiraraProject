@@ -18,8 +18,8 @@
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixHandler.h"
-#include "flux/Optix/OptixMegaKernelIR.h"
-#include "flux/Optix/OptixMegaKernelModule.h"
+#include "flux/Optix/OptixRaygenIR.h"
+#include "flux/Optix/OptixRaygenModule.h"
 #include "flux/Optix/OptixShaderCompiler.h"
 #include "flux/Sampling/Warp.h"
 #include "flux/Scene/Camera.h"
@@ -701,7 +701,7 @@ TEST(OptixShaderTests, RegroupedHitsKeepTheirCameraPixels) {
     constexpr flux::Spectrum red{1.0F, 0.0F, 0.0F};
     constexpr flux::Spectrum green{0.0F, 1.0F, 0.0F};
     addHalf(-0.5F, 0.0F, generateSmoothDiffuse(), red);
-    EXPECT_TRUE(flux::OptixMegaKernelModule::makeSpec(*context).canSuspend);
+    EXPECT_TRUE(flux::OptixRaygenModule::makeSpec(*context).canSuspend);
     addHalf(0.0F, 0.5F, *metal.instance, green);
 
     // Looking along +Z puts the green half at screen left.
@@ -758,14 +758,14 @@ TEST(OptixShaderTests, WavefrontMatchesMegakernelOnBuiltInAndShaderBSDFs) {
     // suspend there, and some of them return to the floor.
     setWavefront(true);
     (void)addPrimitive(largeTriangleData(), context->create<flux::DiffuseBSDF>(kira::Properties{}));
-    EXPECT_FALSE(flux::OptixMegaKernelModule::makeSpec(*context).canSuspend);
+    EXPECT_FALSE(flux::OptixRaygenModule::makeSpec(*context).canSuspend);
     auto const shader{generateSmoothDiffuse()};
     auto const ceiling{addPrimitive(
         emitterRectangleData(-2.0F, 2.0F),
         context->create<flux::ShaderBSDF>(shader.spec, shader.words)
     )};
     ceiling->setTransform({1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 4.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 2.0F});
-    EXPECT_TRUE(flux::OptixMegaKernelModule::makeSpec(*context).canSuspend);
+    EXPECT_TRUE(flux::OptixRaygenModule::makeSpec(*context).canSuspend);
 
     kira::Properties cameraProperties;
     cameraProperties.set("position", flux::Vec3f{0.0F, 0.0F, 1.0F});
@@ -800,9 +800,9 @@ TEST(OptixShaderTests, WavefrontMatchesMegakernelOnBuiltInAndShaderBSDFs) {
                     EXPECT_NEAR(actual[pixel][axis], expected[pixel][axis], 1e-5F) << pixel;
         }
     }};
-    checkIR(flux::getOptixMegaKernelIR());
+    checkIR(flux::getOptixPathRaygenIR());
     if (session.supportsRayQueryInRaygen())
-        checkIR(flux::getOptixRayQueryKernelIR(session));
+        checkIR(flux::getOptixPathRaygenRayQueryIR(session));
 }
 
 TEST(OptixShaderTests, ASmoothMaterialXDiffuseReflectsTheEnvironmentTimesItsColor) {

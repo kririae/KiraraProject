@@ -17,14 +17,14 @@
 namespace flux {
 class Context;
 
-/// Register budget the megakernel module is compiled against. Also bounds how many threads the
+/// Register budget the raygen module is compiled against. Also bounds how many threads the
 /// device keeps resident, which is what sizes a persistent launch.
-inline constexpr unsigned int megakernelMaxRegisterCount = 160;
+inline constexpr unsigned int raygenMaxRegisterCount = 160;
 
 enum class OptixRaygen { Path, Guide };
 
 /// \brief The entry point and specialization of an OptiX ray generation module.
-struct OptixMegaKernelModuleSpec {
+struct OptixRaygenModuleSpec {
     SamplerType samplerType;
     LightSamplerType lightSamplerType;
     BSDFTypeMask bsdfTypes;
@@ -36,30 +36,30 @@ struct OptixMegaKernelModuleSpec {
     bool hasDistantLights;
     OptixRaygen raygen{OptixRaygen::Path};
 
-    [[nodiscard]] bool operator==(OptixMegaKernelModuleSpec const &) const = default;
+    [[nodiscard]] bool operator==(OptixRaygenModuleSpec const &) const = default;
 };
 
-/// \brief Owns the megakernel module and its program groups.
+/// \brief Owns the raygen module and its program groups.
 ///
 /// The module borrows its OptiX device context, which must outlive it.
-class OptixMegaKernelModule final : private Noncopyable {
+class OptixRaygenModule final : private Noncopyable {
 public:
     /// \brief Builds the module from the OptiX IR \p ir, specialized by \p spec.
     ///
     /// The module must provide the ray generation program of \p spec and the miss program.
-    OptixMegaKernelModule(
-        OptixDeviceContext deviceContext, std::span<char const> ir, OptixMegaKernelModuleSpec spec
+    OptixRaygenModule(
+        OptixDeviceContext deviceContext, std::span<char const> ir, OptixRaygenModuleSpec spec
     );
 
     /// \brief Returns the specialization required by \p context.
     ///
     /// The active integrator and sampler must be present. Only BSDFs and EDFs referenced
     /// by visible primitives contribute to the specialization.
-    [[nodiscard]] static OptixMegaKernelModuleSpec makeSpec(Context const &context);
+    [[nodiscard]] static OptixRaygenModuleSpec makeSpec(Context const &context);
 
-    ~OptixMegaKernelModule();
+    ~OptixRaygenModule();
 
-    [[nodiscard]] OptixMegaKernelModuleSpec const &getSpec() const noexcept { return spec_; }
+    [[nodiscard]] OptixRaygenModuleSpec const &getSpec() const noexcept { return spec_; }
 
     /// \brief Returns every group of the module.
     [[nodiscard]] std::span<OptixProgramGroup const> getProgramGroups() const noexcept {
@@ -87,15 +87,15 @@ private:
 
     struct EmptyState {};
 
-    OptixMegaKernelModule(
-        EmptyState, OptixDeviceContext deviceContext, OptixMegaKernelModuleSpec spec
+    OptixRaygenModule(
+        EmptyState, OptixDeviceContext deviceContext, OptixRaygenModuleSpec spec
     ) noexcept;
 
     void buildModule(std::span<char const> ir);
     void buildProgramGroups();
 
     OptixDeviceContext deviceContext_;
-    OptixMegaKernelModuleSpec spec_;
+    OptixRaygenModuleSpec spec_;
     OptixModule module_{};
     std::array<OptixProgramGroup, numPrograms> programs_{};
 };

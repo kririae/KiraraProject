@@ -31,13 +31,13 @@ _COLD_OPTIX_LOG = """\
 [2026-12-18 11:00:00.100] [flux] [I] OptixDeviceSession: using CUDA device 0 ('NVIDIA GeForce RTX 3090')
 [2026-12-18 11:00:00.101] [flux] [I] OptixDeviceSession: estimated resident threads 33538
 [2026-12-18 11:00:00.102] [flux] [I] adaptive sampling noise threshold 0.01, min samples 16
-[2026-12-18 11:00:00.200] [flux] [D] OptiX [COMPILER]: Function properties for __miss__megakernel__1
+[2026-12-18 11:00:00.200] [flux] [D] OptiX [COMPILER]: Function properties for __miss__empty__1
 \tregister count                     : 26
 \tdirect stack size (bytes)          : 0
 \tdirect spills (bytes)              : 0
 \tcontinuation stack size (bytes)    : 32
 \tcontinuation spills (bytes)        : 0
-[2026-12-18 11:00:00.210] [flux] [D] OptiX [COMPILER]: Function properties for __raygen__megakernel__1
+[2026-12-18 11:00:00.210] [flux] [D] OptiX [COMPILER]: Function properties for __raygen__path__1
 \tregister count                     : 154
 \tdirect stack size (bytes)          : 48
 \tdirect spills (bytes)              : 40
@@ -56,7 +56,7 @@ _COLD_OPTIX_LOG = """\
 \tcontinuation stack size (bytes)    : 0
 \tcontinuation spills (bytes)        : 0
 [2026-12-18 11:00:00.220] [flux] [D] OptiX [COMPILER]: Info: Module Statistics
-Info: Properties for entry function "__raygen__megakernel"
+Info: Properties for entry function "__raygen__path"
 \tbasic block(s)                     : 442
 \tinstruction(s)                     : 6959
 [2026-12-18 11:00:00.230] [flux] [D] OptiX stack sizes (bytes): raygen=224, miss=32, closest-hit=0, any-hit=0, intersection=0, continuation-callable=0, direct-callable=40
@@ -67,7 +67,7 @@ Info: Properties for entry function "__raygen__megakernel"
 \tSlang, summed (ms)                 :    565.5
 \tNVRTC, summed (ms)                 :    276.0
 \tshader module, summed (ms)         :     36.9
-\tmegakernel module (ms)             :    391.3
+\traygen module (ms)                 :    391.3
 \tlink (ms)                          :      6.8
 [2026-12-18 11:00:00.241] [flux] [D] OptixContext: statistics for each new shader
 \tshader_abc123.cu                     565.5  276.0   36.9   24    8
@@ -90,7 +90,7 @@ _CACHE_HIT_LOG = """\
 \tSlang, summed (ms)                 :      0.0
 \tNVRTC, summed (ms)                 :      0.0
 \tshader module, summed (ms)         :      0.0
-\tmegakernel module (ms)             :      1.0
+\traygen module (ms)                 :      1.0
 \tlink (ms)                          :      8.0
 [2026-12-18 11:01:00.500] [flux] [I] render statistics
 \tcamera paths                       :  4194304
@@ -281,7 +281,7 @@ class LogParserTests(unittest.TestCase):
 
     def test_miss_only_disk_cache_hit_zero_shaders_and_malformed_numbers(self) -> None:
         miss_only = "\n".join(
-            line for line in _COLD_OPTIX_LOG.splitlines() if "__raygen__megakernel" not in line
+            line for line in _COLD_OPTIX_LOG.splitlines() if "__raygen__path" not in line
         )
         p_miss = log_parser.parse_flux_log(miss_only, expect_cold_optix=True)
         self.assertIsNone(p_miss["raygen_properties"])

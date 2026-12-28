@@ -12,7 +12,7 @@ Three constraints govern this decision. Reference surveys and measurements live 
 
 ## Decision
 
-FLux implements opt-in split-buffer adaptive sampling in `flux/Scene/AdaptiveSampling.h`, integrated into Embree (`flux/Embree/EmbreeActivePixels.cpp`, `flux/Embree/EmbreeMegaKernel.cpp`), OptiX (`flux/Optix/OptixActivePixels.cu`, `flux/Optix/OptixMegaKernel.cu`), the FLux CLI (`flux/FLux/FLuxCLI.cpp`), and hdFLux (`flux/Hydra/RenderSettings.h`, `flux/Hydra/RenderDelegate.cpp`, `flux/Hydra/SampleSchedule.h`, `flux/Hydra/Renderer.cpp`).
+FLux implements opt-in split-buffer adaptive sampling in `flux/Scene/AdaptiveSampling.h`, integrated into Embree (`flux/Embree/EmbreeActivePixels.cpp`, `flux/Embree/EmbreeMegaKernel.cpp`), OptiX (`flux/Optix/OptixActivePixels.cu`, `flux/Optix/OptixPathRaygen.cu`), the FLux CLI (`flux/FLux/FLuxCLI.cpp`), and hdFLux (`flux/Hydra/RenderSettings.h`, `flux/Hydra/RenderDelegate.cpp`, `flux/Hydra/SampleSchedule.h`, `flux/Hydra/Renderer.cpp`).
 
 - **Opt-in by default.** `AdaptiveSamplingSpec` (`flux/Scene/AdaptiveSampling.h`) defaults to disabled (`noiseThreshold` zero), keeping default rendering uniform and unbiased.
 - **Disjoint half-buffer accumulation.** `isAdaptiveClassASample` (`flux/Scene/AdaptiveSampling.h`) splits buffer-local sample indices (`accumSampleIndex`) into equal `Class A` and `Class B` halves. Backends write each path to one disjoint buffer (`classAColor` or `classBColor`) and combine `classAColor + classBColor` into `ColorChannel` on every `render()` batch (`Resolve` in `flux/Optix/OptixAccumulationBuffer.cu`, `flux::embree::runMegaKernel` in `flux/Embree/EmbreeMegaKernel.cpp`), while convergence evaluation reads `classAColor` and `classBColor` directly.

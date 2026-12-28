@@ -17,12 +17,12 @@
 namespace flux {
 OptixProgram::OptixProgram(
     OptixDeviceContext deviceContext, DeletionQueue &deletionQueue, cudaMemPool_t pool,
-    std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
+    std::shared_ptr<OptixRaygenModule const> raygenModule,
     std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
     std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
 )
     : OptixProgram(
-          EmptyState{}, deviceContext, deletionQueue, pool, std::move(megaKernelModule),
+          EmptyState{}, deviceContext, deletionQueue, pool, std::move(raygenModule),
           std::move(bsdfModules), std::move(edfModules)
       ) {
     if (!deviceContext_)
@@ -33,11 +33,11 @@ OptixProgram::OptixProgram(
 
 OptixProgram::OptixProgram(
     EmptyState, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue, cudaMemPool_t pool,
-    std::shared_ptr<OptixMegaKernelModule const> megaKernelModule,
+    std::shared_ptr<OptixRaygenModule const> raygenModule,
     std::vector<std::shared_ptr<OptixShaderModule const>> bsdfModules,
     std::vector<std::shared_ptr<OptixShaderModule const>> edfModules
 ) noexcept
-    : deviceContext_(deviceContext), megaKernelModule_(std::move(megaKernelModule)),
+    : deviceContext_(deviceContext), raygenModule_(std::move(raygenModule)),
       bsdfModules_(std::move(bsdfModules)), edfModules_(std::move(edfModules)),
       sbt_(deletionQueue, pool) {}
 
@@ -52,9 +52,11 @@ void OptixProgram::buildPipeline() {
     linkOptions.maxTraceDepth = 1;
     linkOptions.maxTraversableGraphDepth = 2;
 
-    auto const megaKernelPrograms = megaKernelModule_->getProgramGroups();
-    std::vector<OptixProgramGroup> programs(megaKernelPrograms.begin(), megaKernelPrograms.end());
-    auto const guides = megaKernelModule_->getSpec().raygen == OptixRaygen::Guide;
+    auto const raygenModulePrograms = raygenModule_->getProgramGroups();
+    std::vector<OptixProgramGroup> programs(
+        raygenModulePrograms.begin(), raygenModulePrograms.end()
+    );
+    auto const guides = raygenModule_->getSpec().raygen == OptixRaygen::Guide;
     for (auto const &module : bsdfModules_)
         programs.push_back(guides ? module->getGuideProgramGroup() : module->getBSDFProgramGroup());
     for (auto const &module : edfModules_)
@@ -93,7 +95,7 @@ void OptixProgram::buildPipeline() {
         /* maxDirectCallableDepthFromTraversal = */ 0,
         /* maxTraversableGraphDepth =            */ 2));
     // clang-format on
-    sbt_.build(*megaKernelModule_, std::span{programs}.subspan(megaKernelPrograms.size()));
+    sbt_.build(*raygenModule_, std::span{programs}.subspan(raygenModulePrograms.size()));
 }
 
 void OptixProgram::launch(

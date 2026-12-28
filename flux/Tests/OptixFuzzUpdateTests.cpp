@@ -54,7 +54,7 @@
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixHandler.h"
-#include "flux/Optix/OptixMegaKernelIR.h"
+#include "flux/Optix/OptixRaygenIR.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Context.h"
@@ -554,13 +554,13 @@ makeBuffer(flux::OptixDeviceSession const &session) {
 
 class Rig {
 public:
-    explicit Rig(Spec initial, std::span<char const> megaKernelIR = flux::getOptixMegaKernelIR())
+    explicit Rig(Spec initial, std::span<char const> pathRaygenIR = flux::getOptixPathRaygenIR())
         : model(std::move(initial)), context(flux::Context::create()), camera(makeCamera()) {
         ids = model.build(*context);
         if (model.env)
             envImage = model.env->image;
         track();
-        handler = std::make_unique<flux::OptixHandler>(session, context, megaKernelIR);
+        handler = std::make_unique<flux::OptixHandler>(session, context, pathRaygenIR);
         buffer = makeBuffer(session);
 
         // Start in the host's steady state: synced and cleared.
@@ -568,10 +568,10 @@ public:
     }
 
     /// Replaces the handler with a new one on the same context, as a host does after a failure.
-    void restartHandler(std::span<char const> megaKernelIR = flux::getOptixMegaKernelIR()) {
+    void restartHandler(std::span<char const> pathRaygenIR = flux::getOptixPathRaygenIR()) {
         note("restart the handler");
         buffer.reset();
-        handler = std::make_unique<flux::OptixHandler>(session, context, megaKernelIR);
+        handler = std::make_unique<flux::OptixHandler>(session, context, pathRaygenIR);
         buffer = makeBuffer(session);
     }
 
@@ -1603,38 +1603,38 @@ TEST(OptixFuzzUpdateTests, ForgetsWhatASyncWithoutAClearCollects) {
 }
 
 namespace {
-/// Copies the OptiX IR of the megakernel into a buffer that a test can corrupt.
-[[nodiscard]] std::vector<char> copyMegaKernelIR() {
-    auto const ir = flux::getOptixMegaKernelIR();
+/// Copies the OptiX IR of the path raygen program into a buffer that a test can corrupt.
+[[nodiscard]] std::vector<char> copyPathRaygenIR() {
+    auto const ir = flux::getOptixPathRaygenIR();
     return {ir.begin(), ir.end()};
 }
 } // namespace
 
-// Building the megakernel module reads the IR, so a corrupt IR fails a sync that rebuilds the
+// Building the raygen module reads the IR, so a corrupt IR fails a sync that rebuilds the
 // module. A new handler renders the edits, even after a clear dropped their tracked changes.
 TEST(OptixFuzzUpdateTests, ANewHandlerRendersTheEditsOfAFailedSync) {
     if (skipWithoutCuda())
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
     auto base = makeBase();
-    auto megaKernelIR = copyMegaKernelIR();
-    Rig rig(base.spec, megaKernelIR);
+    auto pathRaygenIR = copyPathRaygenIR();
+    Rig rig(base.spec, pathRaygenIR);
     auto const before = rig.frame();
 
     // Succeed and then fail before a clear, so the clear below drops the failed edits. The
     // sampler switch makes the failing sync rebuild the program after it rebuilt the tables.
     rig.handler->sync();
-    std::ranges::fill(megaKernelIR, '\0');
+    std::ranges::fill(pathRaygenIR, '\0');
     rig.move(base.occluder, makeTransform(0.6F, 1.1F, false, {0.3F, 0.2F, 0.5F}));
     rig.switchSampler(true, false);
     EXPECT_THROW(rig.handler->sync(), kira::Anyhow);
 
     // Drop the tracked changes and restore the IR.
     rig.clearOnly();
-    std::ranges::copy(flux::getOptixMegaKernelIR(), megaKernelIR.begin());
+    std::ranges::copy(flux::getOptixPathRaygenIR(), pathRaygenIR.begin());
     rig.context->collectGarbage();
 
-    rig.restartHandler(megaKernelIR);
+    rig.restartHandler(pathRaygenIR);
     auto const after = rig.compare();
     EXPECT_FALSE(after == before);
     EXPECT_TRUE(rig.ok);

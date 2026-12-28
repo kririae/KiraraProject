@@ -11,9 +11,9 @@
 
 #include "TestUtils.h"
 #include "flux/Optix/CudaUtils.h"
-#include "flux/Optix/OptixMegaKernelIR.h"
-#include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixPipelineCompileOptions.h"
+#include "flux/Optix/OptixRaygenIR.h"
+#include "flux/Optix/OptixRaygenModule.h"
 #include "flux/Optix/OptixShaderCompiler.h"
 #include "flux/Optix/OptixShaderModule.h"
 #include "flux/Optix/OptixShaderPool.h"
@@ -95,8 +95,8 @@ TEST(OptixShaderModule, TwoSourcesThatDifferOnlyByACommentLinkIntoOnePipeline) {
     flux::OptixShaderModule const first(device.context, firstIR);
     flux::OptixShaderModule const second(device.context, secondIR);
 
-    flux::OptixMegaKernelModule const megaKernel(
-        device.context, flux::getOptixMegaKernelIR(),
+    flux::OptixRaygenModule const raygenModule(
+        device.context, flux::getOptixPathRaygenIR(),
         {.samplerType = flux::SamplerType::Independent,
          .lightSamplerType = flux::LightSamplerType::Power,
          .bsdfTypes = 0,
@@ -105,8 +105,8 @@ TEST(OptixShaderModule, TwoSourcesThatDifferOnlyByACommentLinkIntoOnePipeline) {
          .canSuspend = false,
          .hasEnvMap = false}
     );
-    auto const megaKernelGroups = megaKernel.getProgramGroups();
-    std::vector<OptixProgramGroup> groups{megaKernelGroups.begin(), megaKernelGroups.end()};
+    auto const raygenModuleGroups = raygenModule.getProgramGroups();
+    std::vector<OptixProgramGroup> groups{raygenModuleGroups.begin(), raygenModuleGroups.end()};
     groups.push_back(first.getBSDFProgramGroup());
     groups.push_back(second.getBSDFProgramGroup());
 
