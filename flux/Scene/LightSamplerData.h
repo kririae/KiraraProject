@@ -26,7 +26,7 @@ struct LightTable {
 };
 
 /// \brief Host light data derived from the lights of a Context.
-struct LightTableData final : private Noncopyable {
+struct LightSamplerData final : private Noncopyable {
     static constexpr std::uint32_t invalidSlot = LightDistribution::invalidSlot;
 
     /// What each light is, by light identity.

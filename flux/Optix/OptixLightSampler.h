@@ -9,7 +9,7 @@
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixImageTexture.h"
 #include "flux/Scene/LightSampler.h"
-#include "flux/Scene/LightTableData.h"
+#include "flux/Scene/LightSamplerData.h"
 
 namespace flux {
 class Context;
@@ -72,7 +72,7 @@ private:
     cudaMemPool_t pool_;
 
     // Host light tables of the last sync.
-    LightTableData table_;
+    LightSamplerData table_;
 
     // Per-light data.
     DeviceBuffer<PointLight::Impl> points_{getStream(), pool_};

@@ -13,7 +13,7 @@
 #include "flux/Scene/Context.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightSampler.h"
-#include "flux/Scene/LightTableData.h"
+#include "flux/Scene/LightSamplerData.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTableData.h"
 #include "flux/Scene/TriangleMesh.h"
@@ -69,19 +69,19 @@ makePointLight(flux::Context &context, flux::Spectrum const &intensity = {1.0F, 
     return context.create<flux::PointLight>(properties);
 }
 
-[[nodiscard]] float getPmf(flux::LightTableData const &table, std::uint32_t slot) {
+[[nodiscard]] float getPmf(flux::LightSamplerData const &table, std::uint32_t slot) {
     return table.getLightSampler().power.pmf(slot);
 }
 
 [[nodiscard]] flux::LightSampler
-getLightSampler(flux::LightTableData const &table, flux::LightSamplerType type) {
+getLightSampler(flux::LightSamplerData const &table, flux::LightSamplerType type) {
     auto sampler = table.getLightSampler();
     sampler.type = type;
     return sampler;
 }
 
 /// Checks that the slot maps and handles name each other for every primitive.
-void expectConsistentSlots(flux::SceneTableData const &scene, flux::LightTableData const &table) {
+void expectConsistentSlots(flux::SceneTableData const &scene, flux::LightSamplerData const &table) {
     ASSERT_EQ(table.slots.primSlots.size(), scene.primitives.size());
     ASSERT_EQ(table.lights.primVolumeScales.size(), scene.primitives.size());
 
@@ -89,8 +89,8 @@ void expectConsistentSlots(flux::SceneTableData const &scene, flux::LightTableDa
     for (std::uint32_t index = 0; index < scene.primitives.size(); ++index) {
         auto const slot = table.slots.primSlots[index];
         if (scene.primitives[index].isHole())
-            EXPECT_EQ(slot, flux::LightTableData::invalidSlot);
-        if (slot == flux::LightTableData::invalidSlot)
+            EXPECT_EQ(slot, flux::LightSamplerData::invalidSlot);
+        if (slot == flux::LightSamplerData::invalidSlot)
             continue;
         EXPECT_TRUE(scene.primitives[index].hasEDF());
         ASSERT_LT(slot, table.slots.handles.size());
@@ -111,10 +111,10 @@ void expectConsistentSlots(flux::SceneTableData const &scene, flux::LightTableDa
 }
 } // namespace
 
-TEST(LightTableTests, BuildsEmptyTablesFromAnEmptyContext) {
+TEST(LightSamplerDataTests, BuildsEmptyTablesFromAnEmptyContext) {
     auto const context = flux::Context::create();
 
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, std::nullopt);
 
     EXPECT_TRUE(table.lights.points.empty());
@@ -122,10 +122,10 @@ TEST(LightTableTests, BuildsEmptyTablesFromAnEmptyContext) {
     EXPECT_TRUE(table.slots.handles.empty());
     EXPECT_TRUE(table.slots.cdf.empty());
     EXPECT_TRUE(table.slots.primSlots.empty());
-    EXPECT_EQ(table.slots.envMapSlot, flux::LightTableData::invalidSlot);
+    EXPECT_EQ(table.slots.envMapSlot, flux::LightSamplerData::invalidSlot);
 }
 
-TEST(LightTableTests, GivesASlotToAShaderEDFUnlessItIsKnownToEmitNothing) {
+TEST(LightSamplerDataTests, GivesASlotToAShaderEDFUnlessItIsKnownToEmitNothing) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     (void)makePrimitive(*context, mesh, makeShaderEDF(*context, std::nullopt));
@@ -134,7 +134,7 @@ TEST(LightTableTests, GivesASlotToAShaderEDFUnlessItIsKnownToEmitNothing) {
 
     auto scene = flux::SceneTableData{};
     scene.build(*context);
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, std::nullopt);
 
     expectConsistentSlots(scene, table);
@@ -143,11 +143,11 @@ TEST(LightTableTests, GivesASlotToAShaderEDFUnlessItIsKnownToEmitNothing) {
     auto const &tree = table.slots.tree;
     EXPECT_TRUE(tree.nodes[tree.leaves[table.slots.primSlots[0]]].lightBounds.twoSided);
     EXPECT_FALSE(tree.nodes[tree.leaves[table.slots.primSlots[1]]].lightBounds.twoSided);
-    EXPECT_EQ(table.slots.primSlots[2], flux::LightTableData::invalidSlot);
+    EXPECT_EQ(table.slots.primSlots[2], flux::LightSamplerData::invalidSlot);
     EXPECT_FALSE(scene.primitives[2].hasEDF());
 }
 
-TEST(LightTableTests, IndexesEmittersByPrimitiveIndexAroundAHole) {
+TEST(LightSamplerDataTests, IndexesEmittersByPrimitiveIndexAroundAHole) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     auto const edf = makeEDF(*context, {1.0F, 1.0F, 1.0F});
@@ -158,17 +158,17 @@ TEST(LightTableTests, IndexesEmittersByPrimitiveIndexAroundAHole) {
 
     auto scene = flux::SceneTableData{};
     scene.build(*context);
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F);
 
     // The hidden emitter at index 2 is a hole and gets no slot.
     ASSERT_EQ(scene.primitives.size(), 4);
     ASSERT_TRUE(scene.primitives[2].isHole());
     expectConsistentSlots(scene, table);
-    EXPECT_NE(table.slots.primSlots[0], flux::LightTableData::invalidSlot);
-    EXPECT_EQ(table.slots.primSlots[1], flux::LightTableData::invalidSlot);
-    EXPECT_EQ(table.slots.primSlots[2], flux::LightTableData::invalidSlot);
-    EXPECT_NE(table.slots.primSlots[3], flux::LightTableData::invalidSlot);
+    EXPECT_NE(table.slots.primSlots[0], flux::LightSamplerData::invalidSlot);
+    EXPECT_EQ(table.slots.primSlots[1], flux::LightSamplerData::invalidSlot);
+    EXPECT_EQ(table.slots.primSlots[2], flux::LightSamplerData::invalidSlot);
+    EXPECT_NE(table.slots.primSlots[3], flux::LightSamplerData::invalidSlot);
 
     // The emitter after the hole is selected by its own index.
     EXPECT_GT(getPmf(table, table.slots.primSlots[3]), 0.0F);
@@ -179,7 +179,7 @@ TEST(LightTableTests, IndexesEmittersByPrimitiveIndexAroundAHole) {
     EXPECT_FLOAT_EQ(table.lights.primVolumeScales[3], 8.0F);
 }
 
-TEST(LightTableTests, RebuildingMatchesABuildFromScratch) {
+TEST(LightSamplerDataTests, RebuildingMatchesABuildFromScratch) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     auto const edf = makeEDF(*context, {1.0F, 1.0F, 1.0F});
@@ -188,7 +188,7 @@ TEST(LightTableTests, RebuildingMatchesABuildFromScratch) {
     (void)makePrimitive(*context, mesh, edf);
     makePointLight(*context);
 
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F);
 
     hidden->setVisible(false);
@@ -196,7 +196,7 @@ TEST(LightTableTests, RebuildingMatchesABuildFromScratch) {
     auto scene = flux::SceneTableData{};
     scene.build(*context);
 
-    auto fresh = flux::LightTableData{};
+    auto fresh = flux::LightSamplerData{};
     fresh.build(*context, 1.0F, std::nullopt);
 
     expectConsistentSlots(scene, table);
@@ -205,7 +205,7 @@ TEST(LightTableTests, RebuildingMatchesABuildFromScratch) {
     EXPECT_EQ(table.slots.handles, fresh.slots.handles);
     EXPECT_EQ(table.slots.cdf, fresh.slots.cdf);
     EXPECT_EQ(table.slots.primSlots, fresh.slots.primSlots);
-    EXPECT_EQ(table.slots.envMapSlot, flux::LightTableData::invalidSlot);
+    EXPECT_EQ(table.slots.envMapSlot, flux::LightSamplerData::invalidSlot);
     EXPECT_EQ(table.slots.firstBoundedSlot, fresh.slots.firstBoundedSlot);
     EXPECT_EQ(table.slots.infLightCDF, fresh.slots.infLightCDF);
     EXPECT_EQ(table.slots.tree.parents, fresh.slots.tree.parents);
@@ -213,7 +213,7 @@ TEST(LightTableTests, RebuildingMatchesABuildFromScratch) {
     EXPECT_EQ(table.slots.tree.nodes, fresh.slots.tree.nodes);
 }
 
-TEST(LightTableTests, GivesTheInfiniteLightsTheSlotsBeforeTheTree) {
+TEST(LightSamplerDataTests, GivesTheInfiniteLightsTheSlotsBeforeTheTree) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     (void)makePrimitive(*context, mesh, makeEDF(*context, {1.0F, 1.0F, 1.0F}));
@@ -221,7 +221,7 @@ TEST(LightTableTests, GivesTheInfiniteLightsTheSlotsBeforeTheTree) {
 
     auto scene = flux::SceneTableData{};
     scene.build(*context);
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F);
 
     expectConsistentSlots(scene, table);
@@ -231,18 +231,18 @@ TEST(LightTableTests, GivesTheInfiniteLightsTheSlotsBeforeTheTree) {
     EXPECT_EQ(table.slots.infLightCDF, (std::vector<float>{1.0F}));
 }
 
-TEST(LightTableTests, GivesTheEnvironmentAllSamplesWhenTheOnlyPointLightIsBlack) {
+TEST(LightSamplerDataTests, GivesTheEnvironmentAllSamplesWhenTheOnlyPointLightIsBlack) {
     auto context = flux::Context::create();
     (void)makePointLight(*context, {0.0F, 0.0F, 0.0F});
 
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F);
 
     auto const sampler{getLightSampler(table, flux::LightSamplerType::Tree)};
     EXPECT_EQ(sampler.pmf({}, {.type = flux::LightType::EnvMap}), 1.0F);
 }
 
-TEST(LightTableTests, TreeSamplerSelectsEachLightWithItsPMF) {
+TEST(LightSamplerDataTests, TreeSamplerSelectsEachLightWithItsPMF) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     (void)context->create<flux::DistantLight>(kira::Properties{});
@@ -264,7 +264,7 @@ TEST(LightTableTests, TreeSamplerSelectsEachLightWithItsPMF) {
             0.0F,
         });
 
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 4.0F);
     auto const sampler = getLightSampler(table, flux::LightSamplerType::Tree);
 
@@ -305,14 +305,14 @@ TEST(LightTableTests, TreeSamplerSelectsEachLightWithItsPMF) {
     EXPECT_EQ(selected.light, sun);
     EXPECT_EQ(sampler.pmf(behind, sky) + selected.pmf, 1.0F);
 
-    auto larger = flux::LightTableData{};
+    auto larger = flux::LightSamplerData{};
     larger.build(*context, 64.0F, 4.0F);
     auto const other{getLightSampler(larger, flux::LightSamplerType::Tree)};
     for (auto const light : {sky, first, second})
         EXPECT_EQ(other.pmf(ctx, light), sampler.pmf(ctx, light));
 }
 
-TEST(LightTableTests, BoundsEachLightInWorldSpace) {
+TEST(LightSamplerDataTests, BoundsEachLightInWorldSpace) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     makePrimitive(*context, mesh, makeEDF(*context, {1.0F, 1.0F, 1.0F}))
@@ -346,7 +346,7 @@ TEST(LightTableTests, BoundsEachLightInWorldSpace) {
 
     (void)makePointLight(*context);
 
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, std::nullopt);
     auto const &tree = table.slots.tree;
     ASSERT_EQ(table.slots.firstBoundedSlot, 0);
@@ -368,10 +368,10 @@ TEST(LightTableTests, BoundsEachLightInWorldSpace) {
     EXPECT_EQ(point.normalBounds, flux::DirectionCone{});
 }
 
-TEST(LightTableTests, TreeSamplerSelectsABlackEnvironmentMapAloneAsThePowerSamplerDoes) {
+TEST(LightSamplerDataTests, TreeSamplerSelectsABlackEnvironmentMapAloneAsThePowerSamplerDoes) {
     auto context = flux::Context::create();
 
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 0.0F);
 
     auto const envMap = flux::LightHandle{.type = flux::LightType::EnvMap, .index = 0};
@@ -387,7 +387,7 @@ TEST(LightTableTests, TreeSamplerSelectsABlackEnvironmentMapAloneAsThePowerSampl
     }
 }
 
-TEST(LightTableTests, GivesNoSlotAndNoDeviceEDFToAnEmitterThatEmitsNothing) {
+TEST(LightSamplerDataTests, GivesNoSlotAndNoDeviceEDFToAnEmitterThatEmitsNothing) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     (void)makePrimitive(*context, mesh, makeEDF(*context, {0.0F, 0.0F, 0.0F}));
@@ -395,17 +395,17 @@ TEST(LightTableTests, GivesNoSlotAndNoDeviceEDFToAnEmitterThatEmitsNothing) {
 
     auto scene = flux::SceneTableData{};
     scene.build(*context);
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, std::nullopt);
 
     expectConsistentSlots(scene, table);
     EXPECT_FALSE(scene.primitives[0].hasEDF());
-    EXPECT_EQ(table.slots.primSlots[0], flux::LightTableData::invalidSlot);
+    EXPECT_EQ(table.slots.primSlots[0], flux::LightSamplerData::invalidSlot);
     EXPECT_TRUE(scene.primitives[1].hasEDF());
     EXPECT_FLOAT_EQ(getPmf(table, table.slots.primSlots[1]), 1.0F);
 }
 
-TEST(LightTableTests, DropsEmittersBeforeOtherLightsAtTheCap) {
+TEST(LightSamplerDataTests, DropsEmittersBeforeOtherLightsAtTheCap) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     auto const edf = makeEDF(*context, {1.0F, 1.0F, 1.0F});
@@ -416,7 +416,7 @@ TEST(LightTableTests, DropsEmittersBeforeOtherLightsAtTheCap) {
 
     auto scene = flux::SceneTableData{};
     scene.build(*context);
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F, 3);
 
     // The point light and the environment map keep their slots; one emitter fits.
@@ -428,12 +428,12 @@ TEST(LightTableTests, DropsEmittersBeforeOtherLightsAtTheCap) {
         ),
         table.slots.handles.end()
     );
-    EXPECT_NE(table.slots.envMapSlot, flux::LightTableData::invalidSlot);
+    EXPECT_NE(table.slots.envMapSlot, flux::LightSamplerData::invalidSlot);
     for (std::uint32_t slot = 0; slot < 3; ++slot)
         EXPECT_GT(getPmf(table, slot), 0.0F);
 }
 
-TEST(LightTableTests, DropsPointLightsPastTheCap) {
+TEST(LightSamplerDataTests, DropsPointLightsPastTheCap) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     (void)makePrimitive(*context, mesh, makeEDF(*context, {1.0F, 1.0F, 1.0F}));
@@ -442,28 +442,28 @@ TEST(LightTableTests, DropsPointLightsPastTheCap) {
 
     auto scene = flux::SceneTableData{};
     scene.build(*context);
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F, 2);
 
     expectConsistentSlots(scene, table);
     EXPECT_EQ(table.lights.points.size(), 2);
     EXPECT_EQ(table.slots.handles.size(), 2);
     EXPECT_EQ(table.slots.envMapSlot, 0);
-    EXPECT_EQ(table.slots.primSlots[0], flux::LightTableData::invalidSlot);
+    EXPECT_EQ(table.slots.primSlots[0], flux::LightSamplerData::invalidSlot);
 }
 
-TEST(LightTableTests, AssignsNoSlotWithAZeroCap) {
+TEST(LightSamplerDataTests, AssignsNoSlotWithAZeroCap) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     (void)makePrimitive(*context, mesh, makeEDF(*context, {1.0F, 1.0F, 1.0F}));
     makePointLight(*context);
 
-    auto table = flux::LightTableData{};
+    auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F, 0);
 
     EXPECT_TRUE(table.slots.handles.empty());
     EXPECT_TRUE(table.slots.cdf.empty());
-    EXPECT_EQ(table.slots.envMapSlot, flux::LightTableData::invalidSlot);
-    EXPECT_EQ(table.slots.primSlots[0], flux::LightTableData::invalidSlot);
+    EXPECT_EQ(table.slots.envMapSlot, flux::LightSamplerData::invalidSlot);
+    EXPECT_EQ(table.slots.primSlots[0], flux::LightSamplerData::invalidSlot);
     EXPECT_EQ(getPmf(table, 0), 0.0F);
 }
