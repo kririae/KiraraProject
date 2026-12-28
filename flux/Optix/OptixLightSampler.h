@@ -31,7 +31,7 @@ public:
     /// \brief Returns the sampler used for rendering.
     ///
     /// The result remains valid until the next \c sync.
-    [[nodiscard]] LightSampler getImpl() const noexcept;
+    [[nodiscard]] LightSampler getImpl(LightSamplerType type) const noexcept;
 
     /// \brief Returns the lights that the sampler selects from.
     ///

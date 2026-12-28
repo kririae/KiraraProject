@@ -54,7 +54,7 @@ public:
     /// \throws kira::Anyhow
     void sync();
 
-    [[nodiscard]] Impl getImpl() const noexcept;
+    [[nodiscard]] Impl getImpl(LightSamplerType lightSamplerType) const noexcept;
 
 private:
     struct EmptyState {};

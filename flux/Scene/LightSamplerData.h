@@ -13,6 +13,7 @@
 
 namespace flux {
 class Context;
+enum class LightSamplerType : std::uint8_t;
 struct LightSampler;
 
 /// \brief Per-light data read while rendering.
@@ -91,7 +92,7 @@ public:
     [[nodiscard]] static LightTypeMask computeLightTypes(Context const &context);
 
     /// The result remains valid until the next \c build or \c clear.
-    [[nodiscard]] LightSampler getLightSampler() const noexcept;
+    [[nodiscard]] LightSampler getLightSampler(LightSamplerType type) const noexcept;
 };
 
 static_assert(std::is_standard_layout_v<LightTable>);

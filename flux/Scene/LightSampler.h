@@ -19,6 +19,27 @@ enum class LightSamplerType : std::uint8_t {
     Tree,
 };
 
+/// \brief Selects lights by their power.
+struct PowerLightSampler {
+    LightDistribution lights{};
+
+public:
+    /// \brief Returns the slot of the selected light.
+    ///
+    /// A zero \p pmfValue marks an invalid selection.
+    ///
+    /// \pre \p u is in \f$[0,1)\f$.
+    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t
+    sample(LightSamplingContext const &, float u, float &pmfValue) const noexcept {
+        return lights.sample(u, pmfValue);
+    }
+
+    [[nodiscard]] KIRA_HOST_DEVICE float
+    pmf(LightSamplingContext const &, std::uint32_t slot) const noexcept {
+        return lights.pmf(slot);
+    }
+};
+
 /// \brief Selects lights by their irradiance at a position.
 ///
 /// The infinite lights hold the first slots, and the bounded lights the slots after them.
@@ -29,11 +50,7 @@ struct TreeLightSampler {
     LightTree boundedLights{};
 
 public:
-    /// \brief Returns the slot of the selected light.
-    ///
-    /// A zero \p pmfValue marks an invalid selection.
-    ///
-    /// \pre \p u is in \f$[0,1)\f$.
+    /// \copydoc PowerLightSampler::sample
     [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t
     sample(LightSamplingContext const &ctx, float u, float &pmfValue) const noexcept {
         float const infLightProb{computeInfLightProb(ctx)};
@@ -91,8 +108,19 @@ public:
 
 public:
     LightSamplerType type{};
-    LightDistribution power{};
-    TreeLightSampler tree{};
+
+    union Storage {
+        PowerLightSampler power;
+        TreeLightSampler tree;
+    } storage{.power = {}};
+
+private:
+    template <typename Function>
+    KIRA_HOST_DEVICE auto dispatch(Function const &function) const noexcept {
+        if (type == LightSamplerType::Power)
+            return function(storage.power);
+        return function(storage.tree);
+    }
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE bool hasLights(LightType lightType) const noexcept {
@@ -106,10 +134,9 @@ public:
             return {.light = {.type = LightType::EnvMap}, .pmf = 1.0F};
 
         float pmfValue;
-        auto const slot{
-            type == LightSamplerType::Power ? power.sample(u, pmfValue)
-                                            : tree.sample(ctx, u, pmfValue)
-        };
+        auto const slot{dispatch([&](auto const &sampler) {
+            return sampler.sample(ctx, u, pmfValue);
+        })};
         if (pmfValue <= 0.0F)
             return {};
         return {.light = handles[slot], .pmf = pmfValue};
@@ -122,10 +149,14 @@ public:
             return light.type == LightType::EnvMap ? 1.0F : 0.0F;
 
         auto const slot{light.type == LightType::Primitive ? primSlots[light.index] : envMapSlot};
-        return type == LightSamplerType::Power ? power.pmf(slot) : tree.pmf(ctx, slot);
+        return dispatch([&](auto const &sampler) { return sampler.pmf(ctx, slot); });
     }
 };
 
+static_assert(std::is_standard_layout_v<PowerLightSampler>);
+static_assert(std::is_trivially_copyable_v<PowerLightSampler>);
+static_assert(std::is_standard_layout_v<TreeLightSampler>);
+static_assert(std::is_trivially_copyable_v<TreeLightSampler>);
 static_assert(std::is_standard_layout_v<LightSampler>);
 static_assert(std::is_trivially_copyable_v<LightSampler>);
 } // namespace flux

@@ -70,14 +70,7 @@ makePointLight(flux::Context &context, flux::Spectrum const &intensity = {1.0F, 
 }
 
 [[nodiscard]] float getPmf(flux::LightSamplerData const &table, std::uint32_t slot) {
-    return table.getLightSampler().power.pmf(slot);
-}
-
-[[nodiscard]] flux::LightSampler
-getLightSampler(flux::LightSamplerData const &table, flux::LightSamplerType type) {
-    auto sampler = table.getLightSampler();
-    sampler.type = type;
-    return sampler;
+    return table.getLightSampler(flux::LightSamplerType::Power).storage.power.pmf({}, slot);
 }
 
 /// Checks that the slot maps and handles name each other for every primitive.
@@ -238,7 +231,7 @@ TEST(LightSamplerDataTests, GivesTheEnvironmentAllSamplesWhenTheOnlyPointLightIs
     auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F);
 
-    auto const sampler{getLightSampler(table, flux::LightSamplerType::Tree)};
+    auto const sampler{table.getLightSampler(flux::LightSamplerType::Tree)};
     EXPECT_EQ(sampler.pmf({}, {.type = flux::LightType::EnvMap}), 1.0F);
 }
 
@@ -266,7 +259,7 @@ TEST(LightSamplerDataTests, TreeSamplerSelectsEachLightWithItsPMF) {
 
     auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 4.0F);
-    auto const sampler = getLightSampler(table, flux::LightSamplerType::Tree);
+    auto const sampler = table.getLightSampler(flux::LightSamplerType::Tree);
 
     auto const lights = std::array{
         flux::LightHandle{.type = flux::LightType::EnvMap, .index = 0},
@@ -307,7 +300,7 @@ TEST(LightSamplerDataTests, TreeSamplerSelectsEachLightWithItsPMF) {
 
     auto larger = flux::LightSamplerData{};
     larger.build(*context, 64.0F, 4.0F);
-    auto const other{getLightSampler(larger, flux::LightSamplerType::Tree)};
+    auto const other{larger.getLightSampler(flux::LightSamplerType::Tree)};
     for (auto const light : {sky, first, second})
         EXPECT_EQ(other.pmf(ctx, light), sampler.pmf(ctx, light));
 }
@@ -377,7 +370,7 @@ TEST(LightSamplerDataTests, TreeSamplerSelectsABlackEnvironmentMapAloneAsThePowe
     auto const envMap = flux::LightHandle{.type = flux::LightType::EnvMap, .index = 0};
     auto const ctx = flux::LightSamplingContext{};
     for (auto const type : {flux::LightSamplerType::Power, flux::LightSamplerType::Tree}) {
-        auto const sampler = getLightSampler(table, type);
+        auto const sampler = table.getLightSampler(type);
         for (auto const u : {0.25F, 0.75F}) {
             auto const selected = sampler.sample(ctx, u);
             EXPECT_EQ(selected.light, envMap) << u;

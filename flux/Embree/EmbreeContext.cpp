@@ -273,7 +273,7 @@ void EmbreeContext::rebuild() try {
     throw;
 }
 
-EmbreeContext::Impl EmbreeContext::getImpl() const noexcept {
+EmbreeContext::Impl EmbreeContext::getImpl(LightSamplerType lightSamplerType) const noexcept {
     return {
         .scene = scene_,
         .table =
@@ -287,7 +287,7 @@ EmbreeContext::Impl EmbreeContext::getImpl() const noexcept {
         .normalTransforms = normalTransforms_.data(),
         .imageTexturePool = imageTexturePool_.getImpl(),
         .lights = lightSampler_.getLightTable(),
-        .lightSampler = lightSampler_.getImpl(),
+        .lightSampler = lightSampler_.getImpl(lightSamplerType),
     };
 }
 
