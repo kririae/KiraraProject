@@ -13,14 +13,16 @@ KIRA_DEVICE inline std::uint32_t OptixPathTable::Impl::append(
     at(Ray, slot) = Packet{
         .ray = {.direction = state.rayDirection, .primitiveIndex = hit.primitiveIndex}
     }; // (2)
-    at(Vertex, slot) = Packet{
-        .vertex = {.position = state.prevLightCtx.position, .prevBSDFPdf = state.prevBSDFPdf}
+    at(PrevPosition, slot) = Packet{
+        .prevPosition = {.position = state.prevLightCtx.position, .prevBSDFPdf = state.prevBSDFPdf}
     }; // (3)
-    at(Surface, slot) = Packet{
-        .surface = {.normal = state.prevLightCtx.normal, .regularization = state.regularization}
-    };                                                                                       // (4)
-    at(Weight, slot) = Packet{.weight = {.throughput = state.throughput, .eta = state.eta}}; // (5)
-    at(Color, slot) = Packet{.color = {.radiance = state.radiance, .pathIndex = pathIndex}}; // (6)
+    at(PrevNormal, slot) = Packet{
+        .prevNormal = {.normal = state.prevLightCtx.normal, .regularization = state.regularization}
+    }; // (4)
+    at(Throughput, slot) =
+        Packet{.throughput = {.value = state.throughput, .eta = state.eta}}; // (5)
+    at(Radiance, slot) =
+        Packet{.radiance = {.value = state.radiance, .pathIndex = pathIndex}}; // (6)
     at(Path, slot) = Packet{
         .path = {
             .footprint = state.footprint,
