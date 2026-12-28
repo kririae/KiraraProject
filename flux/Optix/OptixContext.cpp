@@ -226,6 +226,11 @@ OptixCallableLaunchParams OptixContext::getCallableLaunchParams() const noexcept
 }
 
 OptixContext::Impl OptixContext::getImpl() const noexcept {
+    auto const &spec = pImpl_->pathModule->getSpec();
+    auto lightSampler = pImpl_->lightSampler.getImpl();
+    lightSampler.type = spec.lightSamplerType;
+    lightSampler.isEnvMapOnly = spec.isEnvMapOnly;
+
     return {
         .traversable = pImpl_->ias.getHandle(),
         .instanceIndices = pImpl_->instanceIndices.data(),
@@ -239,7 +244,7 @@ OptixContext::Impl OptixContext::getImpl() const noexcept {
         .shaderBSDFBindings = pImpl_->shaderBSDFBindings.data(),
         .shaderEDFBindings = pImpl_->shaderEDFBindings.data(),
         .shaderBSDFSlotBits = pImpl_->shaderBSDFSlotBits,
-        .lightSampler = pImpl_->lightSampler.getImpl(),
+        .lightSampler = lightSampler,
     };
 }
 

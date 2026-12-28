@@ -4,10 +4,10 @@
 
 TEST(OptixLaunchParamsTests, MapsConsecutivePathsToConsecutivePixelsOfOneSample) {
     flux::OptixLaunchParams params{};
-    params.accumSamples = 10;
+    params.batch.accumSamples = 10;
     params.sampleOffset = 100;
-    params.film.width = 3;
-    params.film.height = 2;
+    params.batch.film.width = 3;
+    params.batch.film.height = 2;
 
     auto const first = params.getLaunchSample(0);
     EXPECT_EQ(first.pixel, (flux::Vec2u{0, 0}));
@@ -36,8 +36,8 @@ TEST(OptixLaunchParamsTests, MapsConsecutivePathsToConsecutivePixelsOfOneSample)
 
 TEST(OptixLaunchParamsTests, WeightsTheNewBatchAgainstExistingSamples) {
     flux::OptixLaunchParams params{};
-    params.accumSamples = 12;
-    params.batchSize = 4;
+    params.batch.accumSamples = 12;
+    params.batch.samplesPerPixel = 4;
 
-    EXPECT_FLOAT_EQ(params.getSampleWeight(), 1.0F / 16.0F);
+    EXPECT_FLOAT_EQ(params.batch.getSampleWeight(), 1.0F / 16.0F);
 }

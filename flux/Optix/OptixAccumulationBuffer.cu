@@ -89,13 +89,13 @@ OptixAccumulationBuffer::pImpl::~pImpl() {
     cudaContextGuard.emplace(session.getPrimaryContext(), std::nothrow);
 }
 
-OptixAccumulationBuffer::pImpl::Batch
-OptixAccumulationBuffer::pImpl::beginBatch(std::uint32_t batchSize) {
-    auto batch = Batch{
+OptixBatchParams OptixAccumulationBuffer::pImpl::beginBatch(std::uint32_t samplesPerPixel) {
+    auto batch = OptixBatchParams{
         .film = film,
-        .activePixelCount = activePixelCount,
+        .activePixelCount = static_cast<std::uint32_t>(activePixelCount),
+        .samplesPerPixel = samplesPerPixel,
         .accumSamples = samples,
-        .totalSamples = samples + batchSize,
+        .targetSamples = targetSamples,
     };
     if (activePixels) {
         batch.film.channels.get<ColorChannel>().data = classBColor.data();
@@ -116,18 +116,18 @@ OptixAccumulationBuffer::pImpl::beginBatch(std::uint32_t batchSize) {
     return batch;
 }
 
-void OptixAccumulationBuffer::pImpl::endBatch(Batch const &batch) {
-    auto activeCount = batch.activePixelCount;
+void OptixAccumulationBuffer::pImpl::endBatch(OptixBatchParams const &batch) {
+    std::uint64_t activeCount{batch.activePixelCount};
     if (activePixels) {
         resolve(batch);
-        if (shouldEvaluateAdaptiveSampling(adaptiveSampling, batch.totalSamples))
+        if (shouldEvaluateAdaptiveSampling(adaptiveSampling, batch.getTotalSamples()))
             activeCount = activePixels->retireConverged(
                 classAColor.data(), classBColor.data(), adaptiveSampling.noiseThreshold
             );
     }
 
     cudaCheck(cudaStreamSynchronize(session.getStream()));
-    samples = batch.totalSamples;
+    samples = batch.getTotalSamples();
     activePixelCount = activeCount;
 }
 
@@ -137,7 +137,7 @@ void OptixAccumulationBuffer::pImpl::clearChannels() {
     classBColor.zero();
 }
 
-void OptixAccumulationBuffer::pImpl::scaleChannels(Batch const &batch) {
+void OptixAccumulationBuffer::pImpl::scaleChannels(OptixBatchParams const &batch) {
     auto const getWeight = [](std::uint64_t accumSamples, std::uint64_t totalSamples) {
         return static_cast<float>(accumSamples) / static_cast<float>(totalSamples);
     };
@@ -147,17 +147,17 @@ void OptixAccumulationBuffer::pImpl::scaleChannels(Batch const &batch) {
             .film = batch.film,
             .classAColor = batch.classAColor,
             .activePixels = batch.activePixels,
-            .accumWeight = getWeight(batch.accumSamples, batch.totalSamples),
+            .accumWeight = getWeight(batch.accumSamples, batch.getTotalSamples()),
             .accumGuideWeight = getWeight(
                 film.getGuideSampleCount(batch.accumSamples),
-                film.getGuideSampleCount(batch.totalSamples)
+                film.getGuideSampleCount(batch.getTotalSamples())
             ),
         },
         session.getStream()
     );
 }
 
-void OptixAccumulationBuffer::pImpl::resolve(Batch const &batch) {
+void OptixAccumulationBuffer::pImpl::resolve(OptixBatchParams const &batch) {
     launchLinearKernel(
         batch.activePixelCount,
         Resolve{

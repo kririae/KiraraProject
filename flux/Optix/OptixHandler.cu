@@ -166,13 +166,15 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
     auto const stream{getStream()};
     auto const pool{session.getMemoryPool()};
 
-    auto const capacity{std::min(params.activePathCount, wavefrontCapacity)};
-    bool hasCameraPaths{capacity < params.activePathCount};
+    auto const capacity{std::min(params.batch.getPathCount(), wavefrontCapacity)};
+    bool hasCameraPaths{capacity < params.batch.getPathCount()};
 
     auto const launch = [&](OptixPathTable &output, std::uint32_t workItems) {
         auto const width{getLaunchSize(workItems)};
-        bool const drain{params.nextInputSlot && !hasCameraPaths && width == workItems};
-        params.suspendedPaths = drain ? OptixPathTable::Impl{} : output.getImpl();
+        bool const drain{
+            params.surfaceHits.curr.nextTicket && !hasCameraPaths && width == workItems
+        };
+        params.surfaceHits.next = drain ? OptixPathTable::Impl{} : output.getImpl();
 
         launchParams.copyFromHost({&params, 1}, deletionQueue);
         program.launch(stream, devicePointer(launchParams.data()), sizeof(params), width);
@@ -197,21 +199,21 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
 
     // (2) Storage for the remaining waves
     OptixPathTable second{stream, pool, pending};
-    DeviceBuffer<unsigned long long> nextInputSlot{stream, pool};
-    nextInputSlot.resize(1);
+    DeviceBuffer<unsigned long long> nextTicket{stream, pool};
+    nextTicket.resize(1);
 
     auto *input{&first};
     auto *output{&second};
 
     // (3) Resume
-    params.nextInputSlot = nextInputSlot.data();
+    params.surfaceHits.curr.nextTicket = nextTicket.data();
     while (pending != 0) {
         DeviceBuffer<std::uint32_t> slots{stream, pool};
         if (keyBits != 0)
             slots = input->argsort(pending, keyBits);
-        params.inputOrder = slots.data();
-        nextInputSlot.zero();
-        params.pathsToResume = input->getImpl();
+        params.surfaceHits.curr.slots = slots.data();
+        nextTicket.zero();
+        params.surfaceHits.curr.paths = input->getImpl();
         pending = launch(*output, pending);
         input->clear();
         std::swap(input, output);
@@ -235,23 +237,18 @@ RenderStats OptixHandler::pImpl::render(
     deletionQueue.deleteFinished();
 
     auto const &film = buffer.film;
-    auto const guideBatchSize = static_cast<std::uint32_t>(
+    auto const guideSamples = static_cast<std::uint32_t>(
         film.getGuideSampleCount(buffer.samples + samples) -
         film.getGuideSampleCount(buffer.samples)
     );
     auto const *guides =
-        film.hasGuides() && guideBatchSize > 0 ? &optixContext.getGuideProgram() : nullptr;
+        film.hasGuides() && guideSamples > 0 ? &optixContext.getGuideProgram() : nullptr;
 
     timer.start();
     auto const batch = buffer.beginBatch(samples);
 
-    auto const launch = [&](OptixProgram const &program, std::uint32_t batchSize) {
+    auto const launch = [&](OptixProgram const &program, OptixBatchParams const &launchBatch) {
         auto const &spec = program.getMegaKernelModuleSpec();
-        auto const activePathCount = static_cast<std::uint32_t>(batch.activePixelCount * batchSize);
-
-        auto scene = optixContext.getImpl();
-        scene.lightSampler.type = spec.lightSamplerType;
-        scene.lightSampler.isEnvMapOnly = spec.isEnvMapOnly;
 
         auto launchIntegrator = integrator;
         if (spec.raygen == OptixRaygen::Path && !film.hasChannel<ColorChannel>())
@@ -259,24 +256,17 @@ RenderStats OptixHandler::pImpl::render(
 
         auto const params = OptixLaunchParams{
             .callable = optixContext.getCallableLaunchParams(),
-            .scene = scene,
+            .scene = optixContext.getImpl(),
             .camera = camera.getImpl(),
             .sampler = sampler,
+            .sampleOffset = sampleOffset,
             .integrator = launchIntegrator,
             .bsdfDispatcher = {.types = spec.bsdfTypes},
             .edfDispatcher = {.types = spec.edfTypes},
-            .accumSamples = batch.accumSamples,
-            .sampleOffset = sampleOffset,
-            .targetSamples = buffer.targetSamples,
-            .classAColor = batch.classAColor,
-            .activePixels = batch.activePixels,
-            .film = batch.film,
-            .activePixelCount = static_cast<std::uint32_t>(batch.activePixelCount),
-            .activePathCount = activePathCount,
-            .batchSize = batchSize,
+            .hasEnvMap = spec.hasEnvMap,
             .shaderReorder = spec.shaderReorder,
             .canSuspend = spec.canSuspend,
-            .hasEnvMap = spec.hasEnvMap,
+            .batch = launchBatch,
             .nextCameraPath = nextCameraPath.data(),
         };
 
@@ -287,18 +277,21 @@ RenderStats OptixHandler::pImpl::render(
         launchParams.copyFromHost({&params, 1}, deletionQueue);
         program.launch(
             getStream(), devicePointer(launchParams.data()), sizeof(params),
-            getLaunchSize(activePathCount)
+            getLaunchSize(launchBatch.getPathCount())
         );
     };
 
     if (film.hasPathOutputs())
-        launch(optixContext.getPathProgram(), samples);
-    if (guides)
-        launch(*guides, guideBatchSize);
+        launch(optixContext.getPathProgram(), batch);
+    if (guides) {
+        auto guideBatch = batch;
+        guideBatch.samplesPerPixel = guideSamples;
+        launch(*guides, guideBatch);
+    }
 
     buffer.endBatch(batch);
     return {
-        .paths = film.hasRenderOutputs() ? batch.activePixelCount * samples : 0U,
+        .paths = film.hasRenderOutputs() ? batch.getPathCount() : 0U,
         .elapsed = timer.stop(),
     };
 }

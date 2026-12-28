@@ -6,6 +6,7 @@
 #include <type_traits>
 
 #include "flux/Integrator/PathIntegrator.h"
+#include "flux/Optix/OptixBatchParams.h"
 #include "flux/Optix/OptixCallableLaunchParams.h"
 #include "flux/Optix/OptixContext.h"
 #include "flux/Optix/OptixPathTable.h"
@@ -34,77 +35,68 @@ struct OptixLaunchParams {
     /// The part that callable modules read too.
     OptixCallableLaunchParams callable;
 
-    /// OptiX scene for this launch.
-    OptixContext::Impl scene;
+public:
+    // Scene.
 
+    OptixContext::Impl scene;
     Camera::Impl camera;
     Sampler::Impl sampler;
-
-    /// A depth limit of zero keeps primary depth and IDs without evaluating radiance.
-    PathIntegrator::Impl integrator;
-
-    BSDF::Dispatcher bsdfDispatcher;
-    EDF::Dispatcher edfDispatcher;
-
-    /// Samples accumulated before this batch.
-    std::uint64_t accumSamples;
 
     /// Number of sequence elements skipped before sample zero.
     std::uint64_t sampleOffset;
 
-    /// Planned samples per pixel for the accumulation, or 0 if unknown.
-    std::uint64_t targetSamples;
+    /// A depth limit of zero keeps primary depth and IDs without evaluating radiance.
+    PathIntegrator::Impl integrator;
 
-    /// Per-pixel Class A color buffer, or null when adaptive sampling does not run.
-    ///
-    /// When non-null, Class A paths accumulate here and Class B paths accumulate into \c film.
-    Spectrum *classAColor;
+public:
+    // Specialization. Each value equals the one that the module was compiled for.
 
-    /// Compacted linear indices of active pixels, or null when all pixels are active.
-    std::uint32_t const *activePixels;
-
-    Film::Impl film;
-
-    std::uint32_t activePixelCount;
-
-    /// Equals \c activePixelCount times \c batchSize.
-    std::uint32_t activePathCount;
-
-    /// Number of samples assigned to each active pixel in this batch.
-    std::uint32_t batchSize;
-
-    /// Whether radiance traversal uses shader execution reordering.
-    bool shaderReorder;
-
-    /// Only these BSDFs can suspend a path before shading.
-    static constexpr BSDFTypeMask suspendableBSDFTypes{bsdfTypeBit(BSDFType::Shader)};
-
-    /// Whether paths may suspend at hits with suspendable BSDFs.
-    bool canSuspend;
+    BSDF::Dispatcher bsdfDispatcher;
+    EDF::Dispatcher edfDispatcher;
 
     /// Whether the scene has an active environment map.
     bool hasEnvMap;
 
-    /// Cleared output for incoming paths and hits awaiting shading.
-    /// Reserve a slot per launch lane.
-    /// To drain all work in a launch, reserve a slot for each input path.
-    /// An empty view keeps the entire path on the lane.
-    OptixPathTable::Impl suspendedPaths{};
+    /// Whether radiance traversal uses shader execution reordering.
+    bool shaderReorder;
 
-    /// Unshaded surface hits from a completed launch of this batch with the same sampler.
-    /// Any suspension output must be a separate table.
-    OptixPathTable::Impl pathsToResume{};
+    /// Whether paths may suspend at hits with suspendable BSDFs.
+    bool canSuspend;
 
-    /// Maps each successful input ticket to a slot in \c pathsToResume. Null uses append order.
-    std::uint32_t const *inputOrder{};
+    /// Only these BSDFs can suspend a path before shading.
+    static constexpr BSDFTypeMask suspendableBSDFTypes{bsdfTypeBit(BSDFType::Shader)};
 
-    /// Zeroed claim counter for \c pathsToResume, or null for no input.
-    /// Failed claims can advance the counter beyond the 32-bit slot range.
-    unsigned long long *nextInputSlot{};
+public:
+    // Batch.
+
+    OptixBatchParams batch;
 
     /// Ticket of the next camera path that no lane has claimed. Failed claims advance it past the
     /// number of paths.
     unsigned long long *nextCameraPath{};
+
+public:
+    // Launch.
+
+    /// \brief Unshaded surface hits that a launch resumes and suspends.
+    struct SurfaceHits {
+        /// Hits that an earlier launch of the batch suspended.
+        struct {
+            OptixPathTable::Impl paths;
+
+            /// Slot of the path that each ticket resumes. Null uses append order.
+            std::uint32_t const *slots;
+
+            /// Ticket of the next path that no lane has claimed, or null when there is nothing to
+            /// resume. Failed claims can advance it beyond the 32-bit slot range.
+            unsigned long long *nextTicket;
+        } curr{};
+
+        /// Hits that this launch suspends. It is a cleared table other than \c curr.paths, with a
+        /// slot for each lane and for each hit of \c curr. An empty view keeps each path on its
+        /// lane until it ends.
+        OptixPathTable::Impl next{};
+    } surfaceHits{};
 
 public:
     /// \brief Maps the ticket that a lane draws to the index of the camera path that it traces.
@@ -130,41 +122,34 @@ public:
     [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE std::uint32_t
     getCameraPathIndex(std::uint32_t ticket) const noexcept {
         // At most this many consecutive tickets share a pixel, whatever the batch size.
-        std::uint32_t const maxGroupSize{canSuspend || batchSize < 4 ? 1U : 32U};
+        std::uint32_t const maxGroupSize{canSuspend || batch.samplesPerPixel < 4 ? 1U : 32U};
 
         // Every round before the last one is full.
-        auto const firstSample = ticket / maxGroupSize / activePixelCount * maxGroupSize;
-        auto const ticketInRound = ticket - firstSample * activePixelCount;
-        auto const groupSize = std::min(maxGroupSize, batchSize - firstSample);
+        auto const firstSample = ticket / maxGroupSize / batch.activePixelCount * maxGroupSize;
+        auto const ticketInRound = ticket - firstSample * batch.activePixelCount;
+        auto const groupSize = std::min(maxGroupSize, batch.samplesPerPixel - firstSample);
 
         auto const pixel = ticketInRound / groupSize;
         auto const sample = firstSample + ticketInRound % groupSize;
-        auto const pixelIndex = activePixels ? activePixels[pixel] : pixel;
-        return sample * (film.width * film.height) + pixelIndex;
+        auto const pixelIndex = batch.activePixels ? batch.activePixels[pixel] : pixel;
+        return sample * (batch.film.width * batch.film.height) + pixelIndex;
     }
 
     /// \brief Decodes a path index into the sample it renders.
     ///
     /// \pre The film dimensions are nonzero.
-    /// \pre \p pathIndex is smaller than the number of pixels times \c batchSize.
+    /// \pre \p pathIndex is smaller than the number of pixels times the samples of the batch.
     [[nodiscard]] KIRA_DEVICE OptixLaunchSample
     getLaunchSample(std::uint32_t pathIndex) const noexcept {
-        auto const pixelCount = film.width * film.height;
+        auto const pixelCount = batch.film.width * batch.film.height;
         auto const sample = pathIndex / pixelCount;
         auto const pixelIndex = pathIndex % pixelCount;
         return {
-            .pixel = {pixelIndex % film.width, pixelIndex / film.width},
+            .pixel = {pixelIndex % batch.film.width, pixelIndex / batch.film.width},
             .pixelIndex = pixelIndex,
-            .sampleIndex = accumSamples + sampleOffset + sample,
-            .accumSampleIndex = accumSamples + sample,
+            .sampleIndex = batch.accumSamples + sampleOffset + sample,
+            .accumSampleIndex = batch.accumSamples + sample,
         };
-    }
-
-    /// \brief Returns the contribution weight for one sample in this batch.
-    ///
-    /// \pre `accumSamples + batchSize` is nonzero and representable.
-    [[nodiscard]] KIRA_DEVICE float getSampleWeight() const noexcept {
-        return 1.0F / static_cast<float>(accumSamples + batchSize);
     }
 };
 
