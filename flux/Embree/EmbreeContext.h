@@ -17,6 +17,7 @@
 #include "flux/Scene/SceneTableData.h"
 #include "flux/Scene/TriangleMesh.h"
 #include "flux/Shading/Interaction.h"
+#include "flux/Shading/Medium.h"
 #include "kira/SmallVector.h"
 
 namespace flux {
@@ -105,6 +106,8 @@ private:
     EmbreeImageTexturePool imageTexturePool_;
 
     EmbreeLightSampler lightSampler_;
+
+    Medium::Impl worldMedium_{};
 };
 
 /// \brief Embree scene used during rendering.
@@ -128,6 +131,7 @@ struct EmbreeContext::Impl {
 
     LightTable lights{};
     LightSampler lightSampler{};
+    Medium::Impl worldMedium{};
 
 public:
     /// \brief Finds the closest instance visible to \p ray under \p visibility.

@@ -37,6 +37,7 @@
 #include "flux/Scene/TriangleMesh.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
+#include "flux/Shading/Medium.h"
 #include "kira/SmallVector.h"
 
 namespace flux {
@@ -201,6 +202,10 @@ public:
 public:
     // Lights.
     OptixLightSampler lightSampler{deletionQueue, memoryPool};
+
+public:
+    // World medium.
+    Medium::Impl worldMedium{};
 };
 
 OptixContext::OptixContext(
@@ -242,6 +247,7 @@ OptixContext::Impl OptixContext::getImpl() const noexcept {
         .shaderBSDFSlotBits = pImpl_->shaderBSDFSlotBits,
         .lights = pImpl_->lightSampler.getLightTable(),
         .lightSampler = pImpl_->lightSampler.getImpl(spec.lightSamplerType),
+        .worldMedium = pImpl_->worldMedium,
     };
 }
 
@@ -254,6 +260,10 @@ void OptixContext::pImpl::sync() {
     syncPrograms(compileStats);
     buildIas();
     lightSampler.sync(context, imageTexturePool.getImpl(), ias.getSceneRadius());
+
+    auto const medium = context.getWorldMedium();
+    worldMedium = medium ? medium->getImpl() : Medium::Impl{};
+
     if (compileStats.linkTime)
         compileStats.log();
 }
