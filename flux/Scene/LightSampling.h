@@ -104,34 +104,21 @@ template <typename Evaluator, typename Scene>
     Scene const &scene, EDF::Dispatcher const &edfDispatcher, LightSamplingContext const &ctx,
     float uSelect, Vec2f const &uLight
 ) noexcept {
-    auto const selected = scene.lightSampler.sample(ctx, uSelect);
-    if (selected.pmf <= 0.0F)
+    auto const [light, selectPmf]{scene.lightSampler.sample(ctx, uSelect)};
+    if (selectPmf <= 0.0F)
         return {};
 
-    auto const light = selected.light;
-    if (light.type == LightType::Point) {
-        auto sample = scene.lights.points[light.index].sampleDirect(ctx);
-        sample.pdf *= selected.pmf;
-        return sample;
-    }
-    if (light.type == LightType::Distant && scene.lightSampler.hasLights(LightType::Distant)) {
-        auto sample = scene.lights.distantLights[light.index].sampleDirect(uLight);
-        sample.pdf *= selected.pmf;
-        return sample;
-    }
-    if (light.type == LightType::Primitive) {
-        auto sample =
-            detail::samplePrimLight<Evaluator>(scene, edfDispatcher, ctx, light.index, uLight);
-        sample.pdf *= selected.pmf;
-        return sample;
-    }
-    if (light.type == LightType::EnvMap && scene.lightSampler.hasLights(LightType::EnvMap)) {
-        auto sample = scene.lights.envMap->template sampleDirect<Evaluator>(ctx, uLight);
-        sample.pdf *= selected.pmf;
-        return sample;
-    }
-
-    return {};
+    DirectLightSample sample{};
+    if (light.type == LightType::Point)
+        sample = scene.lights.points[light.index].sampleDirect(ctx);
+    else if (light.type == LightType::Primitive)
+        sample = detail::samplePrimLight<Evaluator>(scene, edfDispatcher, ctx, light.index, uLight);
+    else if (light.type == LightType::Distant && scene.lightSampler.hasLights(LightType::Distant))
+        sample = scene.lights.distantLights[light.index].sampleDirect(uLight);
+    else if (light.type == LightType::EnvMap && scene.lightSampler.hasLights(LightType::EnvMap))
+        sample = scene.lights.envMap->template sampleDirect<Evaluator>(ctx, uLight);
+    sample.pdf *= selectPmf;
+    return sample;
 }
 
 template <typename Scene>
