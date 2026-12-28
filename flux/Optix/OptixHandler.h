@@ -80,7 +80,8 @@ public:
     render(Camera const &camera, OptixAccumulationBuffer &buffer, std::uint32_t samples);
 
 public:
-    /// \brief Sets how many threads later launches use.
+    /// \brief Sets how many lanes later launches use, as a multiple of the threads that the device
+    /// keeps resident.
     ///
     /// \pre \p waves is positive.
     void setLaunchWaves(double waves);

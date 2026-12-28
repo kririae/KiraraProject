@@ -38,7 +38,7 @@ With independent sampling, binding the guide flag alone reduced continuation spi
 
 ### Color checks and CUDA loading
 
-[OptixHandler](../../Optix/OptixHandler.cu) sets the radiance depth limit to zero when the film omits color. [The path kernel](../../Optix/OptixMegaKernel.cu) uses its ordinary depth checks for emission and continuation. A two-round test on independent Cbox held guide traversal separate and varied the radiance kernel. Fixing the color request at compile time removed the per-hit color checks. Median kernel time fell from 90.41 to 86.13 ms. Removing only the adaptive path and accumulation branches gave 92.26 ms in the same run.
+[OptixHandler](../../Optix/OptixHandler.cpp) sets the radiance depth limit to zero when the film omits color. [The path kernel](../../Optix/OptixMegaKernel.cu) uses its ordinary depth checks for emission and continuation. A two-round test on independent Cbox held guide traversal separate and varied the radiance kernel. Fixing the color request at compile time removed the per-hit color checks. Median kernel time fell from 90.41 to 86.13 ms. Removing only the adaptive path and accumulation branches gave 92.26 ms in the same run.
 
 In a separate run with `--log-level debug`, both `2ad2216fc` and `7684ae8ce` reported 128 bytes of continuation stack and 276 bytes of spills for independent sampling. Both reported 96 and 252 bytes for Sobol.
 
