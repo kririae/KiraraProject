@@ -20,11 +20,11 @@ PathIntegrator::Impl::onMiss(PathState &path, Scene const &scene) const noexcept
 
     Spectrum const Le{scene.lights.envMap->template eval<Evaluator>(path.rayDirection, angle)};
     float const weight{
-        path.prevDelta
-            ? 1.0F
-            : misWeight(
-                  path.prevBSDFPdf, pdfDirectLight(scene, path.getPrevLightCtx(), path.rayDirection)
-              )
+        path.prevDelta ? 1.0F
+                       : misWeight(
+                             path.rayDirectionPdf,
+                             pdfDirectLight(scene, path.getPrevLightCtx(), path.rayDirection)
+                         )
     };
     path.radiance = path.radiance + path.throughput * Le * weight;
 }
@@ -47,7 +47,9 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
         float const weight{
             path.prevDelta
                 ? 1.0F
-                : misWeight(path.prevBSDFPdf, pdfDirectLight(scene, path.getPrevLightCtx(), intr))
+                : misWeight(
+                      path.rayDirectionPdf, pdfDirectLight(scene, path.getPrevLightCtx(), intr)
+                  )
         };
         path.radiance = path.radiance + path.throughput * Le * weight;
     }

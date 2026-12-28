@@ -60,7 +60,7 @@ private:
         } ray; // (2)
         struct {
             Vec3f position;
-            float prevBSDFPdf;
+            float rayDirectionPdf;
         } prevPosition; // (3)
         struct {
             Vec3f normal;
@@ -148,7 +148,7 @@ public:
             .prevNormal = prevNormal.normal,
             .rayDirection = ray.direction,
             .footprint = path.footprint,
-            .prevBSDFPdf = prevPosition.prevBSDFPdf,
+            .rayDirectionPdf = prevPosition.rayDirectionPdf,
             .prevDelta = path.prevDelta,
             .visibility = path.visibility,
             .active = path.active,
