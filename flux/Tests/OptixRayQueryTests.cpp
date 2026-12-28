@@ -24,7 +24,7 @@
 #include "flux/Scene/SceneTable.h"
 #include "flux/Scene/SceneTableData.h"
 #include "flux/Scene/TriangleMesh.h"
-#include "flux/Tests/OptixRayQueryIrFiles.inc"
+#include "flux/Tests/OptixRayQueryIRFiles.inc"
 
 namespace {
 /// Uploads a host \c Context's triangle meshes and visible primitives into an OptiX IAS +
@@ -166,7 +166,7 @@ TEST(OptixRayQueryTests, IntersectReconstructsTransformedInteractionAndVisibilit
     });
 
     RayQueryTestScene const scene{session, *context};
-    flux::OptixComputePipeline const pipeline{session, flux::test::rayQueryIrFiles.front().second};
+    flux::OptixComputePipeline const pipeline{session, flux::test::rayQueryIRFiles.front().second};
 
     auto const traversable = scene.getTraversable();
     std::array<OptixTraversableHandle, 6> const hostTraversables{
@@ -303,7 +303,7 @@ TEST(OptixRayQueryTests, HandlesNonOpaqueCandidateCommitRejectAndAbort) {
     auto back = createPrimitive(*context, *mesh);
 
     RayQueryTestScene const scene{session, *context};
-    flux::OptixComputePipeline const pipeline{session, flux::test::rayQueryIrFiles.front().second};
+    flux::OptixComputePipeline const pipeline{session, flux::test::rayQueryIRFiles.front().second};
 
     flux::CudaContextGuard const guard(session.getPrimaryContext());
     flux::DeviceBuffer<flux::test::CandidateModeOutput> deviceOutputs(

@@ -8,7 +8,7 @@
 #include <span>
 #include <utility>
 
-#include "OptixComputePipelineTestIr.h"
+#include "OptixComputePipelineTestIR.h"
 #include "SceneUtils.h"
 #include "TestUtils.h"
 #include "flux/Optix/CudaUtils.h"
@@ -40,7 +40,7 @@ void expectOperationsLeaveCurrentContext(CUcontext expected) {
 
     if (session->supportsComputePipeline()) {
         auto computePipeline = std::make_unique<flux::OptixComputePipeline>(
-            *session, flux::test::getOptixComputePipelineTestIr()
+            *session, flux::test::getOptixComputePipelineTestIR()
         );
         EXPECT_EQ(getCurrentContext(), expected);
 

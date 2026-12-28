@@ -23,7 +23,7 @@
 #include "flux/Optix/OptixIas.h"
 #include "flux/Optix/OptixImageTexturePool.h"
 #include "flux/Optix/OptixLightSampler.h"
-#include "flux/Optix/OptixMegaKernelIr.h"
+#include "flux/Optix/OptixMegaKernelIR.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixProgram.h"
 #include "flux/Optix/OptixSbt.h"
@@ -110,11 +110,11 @@ struct OptixContext::pImpl final : private CudaStreamMixin {
 public:
     pImpl(
         Context &context, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-        cudaMemPool_t memoryPool, std::span<char const> megaKernelIr
+        cudaMemPool_t memoryPool, std::span<char const> megaKernelIR
     )
         : CudaStreamMixin(deletionQueue.getStream()), context(context),
           deviceContext(deviceContext), deletionQueue(deletionQueue), memoryPool(memoryPool),
-          megaKernelIr(megaKernelIr) {}
+          megaKernelIR(megaKernelIR) {}
 
     ~pImpl() {
         // Work on the stream may still use the texture objects and programs, and they are not
@@ -184,7 +184,7 @@ public:
 
     void syncPrograms(CompileStats &stats);
 
-    std::span<char const> megaKernelIr;
+    std::span<char const> megaKernelIR;
     std::shared_ptr<OptixMegaKernelModule const> pathModule;
     std::unique_ptr<OptixProgram> pathProgram;
     std::shared_ptr<OptixMegaKernelModule const> guideModule;
@@ -206,10 +206,10 @@ public:
 
 OptixContext::OptixContext(
     Context &context, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-    cudaMemPool_t memoryPool, std::span<char const> megaKernelIr
+    cudaMemPool_t memoryPool, std::span<char const> megaKernelIR
 )
     : pImpl_(
-          std::make_unique<pImpl>(context, deviceContext, deletionQueue, memoryPool, megaKernelIr)
+          std::make_unique<pImpl>(context, deviceContext, deletionQueue, memoryPool, megaKernelIR)
       ) {}
 
 OptixContext::~OptixContext() = default;
@@ -423,7 +423,7 @@ void OptixContext::pImpl::syncPrograms(CompileStats &stats) {
     if (!pathModule || pathModule->getSpec() != spec) {
         guideModule.reset();
         auto const start = std::chrono::steady_clock::now();
-        pathModule = std::make_shared<OptixMegaKernelModule>(deviceContext, megaKernelIr, spec);
+        pathModule = std::make_shared<OptixMegaKernelModule>(deviceContext, megaKernelIR, spec);
         stats.megaKernelModuleTime = std::chrono::steady_clock::now() - start;
     }
     auto const start = std::chrono::steady_clock::now();
@@ -444,7 +444,7 @@ OptixProgram const &OptixContext::getGuideProgram() {
         spec.raygen = OptixRaygen::Guide;
         spec.canSuspend = false;
         pImpl_->guideModule = std::make_shared<OptixMegaKernelModule>(
-            pImpl_->deviceContext, getOptixGuideKernelIr(), spec
+            pImpl_->deviceContext, getOptixGuideKernelIR(), spec
         );
     }
     pImpl_->guideProgram = std::make_unique<OptixProgram>(

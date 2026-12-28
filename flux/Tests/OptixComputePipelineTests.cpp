@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "OptixComputePipelineTestIr.h"
+#include "OptixComputePipelineTestIR.h"
 #include "TestUtils.h"
 #include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
@@ -49,7 +49,7 @@ TEST(OptixComputePipelineTests, RejectsInvalidConstructionAndCallArguments) {
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
     flux::OptixDeviceSession const session{0};
-    auto const ir = flux::test::getOptixComputePipelineTestIr();
+    auto const ir = flux::test::getOptixComputePipelineTestIR();
 
     EXPECT_THROW((void)flux::OptixComputePipeline(session, {}), std::invalid_argument);
     for (int const badRegisterCount : {-1, 31}) {
@@ -82,10 +82,10 @@ TEST(OptixComputePipelineTests, RejectsInvalidConstructionAndCallArguments) {
     }
 
     {
-        flux::OptixDeviceSession const invalidIrSession{0};
-        std::array<char, 16> const invalidIr{'n', 'o', 't', '-', 'o', 'p',
+        flux::OptixDeviceSession const invalidIRSession{0};
+        std::array<char, 16> const invalidIR{'n', 'o', 't', '-', 'o', 'p',
                                              't', 'i', 'x', '-', 'i', 'r'};
-        EXPECT_THROW((void)flux::OptixComputePipeline(invalidIrSession, invalidIr), kira::Anyhow);
+        EXPECT_THROW((void)flux::OptixComputePipeline(invalidIRSession, invalidIR), kira::Anyhow);
     }
 }
 
@@ -97,7 +97,7 @@ TEST(OptixComputePipelineTests, CopiesSymbolsAndSkipsEmptySpansAndGrids) {
     if (!session.supportsComputePipeline())
         GTEST_SKIP() << "OptiX compute pipelines are unsupported by this driver";
 
-    flux::OptixComputePipeline const pipeline(session, flux::test::getOptixComputePipelineTestIr());
+    flux::OptixComputePipeline const pipeline(session, flux::test::getOptixComputePipelineTestIR());
 
     // Overwrite elements [1, 2] of gSymbolBuffer while keeping [0] and [3] untouched.
     std::array<std::uint32_t, 2> const patch{111U, 222U};
@@ -153,7 +153,7 @@ TEST(OptixComputePipelineTests, LaunchesAndCopiesOnExplicitStreamWithDynamicShar
     if (!session.supportsComputePipeline())
         GTEST_SKIP() << "OptiX compute pipelines are unsupported by this driver";
 
-    flux::OptixComputePipeline const pipeline(session, flux::test::getOptixComputePipelineTestIr());
+    flux::OptixComputePipeline const pipeline(session, flux::test::getOptixComputePipelineTestIR());
     ScopedCudaStream const explicitStream{session.getPrimaryContext()};
 
     flux::CudaContextGuard const guard(session.getPrimaryContext());

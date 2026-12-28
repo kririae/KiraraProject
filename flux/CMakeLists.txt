@@ -114,7 +114,7 @@ add_library(
     Optix/OptixIas.cpp
     Optix/OptixImageTexturePool.cpp
     Optix/OptixLightSampler.cu
-    Optix/OptixMegaKernelIr.cpp
+    Optix/OptixMegaKernelIR.cpp
     Optix/OptixMegaKernelModule.cpp
     Optix/OptixPathTable.cu
     Optix/OptixProgram.cpp
@@ -257,8 +257,8 @@ endfunction()
 function(flux_embed_kernel target kernel source)
     flux_add_optix_ir(${target} ${source})
     krr_embed(
-        flux flux::optix${kernel}IrFiles
-        OUTPUT flux/Optix/Optix${kernel}IrFiles.inc
+        flux flux::optix${kernel}IRFiles
+        OUTPUT flux/Optix/Optix${kernel}IRFiles.inc
         BASE_DIR "$<PATH:GET_PARENT_PATH,$<TARGET_OBJECTS:${target}>>"
         FILES "$<TARGET_OBJECTS:${target}>")
 endfunction()

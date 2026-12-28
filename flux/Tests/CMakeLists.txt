@@ -317,10 +317,10 @@ krr_add_test(
 
 flux_add_optix_ir(flux_compute_pipeline_test_ir OptixComputePipelineTests.cu)
 
-add_library(flux_optix_compute_pipeline_test_ir STATIC OptixComputePipelineTestIr.cpp)
+add_library(flux_optix_compute_pipeline_test_ir STATIC OptixComputePipelineTestIR.cpp)
 krr_embed(
-    flux_optix_compute_pipeline_test_ir flux::test::computePipelineIrFiles
-    OUTPUT flux/Tests/OptixComputePipelineIrFiles.inc
+    flux_optix_compute_pipeline_test_ir flux::test::computePipelineIRFiles
+    OUTPUT flux/Tests/OptixComputePipelineIRFiles.inc
     BASE_DIR "$<PATH:GET_PARENT_PATH,$<TARGET_OBJECTS:flux_compute_pipeline_test_ir>>"
     FILES "$<TARGET_OBJECTS:flux_compute_pipeline_test_ir>")
 target_include_directories(flux_optix_compute_pipeline_test_ir PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -343,8 +343,8 @@ krr_add_test(
     SOURCES OptixRayQueryTests.cpp
     HARD_DEPENDENCIES flux)
 krr_embed(
-    flux.Optix.RayQueryTests flux::test::rayQueryIrFiles
-    OUTPUT flux/Tests/OptixRayQueryIrFiles.inc
+    flux.Optix.RayQueryTests flux::test::rayQueryIRFiles
+    OUTPUT flux/Tests/OptixRayQueryIRFiles.inc
     BASE_DIR "$<PATH:GET_PARENT_PATH,$<TARGET_OBJECTS:flux_ray_query_test_ir>>"
     FILES "$<TARGET_OBJECTS:flux_ray_query_test_ir>")
 

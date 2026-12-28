@@ -44,7 +44,7 @@ private:
     /// queue.
     OptixContext(
         Context &context, OptixDeviceContext deviceContext, DeletionQueue &deletionQueue,
-        cudaMemPool_t memoryPool, std::span<char const> megaKernelIr
+        cudaMemPool_t memoryPool, std::span<char const> megaKernelIR
     );
 
     /// \brief Brings the OptiX scene up to date with the host \c Context.

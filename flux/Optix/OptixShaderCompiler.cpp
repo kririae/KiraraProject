@@ -123,7 +123,7 @@ static_assert(is_same_v<decltype({edfCallable}), flux::OptixEDFCallable>);
     return fmt::format("shader_{:016x}.cu", std::hash<std::string>{}(source));
 }
 
-[[nodiscard]] std::vector<char> compileToOptixIr(
+[[nodiscard]] std::vector<char> compileToOptixIR(
     std::string const &cuda, std::string const &prelude, std::string const &architectureOption,
     std::string const &programName
 ) {
@@ -215,7 +215,7 @@ OptixShaderCompiler::compile(std::string const &source) const {
 
     auto programName = getProgramName(source);
     start = std::chrono::steady_clock::now();
-    auto ir = compileToOptixIr(cuda, prelude, pImpl_->architectureOption, programName);
+    auto ir = compileToOptixIR(cuda, prelude, pImpl_->architectureOption, programName);
     std::chrono::nanoseconds const nvrtcTime = std::chrono::steady_clock::now() - start;
     return {
         .ir = std::move(ir),

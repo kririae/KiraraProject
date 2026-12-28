@@ -19,7 +19,7 @@
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixFilmDenoiser.h"
 #include "flux/Optix/OptixHandler.h"
-#include "flux/Optix/OptixMegaKernelIr.h"
+#include "flux/Optix/OptixMegaKernelIR.h"
 #include "flux/Optix/OptixSbt.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/Camera.h"
@@ -113,7 +113,7 @@ TEST(OptixPipelineTests, RayQueriesMatchTraversalOnTheSameSession) {
 
     flux::OptixDeviceSession const session{0};
     if (!session.supportsRayQueryInRaygen()) {
-        EXPECT_THROW((void)flux::getOptixRayQueryKernelIr(session), kira::Anyhow);
+        EXPECT_THROW((void)flux::getOptixRayQueryKernelIR(session), kira::Anyhow);
         return;
     }
 
@@ -139,8 +139,8 @@ TEST(OptixPipelineTests, RayQueriesMatchTraversalOnTheSameSession) {
         return downloadColor(buffer);
     }};
 
-    auto const traverse{flux::getOptixMegaKernelIr()};
-    auto const query{flux::getOptixRayQueryKernelIr(session)};
+    auto const traverse{flux::getOptixMegaKernelIR()};
+    auto const query{flux::getOptixRayQueryKernelIR(session)};
     ASSERT_NE(traverse.data(), query.data());
     auto const expected{render(traverse)};
     expectNear(expected, render(query));

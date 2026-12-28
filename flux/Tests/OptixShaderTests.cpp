@@ -18,7 +18,7 @@
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixHandler.h"
-#include "flux/Optix/OptixMegaKernelIr.h"
+#include "flux/Optix/OptixMegaKernelIR.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixShaderCompiler.h"
 #include "flux/Sampling/Warp.h"
@@ -783,7 +783,7 @@ TEST(OptixShaderTests, WavefrontMatchesMegakernelOnBuiltInAndShaderBSDFs) {
         auto const color{film.getChannel<flux::ColorChannel>()};
         return std::vector<flux::Spectrum>{color.begin(), color.end()};
     }};
-    auto const checkIr{[&](std::span<char const> ir) {
+    auto const checkIR{[&](std::span<char const> ir) {
         setWavefront(false);
         flux::OptixHandler megakernel{session, context, ir};
         auto const expected{render(megakernel)};
@@ -800,9 +800,9 @@ TEST(OptixShaderTests, WavefrontMatchesMegakernelOnBuiltInAndShaderBSDFs) {
                     EXPECT_NEAR(actual[pixel][axis], expected[pixel][axis], 1e-5F) << pixel;
         }
     }};
-    checkIr(flux::getOptixMegaKernelIr());
+    checkIR(flux::getOptixMegaKernelIR());
     if (session.supportsRayQueryInRaygen())
-        checkIr(flux::getOptixRayQueryKernelIr(session));
+        checkIR(flux::getOptixRayQueryKernelIR(session));
 }
 
 TEST(OptixShaderTests, ASmoothMaterialXDiffuseReflectsTheEnvironmentTimesItsColor) {
