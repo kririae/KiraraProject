@@ -20,7 +20,7 @@
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixHandler.h"
-#include "flux/Optix/OptixMegaKernelIr.h"
+#include "flux/Optix/OptixMegaKernelIR.h"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Film.h"
@@ -127,8 +127,8 @@ int run(int argc, char **argv) {
                 session.getEstimatedResidentThreads()
             );
             auto const ir{
-                options.useRayQuery ? flux::getOptixRayQueryKernelIr(session)
-                                    : flux::getOptixMegaKernelIr()
+                options.useRayQuery ? flux::getOptixRayQueryKernelIR(session)
+                                    : flux::getOptixMegaKernelIR()
             };
             flux::OptixHandler handler{session, scene.context, ir};
             if (options.wavefrontCapacity)

@@ -43,7 +43,7 @@ struct OptixHandler::pImpl final {
 public:
     pImpl(
         OptixDeviceSession const &session, Ref<Context> hostContext,
-        std::span<char const> megaKernelIr
+        std::span<char const> megaKernelIR
     );
 
     Ref<Context> context;
@@ -95,10 +95,10 @@ public:
 
 OptixHandler::pImpl::pImpl(
     OptixDeviceSession const &borrowedSession, Ref<Context> hostContext,
-    std::span<char const> megaKernelIr
+    std::span<char const> megaKernelIR
 )
     : context(requireContext(std::move(hostContext))), session(borrowedSession),
-      optixContext(*context, session.get(), deletionQueue, session.getMemoryPool(), megaKernelIr) {
+      optixContext(*context, session.get(), deletionQueue, session.getMemoryPool(), megaKernelIR) {
     sync();
 }
 
@@ -125,10 +125,10 @@ void OptixHandler::pImpl::sync() {
 }
 
 OptixHandler::OptixHandler(
-    OptixDeviceSession const &session, Ref<Context> context, std::span<char const> megaKernelIr
+    OptixDeviceSession const &session, Ref<Context> context, std::span<char const> megaKernelIR
 ) {
     CudaContextGuard const guard(session.getPrimaryContext());
-    pImpl_ = std::make_unique<pImpl>(session, std::move(context), megaKernelIr);
+    pImpl_ = std::make_unique<pImpl>(session, std::move(context), megaKernelIR);
 }
 
 OptixHandler::~OptixHandler() {

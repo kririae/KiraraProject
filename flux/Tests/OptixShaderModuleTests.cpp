@@ -11,7 +11,7 @@
 
 #include "TestUtils.h"
 #include "flux/Optix/CudaUtils.h"
-#include "flux/Optix/OptixMegaKernelIr.h"
+#include "flux/Optix/OptixMegaKernelIR.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixPipelineCompileOptions.h"
 #include "flux/Optix/OptixShaderCompiler.h"
@@ -89,14 +89,14 @@ TEST(OptixShaderModule, TwoSourcesThatDifferOnlyByACommentLinkIntoOnePipeline) {
     Device const device;
     flux::OptixShaderCompiler const compiler;
 
-    auto const firstIr = compiler.compile(shaderSourceWithCall).ir;
-    auto const secondIr =
+    auto const firstIR = compiler.compile(shaderSourceWithCall).ir;
+    auto const secondIR =
         compiler.compile(std::string{shaderSourceWithCall} + "// Another source.\n").ir;
-    flux::OptixShaderModule const first(device.context, firstIr);
-    flux::OptixShaderModule const second(device.context, secondIr);
+    flux::OptixShaderModule const first(device.context, firstIR);
+    flux::OptixShaderModule const second(device.context, secondIR);
 
     flux::OptixMegaKernelModule const megaKernel(
-        device.context, flux::getOptixMegaKernelIr(),
+        device.context, flux::getOptixMegaKernelIR(),
         {.samplerType = flux::SamplerType::Independent,
          .lightSamplerType = flux::LightSamplerType::Power,
          .bsdfTypes = 0,
