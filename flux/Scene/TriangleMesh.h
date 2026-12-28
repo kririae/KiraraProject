@@ -64,6 +64,24 @@ public:
     [[nodiscard]] static Shared<HostBuffer<Vec3f>>
     computeVertexNormals(std::span<Vec3f const> vertices, std::span<Vec3u const> triangles);
 
+    /// \brief The arrays of a mesh, with its paired triangles first.
+    struct PairedData {
+        Data data;
+
+        /// \c Impl::numPairedTriangles of a mesh of \c data.
+        std::uint32_t numPairedTriangles{};
+    };
+
+    /// \brief Pairs triangles of \p data that face opposite ways.
+    ///
+    /// Unpaired triangles keep their order. The result shares the vertices and attributes of
+    /// \p data. Area sampling of the result can have more error under a stratified sampler than
+    /// area sampling of \p data.
+    ///
+    /// \pre Each index array of \p data is null or has one entry per triangle, and every index
+    ///      addresses its array.
+    [[nodiscard]] static PairedData pairOppositeTriangles(Data const &data);
+
     /// \brief Checks that every index in \p data addresses its array.
     ///
     /// Construction does not check indices, so a caller that did not produce
@@ -195,6 +213,9 @@ struct TriangleMesh::Impl {
     /// Number of elements in \c triangles.
     std::uint32_t numTriangles{};
 
+    /// Triangles \c 2k and \c 2k+1 form a pair while both are below this count.
+    std::uint32_t numPairedTriangles{};
+
     /// Alias table selecting a triangle by geometry-space area, or null when unavailable.
     AliasBin const *triangleAreaBins{};
 
@@ -228,6 +249,13 @@ public:
 
     /// \brief Samples the surface with respect to geometry-space area.
     [[nodiscard]] KIRA_HOST_DEVICE inline GeometrySample sample(Vec2f const &sample) const noexcept;
+
+    /// \brief Samples like \c sample, then applies the triangle pairs.
+    ///
+    /// A draw from a pair of which exactly one triangle faces the geometry-space point
+    /// \p receiver returns that triangle. Any other draw is that of \c sample.
+    [[nodiscard]] KIRA_HOST_DEVICE inline GeometrySample
+    sampleWithPairs(Vec2f const &sample, Vec3f const &receiver) const noexcept;
 
     /// \brief Returns the geometry-space area density used by \c sample.
     [[nodiscard]] KIRA_HOST_DEVICE inline float pdf(std::uint32_t triangle) const noexcept;

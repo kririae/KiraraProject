@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 
 #include "flux/Core/Object.h"
@@ -14,6 +15,9 @@
 namespace flux {
 class Context;
 struct LightSampler;
+
+/// \brief Returns the context IDs of the geometries that a one-sided light of \p context binds.
+[[nodiscard]] std::unordered_set<std::size_t> getOneSidedLightGeometryIds(Context const &context);
 
 /// \brief Per-light data read while rendering.
 struct LightTable {

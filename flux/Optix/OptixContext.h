@@ -134,6 +134,10 @@ public:
     [[nodiscard]] KIRA_DEVICE Vec3f
     transformPointToWorld(std::uint32_t primitiveIndex, Vec3f const &point) const noexcept;
 
+    /// \brief Maps a world-space point to the geometry space of primitive \p primitiveIndex.
+    [[nodiscard]] KIRA_DEVICE Vec3f
+    transformPointToObject(std::uint32_t primitiveIndex, Vec3f const &point) const noexcept;
+
     /// \brief Maps a geometry-space normal through primitive \p primitiveIndex.
     [[nodiscard]] KIRA_DEVICE Vec3f
     transformNormalToWorld(std::uint32_t primitiveIndex, Vec3f const &normal) const noexcept;
@@ -142,7 +146,7 @@ public:
     [[nodiscard]] KIRA_DEVICE Vec3f
     transformNormalToObject(std::uint32_t primitiveIndex, Vec3f const &normal) const noexcept;
 
-    /// \brief Returns the PDF of sampling \p isect from \p ctx.
+    /// \brief Returns the \c DirectLightSample::pdf of \p isect from \p ctx.
     ///
     /// The PDF includes light selection.
     [[nodiscard]] KIRA_DEVICE float

@@ -17,12 +17,14 @@
 #include <ranges>
 #include <rapidobj/rapidobj.hpp>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
 #include "flux/Core/Logging.h"
 #include "flux/Core/MathUtils.h"
 #include "flux/Core/ResolvedPath.h"
+#include "flux/Sampling/SamplerImpl.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/TriangleMeshImpl.h"
 #include "kira/Anyhow.h"
@@ -121,6 +123,109 @@ computeNormalBounds(std::span<Vec3f const> vertices, std::span<Vec3u const> tria
     }, [](float a, float b) { return std::min(a, b); }
     );
     return {.axis = axis, .cosTheta = cosTheta};
+}
+
+[[nodiscard]] unsigned computeOctant(Vec3f const &normal) {
+    return (normal.x() < 0.0F ? 1U : 0U) | (normal.y() < 0.0F ? 2U : 0U) |
+           (normal.z() < 0.0F ? 4U : 0U);
+}
+
+/// \brief Returns a Morton code of where \p normal points within its octant.
+///
+/// A normal and its negation have the same code.
+[[nodiscard]] std::uint32_t computeDirectionCode(Vec3f const &normal) {
+    auto const sum = std::abs(normal.x()) + std::abs(normal.y()) + std::abs(normal.z());
+    auto const quantize = [sum](float component) {
+        return static_cast<std::uint32_t>(std::abs(component) / sum * 65535.0F + 0.5F);
+    };
+    return encodeMorton2D(quantize(normal.x()), quantize(normal.y()));
+}
+
+/// \brief A triangle that has a normal, as the pairing sees it.
+struct Face {
+    float twiceArea;
+    std::uint32_t triangle;
+    Vec3f normal;
+    unsigned octant;
+    std::uint32_t directionCode;
+};
+
+/// The unpaired faces of each octant, the next one to visit last.
+using FacesByOctant = std::array<std::vector<Face const *>, 8>;
+
+/// \brief Returns the octant whose last face is the best pair of \p face, or null if none fits.
+[[nodiscard]] std::vector<Face const *> *
+findPartnerOctant(Face const &face, FacesByOctant &octants) {
+    std::vector<Face const *> *best{};
+    auto bestScore = 0.0F;
+    for (auto &faces : octants) {
+        if (faces.empty())
+            continue;
+
+        // A pair faces opposite ways.
+        auto const &other = *faces.back();
+        auto const cosine = face.normal.dot(other.normal);
+        auto const score = other.twiceArea / (face.twiceArea + other.twiceArea) * (1.0F - cosine);
+        if (cosine < 0.0F && score > bestScore) {
+            best = &faces;
+            bestScore = score;
+        }
+    }
+    return best;
+}
+
+/// \brief Returns the triangles of the pairs, pair by pair, and marks them in \p isPaired.
+[[nodiscard]] std::vector<std::uint32_t> matchOppositeTriangles(
+    std::span<Vec3f const> vertices, std::span<Vec3u const> triangles, std::vector<bool> &isPaired
+) {
+    // Collect the triangles that have a normal.
+    std::vector<Face> faces;
+    for (std::uint32_t triangle = 0; triangle < triangles.size(); ++triangle) {
+        auto const &indices = triangles[triangle];
+        auto const &vertex0 = vertices[indices[0u]];
+        auto const faceVector =
+            cross(vertices[indices[1u]] - vertex0, vertices[indices[2u]] - vertex0);
+        auto const twiceArea = faceVector.norm();
+
+        // A triangle without an area has no normal.
+        if (twiceArea == 0.0F)
+            continue;
+        faces.push_back({
+            .twiceArea = twiceArea,
+            .triangle = triangle,
+            .normal = faceVector / twiceArea,
+            .octant = computeOctant(faceVector),
+            .directionCode = computeDirectionCode(faceVector),
+        });
+    }
+
+    // Visit the faces by size class, then direction.
+    std::ranges::sort(faces, {}, [](Face const &face) {
+        auto const foldedOctant = std::min(face.octant, 7U - face.octant);
+        return std::tuple{
+            -std::ilogb(face.twiceArea), foldedOctant, face.directionCode, face.triangle
+        };
+    });
+    FacesByOctant octants;
+    for (auto const &face : std::views::reverse(faces))
+        octants[face.octant].push_back(&face);
+
+    // Pair each face as it is visited.
+    std::vector<std::uint32_t> order;
+    for (auto const &face : faces) {
+        if (isPaired[face.triangle])
+            continue;
+        octants[face.octant].pop_back();
+        auto *const partners = findPartnerOctant(face, octants);
+        if (!partners)
+            continue;
+        for (auto const triangle : {face.triangle, partners->back()->triangle}) {
+            order.push_back(triangle);
+            isPaired[triangle] = true;
+        }
+        partners->pop_back();
+    }
+    return order;
 }
 } // namespace
 
@@ -276,6 +381,35 @@ Shared<HostBuffer<Vec3f>> TriangleMesh::computeVertexNormals(
     });
 
     return buffer;
+}
+
+TriangleMesh::PairedData TriangleMesh::pairOppositeTriangles(Data const &data) {
+    // order lists the old position of each new triangle.
+    auto const triangles = view(data.triangles);
+    std::vector<bool> isPaired(triangles.size());
+    auto order = matchOppositeTriangles(view(data.vertices), triangles, isPaired);
+    auto const numPairedTriangles = static_cast<std::uint32_t>(order.size());
+    for (std::uint32_t triangle = 0; triangle < triangles.size(); ++triangle)
+        if (!isPaired[triangle])
+            order.push_back(triangle);
+
+    auto const reorder = [&](Shared<HostBuffer<Vec3u>> const &indices) {
+        std::shared_ptr<HostBuffer<Vec3u>> reordered;
+        if (indices) {
+            reordered = allocate<Vec3u>(order.size(), order.size());
+            auto const source = indices->span();
+            auto const destination = reordered->span();
+            tbb::parallel_for(std::size_t{0}, order.size(), [&](std::size_t index) {
+                destination[index] = source[order[index]];
+            });
+        }
+        return reordered;
+    };
+    auto result = data;
+    result.triangles = reorder(data.triangles);
+    result.normalIndices = reorder(data.normalIndices);
+    result.texCoordIndices = reorder(data.texCoordIndices);
+    return {.data = std::move(result), .numPairedTriangles = numPairedTriangles};
 }
 
 TriangleMesh::Impl TriangleMesh::getImpl() const noexcept { return makeImpl(data_, surfaceArea_); }

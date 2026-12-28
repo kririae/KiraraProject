@@ -193,8 +193,8 @@ public:
             if (!lightSample.delta)
                 mis = misWeight(lightSample.pdf, evaluation.pdf);
             return {
-                .contribution =
-                    throughput * evaluation.value * lightSample.radiance * (mis / lightSample.pdf),
+                .contribution = throughput * evaluation.value * lightSample.radiance *
+                                (mis * lightSample.weight / lightSample.pdf),
                 .valid = true,
             };
         }

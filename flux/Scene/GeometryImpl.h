@@ -38,6 +38,13 @@ public:
         return dispatch([&](auto const &geometry) { return geometry.sample(value); });
     }
 
+    [[nodiscard]] KIRA_HOST_DEVICE GeometrySample
+    sampleWithPairs(Vec2f const &value, Vec3f const &receiver) const noexcept {
+        return dispatch([&](auto const &geometry) {
+            return geometry.sampleWithPairs(value, receiver);
+        });
+    }
+
     [[nodiscard]] KIRA_HOST_DEVICE float pdf(std::uint32_t elementIndex) const noexcept {
         return dispatch([&](auto const &geometry) { return geometry.pdf(elementIndex); });
     }

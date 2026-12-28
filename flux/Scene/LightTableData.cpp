@@ -5,10 +5,19 @@
 
 #include "flux/Core/Logging.h"
 #include "flux/Scene/Context.h"
+#include "flux/Scene/Geometry.h"
 #include "flux/Scene/LightSampler.h"
 #include "flux/Shading/EDF.h"
 
 namespace flux {
+std::unordered_set<std::size_t> getOneSidedLightGeometryIds(Context const &context) {
+    std::unordered_set<std::size_t> ids;
+    for (auto const &primitive : context.getObjects<Primitive>())
+        if (primitive->isLight() && !primitive->getEDF()->isTwoSided())
+            ids.insert(primitive->getGeometry()->getContextId());
+    return ids;
+}
+
 void LightTableData::build(
     Context const &context, float sceneRadius, std::optional<float> envMapPower,
     std::uint32_t maxSlots

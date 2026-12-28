@@ -58,8 +58,10 @@ struct DirectLightSample {
     Vec3f position{};
     /// World-space geometric normal of the light's surface at \c position.
     Vec3f normal{};
-    /// Solid-angle density, or discrete mass for a delta light.
+    /// Solid-angle density that MIS uses, or discrete mass for a delta light.
     float pdf{};
+    /// Ratio of \c pdf to the density that drew the sample, which scales the light estimate.
+    float weight{1.0F};
     /// Whether the light has no competing BSDF sample.
     bool delta{};
     LightType type{LightType::Point};

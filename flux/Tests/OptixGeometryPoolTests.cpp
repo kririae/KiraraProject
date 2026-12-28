@@ -120,7 +120,7 @@ TEST(OptixGeometryPoolTests, AddsAndRemovesMeshesInBatches) {
     flux::OptixGeometryPool pool(
         device.context, deletionQueue, flux::test::getCurrentCudaMemoryPool()
     );
-    pool.add(meshes);
+    pool.add(meshes, {});
     EXPECT_TRUE(pool.contains(plain));
     EXPECT_TRUE(pool.contains(indexed));
     EXPECT_EQ(pool.getIds().size(), 2U);
