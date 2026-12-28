@@ -31,6 +31,7 @@
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/Geometry.h"
+#include "flux/Scene/LightTableData.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTableData.h"
 #include "flux/Scene/TriangleMesh.h"
@@ -130,9 +131,11 @@ public:
     cudaMemPool_t memoryPool;
 
 public:
-    // Geometry. Arrays and GASes are memoized by mesh ID. The table is rebuilt on every sync.
+    // Geometry. Arrays and GASes are memoized by mesh ID and pairing request. The table is rebuilt
+    // on every sync.
 
-    /// Makes the pool hold exactly the live meshes, then places each at its geometry index.
+    /// Makes the pool hold exactly the live meshes, paired where their lights need it, then
+    /// places each at its geometry index.
     void syncGeometry();
 
     OptixGeometryPool geometryPool{deviceContext, deletionQueue, memoryPool};
@@ -261,21 +264,28 @@ void OptixContext::pImpl::sync() {
 }
 
 void OptixContext::pImpl::syncGeometry() {
-    // Find the live meshes that the pool lacks, and the pool's meshes that are no longer live.
+    // Find the live meshes that the pool lacks or holds with the other pairing request, and the
+    // pool's meshes that are no longer live.
     auto const meshes = context.getObjects<TriangleMesh>();
+    auto const idsToPair = getOneSidedLightGeometryIds(context);
     std::unordered_set<std::size_t> live;
     kira::SmallVector<Ref<TriangleMesh const>> added;
-    for (auto const &mesh : meshes) {
-        live.insert(mesh->getContextId());
-        if (!geometryPool.contains(mesh->getContextId()))
-            added.push_back(mesh);
-    }
     std::vector<std::size_t> removed;
+    for (auto const &mesh : meshes) {
+        auto const id = mesh->getContextId();
+        live.insert(id);
+        if (geometryPool.contains(id)) {
+            if (geometryPool.isPairingRequested(id) == idsToPair.contains(id))
+                continue;
+            removed.push_back(id);
+        }
+        added.push_back(mesh);
+    }
     for (auto const id : geometryPool.getIds())
         if (!live.contains(id))
             removed.push_back(id);
     geometryPool.remove(removed);
-    geometryPool.add({added.data(), added.size()});
+    geometryPool.add({added.data(), added.size()}, idsToPair);
 
     // An index without a live mesh holds a default Impl. Indices are reused, so every sync rebuilds
     // the table.

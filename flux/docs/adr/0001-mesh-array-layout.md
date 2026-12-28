@@ -12,7 +12,7 @@ Embree reads 16 bytes from the last `RTC_FORMAT_FLOAT3` vertex of a buffer. Opti
 
 Core mesh arrays carry no layout requirement of a backend. A backend that needs more adapts at its own boundary: it shares a buffer that fits, and copies one that does not.
 
-- `EmbreeContext::sync` shares a vertex buffer with spare capacity, `capacity() > size()`. It copies any other into a buffer from `rtcSetNewGeometryBuffer`, which Embree pads. Index buffers stay shared.
+- `EmbreeContext::sync` shares a vertex buffer with spare capacity, `capacity() > size()`. It copies any other into a buffer from `rtcSetNewGeometryBuffer`, which Embree pads. Index buffers need no copy.
 - A producer that allocates its own buffer gives the vertices spare capacity, since that costs nothing.
 - A producer that shares memory it does not own shares it as it is.
 - No FLux code reads beyond `size()` of a buffer, except Embree's 16-byte read of the last vertex. That read stays inside the `capacity()` of a shared buffer, or inside the buffer that Embree padded. So an array that USD maps straight from a file never faults.

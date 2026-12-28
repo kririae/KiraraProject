@@ -14,6 +14,7 @@
 #include "flux/Scene/Context.h"
 #include "flux/Scene/GeometryImpl.h"
 #include "flux/Scene/LightSamplingImpl.h"
+#include "flux/Scene/LightTableData.h"
 #include "flux/Scene/TriangleMeshImpl.h"
 #include "flux/Shading/EDF.h"
 #include "kira/Anyhow.h"
@@ -138,12 +139,17 @@ void EmbreeContext::rebuild() try {
     // their default entry and Impl.
     geometries_.resize(context_.getIndexLimit<Geometry>());
     geometryImpls_.resize(context_.getIndexLimit<Geometry>());
+    auto const idsToPair = getOneSidedLightGeometryIds(context_);
     for (auto const &mesh : context_.getObjects<TriangleMesh>()) {
         auto const index = context_.getIndex<Geometry>(mesh->getContextId());
 
-        // Hold the arrays that the child scene and the Impl read.
+        // Hold the arrays that the child scene and the Impl read. Pairing reorders the
+        // triangles, so it comes before anything that depends on an element index.
+        auto paired = idsToPair.contains(mesh->getContextId())
+                          ? TriangleMesh::pairOppositeTriangles(mesh->getData())
+                          : TriangleMesh::PairedData{.data = mesh->getData()};
         auto &entry = geometries_[index];
-        entry.data = mesh->getData();
+        entry.data = std::move(paired.data);
 
         // Build the triangle selection distribution.
         auto impl = TriangleMesh::makeImpl(entry.data, mesh->getSurfaceArea());
@@ -152,6 +158,7 @@ void EmbreeContext::rebuild() try {
         entry.areaPDF = std::move(distribution.areaPDF);
 
         // Publish the Impl with the distribution.
+        impl.numPairedTriangles = paired.numPairedTriangles;
         impl.triangleAreaBins = entry.areaBins.data();
         impl.triangleAreaPDF = entry.areaPDF.data();
         impl.surfaceArea =

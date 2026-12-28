@@ -131,6 +131,15 @@ KIRA_DEVICE inline Vec3f OptixContext::Impl::transformPointToWorld(
     return transformPoint(transform, point);
 }
 
+KIRA_DEVICE inline Vec3f OptixContext::Impl::transformPointToObject(
+    std::uint32_t primitiveIndex, Vec3f const &point
+) const noexcept {
+    auto const instance =
+        optixGetInstanceTraversableFromIAS(traversable, instanceIndices[primitiveIndex]);
+    auto const *transform = optixGetInstanceInverseTransformFromHandle(instance);
+    return transformPoint(transform, point);
+}
+
 KIRA_DEVICE inline Vec3f OptixContext::Impl::transformNormalToWorld(
     std::uint32_t primitiveIndex, Vec3f const &normal
 ) const noexcept {

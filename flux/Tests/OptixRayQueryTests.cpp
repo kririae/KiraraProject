@@ -39,7 +39,7 @@ public:
           ias_(deletionQueue_, session.getMemoryPool()) {
         auto const meshes = context.getObjects<flux::TriangleMesh>();
         std::vector<flux::Ref<flux::TriangleMesh const>> refs(meshes.begin(), meshes.end());
-        geometryPool_.add(refs);
+        geometryPool_.add(refs, {});
 
         std::vector<flux::Geometry::Impl> hostGeometries(context.getIndexLimit<flux::Geometry>());
         std::vector<OptixTraversableHandle> gases(hostGeometries.size(), {});

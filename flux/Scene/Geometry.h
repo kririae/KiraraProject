@@ -69,8 +69,11 @@ struct GeometrySample {
     /// Element index within the concrete geometry.
     std::uint32_t elementIndex{};
 
-    /// Density with respect to geometry-space area.
+    /// Density of the point under area sampling, with respect to geometry-space area.
     float pdf{};
+
+    /// Ratio of \c pdf to the density that drew the point.
+    float weight{1.0F};
 };
 
 /// \brief Host-side base for geometry stored in a scene.

@@ -145,6 +145,14 @@ public:
         return transformPoint(transforms[primitiveIndex].data(), point);
     }
 
+    /// \brief Maps a world-space point to the geometry space of primitive \p primitiveIndex.
+    [[nodiscard]] Vec3f
+    transformPointToObject(std::uint32_t primitiveIndex, Vec3f const &point) const noexcept {
+        auto const &m = transforms[primitiveIndex];
+        auto const offset = point - Vec3f{m[3], m[7], m[11]};
+        return transformTransposeVec(normalTransforms[primitiveIndex].data(), offset);
+    }
+
     /// \brief Maps a geometry-space normal through primitive \p primitiveIndex.
     [[nodiscard]] Vec3f
     transformNormalToWorld(std::uint32_t primitiveIndex, Vec3f const &normal) const noexcept {
@@ -162,7 +170,7 @@ public:
         };
     }
 
-    /// \brief Returns the PDF of sampling \p isect from \p ctx.
+    /// \brief Returns the \c DirectLightSample::pdf of \p isect from \p ctx.
     ///
     /// The PDF includes light selection.
     [[nodiscard]] float

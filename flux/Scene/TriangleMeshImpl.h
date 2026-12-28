@@ -126,6 +126,45 @@ TriangleMesh::Impl::sample(Vec2f const &sampleValue) const noexcept {
     };
 }
 
+KIRA_HOST_DEVICE inline GeometrySample TriangleMesh::Impl::sampleWithPairs(
+    Vec2f const &sampleValue, Vec3f const &receiver
+) const noexcept {
+    auto result = sample(sampleValue);
+    auto const drawn = result.elementIndex;
+    if (drawn >= numPairedTriangles)
+        return result;
+
+    // Every load comes before the arithmetic, as in computeInteraction.
+    auto const other = drawn ^ 1U;
+    auto const drawnIndices = triangles[drawn];
+    auto const otherIndices = triangles[other];
+    auto const otherPDF = triangleAreaPDF[other];
+    auto const drawn0 = vertices[drawnIndices[0]];
+    auto const drawn1 = vertices[drawnIndices[1]];
+    auto const drawn2 = vertices[drawnIndices[2]];
+    auto const other0 = vertices[otherIndices[0]];
+    auto const other1 = vertices[otherIndices[1]];
+    auto const other2 = vertices[otherIndices[2]];
+
+    auto const drawnNormal = cross(drawn1 - drawn0, drawn2 - drawn0);
+    auto const otherNormal = cross(other1 - other0, other2 - other0);
+    auto const isDrawnFacing = drawnNormal.dot(receiver - drawn0) > 0.0F;
+    auto const isOtherFacing = otherNormal.dot(receiver - other0) > 0.0F;
+    if (isDrawnFacing == isOtherFacing)
+        return result;
+
+    // Either triangle of the pair draws the facing one, with the sum of their probabilities. Each
+    // mass is twice a probability, which the ratio cancels.
+    auto const drawnMass = result.pdf * drawnNormal.norm();
+    auto const otherMass = otherPDF * otherNormal.norm();
+    result.weight = (isDrawnFacing ? drawnMass : otherMass) / (drawnMass + otherMass);
+    if (isOtherFacing) {
+        result.elementIndex = other;
+        result.pdf = otherPDF;
+    }
+    return result;
+}
+
 KIRA_HOST_DEVICE inline float TriangleMesh::Impl::pdf(std::uint32_t triangle) const noexcept {
     if (!triangleAreaPDF || triangle >= numTriangles)
         return 0.0F;

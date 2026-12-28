@@ -49,12 +49,10 @@ computeAreaScale(Scene const &scene, std::uint32_t primIndex, Vec3f const &world
 
 /// \brief Samples primitive \p primIndex, which \p scene holds as a light.
 ///
-/// The pdf of the sample is the true density over solid angle at the context position, and equals
-/// the one that \c pdfDirectLight returns for a hit at the same point. The radiance of the sample
-/// is the radiance that a hit at the sampled point computes toward the same direction. Both
-/// reconstruct the point with \c Geometry::Impl::computeInteraction and evaluate the EDF at it
-/// with \p edfDispatcher and zero texture derivatives. MIS weights the two strategies by their
-/// densities, so it is unbiased only while both hold.
+/// The pdf of the sample is that of area sampling over solid angle at the context position, given
+/// this light, and \c weight over \c pdf is the inverse of the density of the draw. The radiance is
+/// the one that a hit at the point computes toward the same direction with zero texture
+/// derivatives.
 template <typename Evaluator, typename Scene>
 [[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE DirectLightSample samplePrimLight(
     Scene const &scene, EDF::Dispatcher const &edfDispatcher, LightSamplingContext const &ctx,
@@ -62,7 +60,11 @@ template <typename Evaluator, typename Scene>
 ) noexcept {
     auto const &prim = scene.table.getPrimitive(primIndex);
     auto const &geometry = scene.table.getGeometry(prim.getGeometryIndex());
-    auto const geomSample = geometry.sample(u);
+    auto const &edf = scene.table.getEDF(prim.getEDFIndex());
+    auto const geomSample =
+        edf.twoSided
+            ? geometry.sample(u)
+            : geometry.sampleWithPairs(u, scene.transformPointToObject(primIndex, ctx.position));
     if (geomSample.pdf <= 0.0F)
         return {};
 
@@ -88,17 +90,21 @@ template <typename Evaluator, typename Scene>
 
     // Convert the geometry-space area density to world-space solid angle.
     return {
-        .radiance =
-            edfDispatcher.evaluate<Evaluator>(scene.table.getEDF(prim.getEDFIndex()), isect, -wi),
+        .radiance = edfDispatcher.evaluate<Evaluator>(edf, isect, -wi),
         .wi = wi,
         .position = p,
         .normal = n,
         .pdf = geomSample.pdf / areaScale * dist2 / cosLight,
+        .weight = geomSample.weight,
         .type = LightType::Primitive,
     };
 }
 } // namespace detail
 
+/// \brief Selects one light of \p scene and samples it.
+///
+/// The pdf includes the selection. For a primitive it equals the one that \c pdfDirectLight returns
+/// for a hit at the sampled point.
 template <typename Evaluator, typename Scene>
 [[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE DirectLightSample sampleDirectLight(
     Scene const &scene, EDF::Dispatcher const &edfDispatcher, LightSamplingContext const &ctx,
