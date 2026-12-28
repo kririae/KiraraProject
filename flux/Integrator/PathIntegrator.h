@@ -185,7 +185,8 @@ public:
             Spectrum const &throughput, DirectLightSample const &lightSample,
             BSDFEvaluation const &evaluation
         ) const noexcept {
-            if (lightSample.pdf <= 0.0F || evaluation.value.norm2() == 0.0F)
+            if (lightSample.pdf <= 0.0F || lightSample.radiance.norm2() == 0.0F ||
+                evaluation.value.norm2() == 0.0F)
                 return {};
 
             auto mis = 1.0F;
