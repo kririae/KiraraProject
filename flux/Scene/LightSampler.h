@@ -19,88 +19,111 @@ enum class LightSamplerType : std::uint8_t {
     Tree,
 };
 
-/// \brief Light table and selection distributions read while rendering.
+/// \brief Selects lights by their irradiance at a position.
+///
+/// The infinite lights hold the first slots, and the bounded lights the slots after them.
+struct TreeLightSampler {
+    LightDistribution infLights{};
+    /// Irradiance that the infinite lights give together without occlusion.
+    float infLightIrradiance{};
+    LightTree boundedLights{};
+
+public:
+    /// \brief Returns the slot of the selected light.
+    ///
+    /// A zero \p pmfValue marks an invalid selection.
+    ///
+    /// \pre \p u is in \f$[0,1)\f$.
+    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t
+    sample(LightSamplingContext const &ctx, float u, float &pmfValue) const noexcept {
+        float const infLightProb{computeInfLightProb(ctx)};
+        float const belowOne{std::nextafter(1.0F, 0.0F)};
+        if (u < infLightProb) {
+            auto const slot{infLights.sample(std::min(u / infLightProb, belowOne), pmfValue)};
+            pmfValue *= infLightProb;
+            return slot;
+        }
+
+        float const boundedLightProb{1.0F - infLightProb};
+        float const uTree{std::min((u - infLightProb) / boundedLightProb, belowOne)};
+        auto const slot{boundedLights.sample(ctx.position, ctx.normal, uTree, pmfValue)};
+        pmfValue *= boundedLightProb;
+        return infLights.numLights + slot;
+    }
+
+    [[nodiscard]] KIRA_HOST_DEVICE float
+    pmf(LightSamplingContext const &ctx, std::uint32_t slot) const noexcept {
+        float const infLightProb{computeInfLightProb(ctx)};
+        if (slot < infLights.numLights)
+            return infLightProb * infLights.pmf(slot);
+        return (1.0F - infLightProb) *
+               boundedLights.pmf(ctx.position, ctx.normal, slot - infLights.numLights);
+    }
+
+private:
+    [[nodiscard]] KIRA_HOST_DEVICE float
+    computeInfLightProb(LightSamplingContext const &ctx) const noexcept {
+        if (boundedLights.numNodes == 0)
+            return 1.0F;
+
+        float const boundedLightIrradiance{
+            boundedLights.nodes[0].lightBounds.importance(ctx.position, ctx.normal) *
+            std::numbers::inv_pi_v<float>
+        };
+        if (boundedLightIrradiance == 0.0F)
+            return 1.0F;
+        float const weight{std::min(infLightIrradiance, boundedLightIrradiance)};
+        return weight / (weight + boundedLightIrradiance);
+    }
+};
+
+/// \brief Selects one light of the scene.
 struct LightSampler {
     LightTable table{};
-
-    LightHandle const *handles{};
-    std::uint32_t const *primSlots{};
-    std::uint32_t envMapSlot{LightSamplerData::invalidSlot};
     /// Types of the lights that can be sampled.
     LightTypeMask lightTypes{};
+
+public:
+    /// Light at each slot.
+    LightHandle const *handles{};
+    /// Slot of each primitive, or \c LightSamplerData::invalidSlot.
+    std::uint32_t const *primSlots{};
+    std::uint32_t envMapSlot{LightSamplerData::invalidSlot};
+
+public:
     LightSamplerType type{};
     LightDistribution power{};
-    LightDistribution infLights{};
-    LightTree tree{};
-    float infLightIrradiance{};
+    TreeLightSampler tree{};
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE bool hasLights(LightType lightType) const noexcept {
         return (lightTypes & lightTypeBit(lightType)) != 0;
     }
 
+    /// \pre \p u is in \f$[0,1)\f$.
     [[nodiscard]] KIRA_HOST_DEVICE SampledLight
     sample(LightSamplingContext const &ctx, float u) const noexcept {
         if (lightTypes == lightTypeBit(LightType::EnvMap))
             return {.light = {.type = LightType::EnvMap}, .pmf = 1.0F};
 
         float pmfValue;
-        float remapped;
-        auto slot = LightSamplerData::invalidSlot;
-        if (type == LightSamplerType::Power) {
-            slot = power.sample(u, pmfValue, remapped);
-        } else {
-            float const p{infLightProb(ctx)};
-            float const belowOne{std::nextafter(1.0F, 0.0F)};
-            if (u < p) {
-                slot = infLights.sample(std::min(u / p, belowOne), pmfValue, remapped);
-                pmfValue *= p;
-            } else {
-                float const treeSample{std::min((u - p) / (1.0F - p), belowOne)};
-                slot = infLights.numLights +
-                       tree.sample(ctx.position, ctx.normal, treeSample, pmfValue);
-                pmfValue *= 1.0F - p;
-            }
-        }
+        auto const slot{
+            type == LightSamplerType::Power ? power.sample(u, pmfValue)
+                                            : tree.sample(ctx, u, pmfValue)
+        };
         if (pmfValue <= 0.0F)
             return {};
         return {.light = handles[slot], .pmf = pmfValue};
     }
 
+    /// \pre \p light is a primitive or the environment map.
     [[nodiscard]] KIRA_HOST_DEVICE float
     pmf(LightSamplingContext const &ctx, LightHandle light) const noexcept {
         if (lightTypes == lightTypeBit(LightType::EnvMap))
             return light.type == LightType::EnvMap ? 1.0F : 0.0F;
 
-        auto slot = LightSamplerData::invalidSlot;
-        if (light.type == LightType::Primitive)
-            slot = primSlots[light.index];
-        else if (light.type == LightType::EnvMap)
-            slot = envMapSlot;
-
-        if (type == LightSamplerType::Power)
-            return power.pmf(slot);
-
-        float const p{infLightProb(ctx)};
-        if (slot < infLights.numLights)
-            return p * infLights.pmf(slot);
-        return (1.0F - p) * tree.pmf(ctx.position, ctx.normal, slot - infLights.numLights);
-    }
-
-private:
-    [[nodiscard]] KIRA_HOST_DEVICE float
-    infLightProb(LightSamplingContext const &ctx) const noexcept {
-        if (tree.numNodes == 0)
-            return 1.0F;
-
-        float const treeIrradiance{
-            tree.nodes[0].lightBounds.importance(ctx.position, ctx.normal) *
-            std::numbers::inv_pi_v<float>
-        };
-        if (treeIrradiance == 0.0F)
-            return 1.0F;
-        float const infLightWeight{std::min(infLightIrradiance, treeIrradiance)};
-        return infLightWeight / (infLightWeight + treeIrradiance);
+        auto const slot{light.type == LightType::Primitive ? primSlots[light.index] : envMapSlot};
+        return type == LightSamplerType::Power ? power.pmf(slot) : tree.pmf(ctx, slot);
     }
 };
 
