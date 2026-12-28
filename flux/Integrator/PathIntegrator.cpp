@@ -30,5 +30,7 @@ PathIntegrator::PathIntegrator(TXContext &tx, kira::Properties const &props)
     auto const type = props.use_or<std::string>("type", "path");
     if (type != "path")
         throw kira::Anyhow("PathIntegrator: unsupported type '{}'", type);
+    if (shaderReorder_ && wavefront_)
+        throw kira::Anyhow("PathIntegrator: shader_reorder and wavefront exclude each other");
 }
 } // namespace flux
