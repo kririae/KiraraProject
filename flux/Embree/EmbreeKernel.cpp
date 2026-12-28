@@ -5,7 +5,7 @@
 
 #include "flux/Embree/EmbreeLaunchParams.h"
 #include "flux/Integrator/GuideIntegrator.h"
-#include "flux/Integrator/PathIntegrator.h"
+#include "flux/Integrator/PathIntegratorImpl.h"
 #include "flux/Sampling/SamplerImpl.h"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/CameraImpl.h"
@@ -85,7 +85,11 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
     Vec3f normalSum{};
     Vec3f albedoSum{};
     Vec2f depthSum{};
-    auto const writesColor = params.film.hasChannel<ColorChannel>();
+
+    // Without color, a path ends at its primary hit, which supplies the depth and the IDs.
+    auto integrator = params.integrator;
+    if (!params.film.hasChannel<ColorChannel>())
+        integrator.maxDepth = 0;
 
     auto const accumGuideSamples = params.film.getGuideSampleCount(params.accumSamples);
     auto const totalGuideSamples =
@@ -103,86 +107,42 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
         if (!params.film.hasPathOutputs())
             continue;
 
-        auto state = PathState::fromCameraRay(cameraRay, sampler);
-
-        while (state.active) {
+        auto path = PathState::fromCameraRay(cameraRay, sampler);
+        while (path.active) {
+            // (1) Intersection
             EmbreeContext::Hit hit;
-            auto const traced = state.getRay();
-            if (!params.scene.intersect(traced, hit, state.visibility)) {
-                if (writesColor)
-                    params.integrator.onMiss<EmbreeEvaluator>(state, params.scene);
+            auto const ray = path.getRay();
+            if (!params.scene.intersect(ray, hit, path.visibility)) {
+                integrator.onMiss<EmbreeEvaluator>(path, params.scene);
                 break;
             }
 
-            auto const intr = params.scene.makeSurfaceInteraction(traced, hit);
-            auto const &primitive = params.scene.table.getPrimitive(hit.primitiveIndex);
-            auto const isPrimary = state.depth == 0;
-            auto const wo = -traced.direction;
-            if (writesColor)
-                params.integrator.onEmitterHit<EmbreeEvaluator>(
-                    state, params.scene, edfDispatcher, primitive, intr, wo
-                );
-            if (isPrimary) {
-                depthSum = depthSum + Vec2f{params.camera.getDepth(intr.position), 1.0F};
+            // (2) First hit
+            if (path.depth == 0) {
+                float const depth{params.camera.getDepth(ray(hit.preliminary.distance))};
+                depthSum = depthSum + Vec2f{depth, 1.0F};
                 if (params.accumSamples == 0 && batchIndex == 0) {
+                    auto const &primitive{params.scene.table.getPrimitive(hit.primitiveIndex)};
                     params.film.set<ObjectIdChannel>(pixel, primitive.objectId);
                     params.film.set<InstanceIdChannel>(pixel, primitive.instanceId);
                 }
             }
-            if (!primitive.hasBSDF() || !writesColor || !params.integrator.canContinue(state))
-                break;
 
-            auto const directLight = params.integrator.sampleDirectLight<EmbreeEvaluator>(
-                state, params.scene, edfDispatcher,
-                {.position = intr.position, .normal = intr.geometricNormal}
+            // (3) Shading
+            auto const shadowRay = integrator.onSurfaceHit<EmbreeEvaluator>(
+                path, params.scene, bsdfDispatcher, edfDispatcher, hit
             );
 
-            auto candidate = DirectLightCandidate{};
-            {
-                auto const frame = Frame{intr.shadingNormal};
-                auto const localWo = frame.toLocal(wo);
-                auto const localLightWi = frame.toLocal(directLight.wi);
-                auto const u = state.sampler.get3D(SampleUse::Bsdf, state.depth);
-                auto const uLobe = u.x();
-                auto const uDirection = Vec2f{u.y(), u.z()};
-                auto const &bsdf = params.scene.table.getBSDF(primitive.getBSDFIndex());
-                auto footprint = state.footprint.unpack();
-                footprint.propagate(hit.preliminary.distance);
-                auto const ctx = makeShadingContext(
-                    intr, traced.direction, footprint,
-                    state.regularization.computeMinMicrofacetAlpha(params.integrator.filterGlossy)
-                );
-                auto const result = bsdfDispatcher.execute<EmbreeEvaluator>(
-                    bsdf, ctx, localWo, localLightWi, directLight.pdf > 0.0F, uLobe, uDirection
-                );
-
-                candidate = params.integrator.makeDirectLightCandidate(
-                    state.throughput, directLight, result.evaluation
-                );
-                params.integrator.onSurfaceHit(
-                    state, intr, frame.toWorld(result.sample.wi), result.sample
-                );
-                if (state.active) {
-                    result.sample.scatterFootprint(footprint);
-                    state.footprint = PackedRayFootprint::pack(footprint);
-                }
-            }
-
-            if (!candidate.valid)
-                continue;
-
-            auto const shadowRay = directLight.isInfLight()
-                                       ? intr.spawnRay(directLight.wi)
-                                       : intr.spawnRayTo(directLight.position, directLight.normal);
-            if (params.scene.isVisible(shadowRay))
-                state.radiance = state.radiance + candidate.contribution;
+            // (4) Visibility
+            if (shadowRay.Ld.norm2() != 0.0F && params.scene.isVisible(shadowRay.ray))
+                path.radiance = path.radiance + shadowRay.Ld;
         }
 
         if (params.classAColor != nullptr &&
             isAdaptiveClassASample(params.accumSamples + batchIndex))
-            classASum = classASum + state.radiance;
+            classASum = classASum + path.radiance;
         else
-            colorSum = colorSum + state.radiance;
+            colorSum = colorSum + path.radiance;
     }
 
     auto const accumWeight = params.getAccumWeight();

@@ -139,18 +139,19 @@ public:
         hit = {.preliminary = preliminary, .primitiveIndex = ray.primitiveIndex};
         return {
             .sampler = {.type = samplerType, .storage = sampler},
-            .rayDirection = ray.direction,
             .radiance = radiance.value,
             .throughput = throughput.value,
             .eta = throughput.eta,
-            .prevLightCtx = {.position = prevPosition.position, .normal = prevNormal.normal},
-            .prevBSDFPdf = prevPosition.prevBSDFPdf,
             .regularization = prevNormal.regularization,
-            .footprint = path.footprint,
             .depth = path.depth,
-            .active = path.active,
+            .prevPosition = prevPosition.position,
+            .prevNormal = prevNormal.normal,
+            .rayDirection = ray.direction,
+            .footprint = path.footprint,
+            .prevBSDFPdf = prevPosition.prevBSDFPdf,
             .prevDelta = path.prevDelta,
             .visibility = path.visibility,
+            .active = path.active,
         };
     }
 };

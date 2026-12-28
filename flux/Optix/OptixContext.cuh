@@ -149,10 +149,4 @@ KIRA_DEVICE inline Vec3f OptixContext::Impl::transformNormalToObject(
     return transformTransposeVec(transform, normal);
 }
 
-KIRA_DEVICE inline float OptixContext::Impl::pdfDirectLight(
-    LightSamplingContext const &ctx, SurfaceInteraction const &intr
-) const noexcept {
-    return flux::pdfDirectLight(*this, ctx, intr);
-}
-
 } // namespace flux

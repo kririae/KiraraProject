@@ -49,8 +49,9 @@ computeAreaScale(Scene const &scene, std::uint32_t primIndex, Vec3f const &world
 
 /// \brief Samples primitive \p primIndex, which \p scene holds as a light.
 ///
-/// The pdf of the sample is the true density over solid angle at the context position, and equals
-/// the one that \c pdfDirectLight returns for a hit at the same point. The radiance of the sample
+/// The pdf of the sample is the true density over solid angle at the context position, given that
+/// the light is selected. \c pdfDirectLight returns it for a hit at the same point, times the
+/// probability of the selection. The radiance of the sample
 /// is the radiance that a hit at the sampled point computes toward the same direction. Both
 /// reconstruct the point with \c Geometry::Impl::computeInteraction and evaluate the EDF at it
 /// with \p edfDispatcher and zero texture derivatives. MIS weights the two strategies by their
@@ -121,8 +122,9 @@ template <typename Evaluator, typename Scene>
     return sample;
 }
 
+/// \brief Returns the density with which \c sampleDirectLight samples \p intr.
 template <typename Scene>
-[[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE float pdfDirectLight(
+[[nodiscard]] KIRA_HOST_DEVICE float pdfDirectLight(
     Scene const &scene, LightSamplingContext const &ctx, SurfaceInteraction const &intr
 ) noexcept {
     auto const primIndex = intr.primitiveIndex;

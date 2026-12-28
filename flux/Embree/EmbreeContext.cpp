@@ -356,10 +356,4 @@ EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) cons
     };
 }
 
-float EmbreeContext::Impl::pdfDirectLight(
-    LightSamplingContext const &ctx, SurfaceInteraction const &intr
-) const noexcept {
-    return flux::pdfDirectLight(*this, ctx, intr);
-}
-
 } // namespace flux

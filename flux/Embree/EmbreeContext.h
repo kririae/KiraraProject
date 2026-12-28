@@ -162,12 +162,6 @@ public:
             m[2] * normal.x() + m[6] * normal.y() + m[10] * normal.z(),
         };
     }
-
-    /// \brief Returns the PDF of sampling \p intr from \p ctx.
-    ///
-    /// The PDF includes light selection.
-    [[nodiscard]] float
-    pdfDirectLight(LightSamplingContext const &ctx, SurfaceInteraction const &intr) const noexcept;
 };
 
 static_assert(std::is_standard_layout_v<EmbreeContext::Impl>);

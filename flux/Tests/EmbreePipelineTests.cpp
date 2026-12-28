@@ -21,7 +21,7 @@
 #include "flux/Embree/EmbreeContext.h"
 #include "flux/Embree/EmbreeHandler.h"
 #include "flux/IO/ImageIO.h"
-#include "flux/Integrator/PathIntegrator.h"
+#include "flux/Integrator/PathIntegratorImpl.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Context.h"
@@ -46,8 +46,21 @@
 #endif
 
 namespace {
-/// An evaluator for a scene without a shader EDF.
+/// An evaluator for a scene without shaders and images.
 struct NoShaderEvaluator {
+    [[nodiscard]] static flux::BSDFResult executeShaderBSDF(
+        std::uint32_t, flux::ShadingContext const &, flux::Vec3f const &, flux::Vec3f const &, bool,
+        float, flux::Vec2f const &
+    ) noexcept {
+        return {};
+    }
+
+    [[nodiscard]] static flux::Vec4f evalImageTexture(
+        std::uint32_t, flux::Vec2f, flux::Vec2f const &, flux::Vec2f const &
+    ) noexcept {
+        return {};
+    }
+
     [[nodiscard]] static flux::Spectrum evaluateShaderEDF(
         std::uint32_t, flux::Vec2f const &, flux::Vec3f const &, flux::Vec3f const &
     ) noexcept {
@@ -455,8 +468,23 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
         flux::EmbreeContext::Hit hit{};
         ASSERT_TRUE(scene.intersect(ray, hit, flux::RayVisibility::Secondary));
         auto const hitIntr = scene.makeSurfaceInteraction(ray, hit);
-        EXPECT_NEAR(scene.pdfDirectLight(receiver, hitIntr), light.pdf, 1e-4F * light.pdf);
+        auto const hitPdf = flux::pdfDirectLight(scene, receiver, hitIntr);
+        EXPECT_NEAR(hitPdf, light.pdf, 1e-4F * light.pdf);
         EXPECT_NEAR((hitIntr.geometricNormal - light.normal).norm(), 0.0F, 1e-5F);
+
+        // A path that sampled the hit with the density of the light gains half of the emission.
+        auto path = flux::PathState{
+            .prevPosition = receiver.position,
+            .rayDirection = light.wi,
+            .prevBSDFPdf = hitPdf,
+        };
+        auto const shadowRay = flux::PathIntegrator::Impl{8, 2}.onSurfaceHit<NoShaderEvaluator>(
+            path, scene, {.types = flux::allBSDFTypes}, dispatcher, hit
+        );
+        ASSERT_GT(light.radiance.x(), 0.0F);
+        EXPECT_EQ(path.radiance, light.radiance * 0.5F);
+        EXPECT_EQ(shadowRay.Ld, flux::Spectrum{});
+        EXPECT_FALSE(path.active);
     }
 }
 
