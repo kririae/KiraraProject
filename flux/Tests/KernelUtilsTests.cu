@@ -6,9 +6,9 @@
 #include <stdexcept>
 
 #include "TestUtils.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/KernelUtils.cuh"
-#include "flux/Optix/OptixUtils.h"
 #include "kira/Compiler.h"
 
 namespace {

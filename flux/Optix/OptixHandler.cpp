@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeletionQueue.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixAccumulationBufferPImpl.h"

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "TestUtils.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/OptixMegaKernelIr.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixPipelineCompileOptions.h"

@@ -3,6 +3,7 @@
 #include <cub/device/device_select.cuh>
 #include <cuda/iterator>
 
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/KernelUtils.cuh"
 #include "flux/Optix/OptixActivePixels.h"
 #include "flux/Scene/AdaptiveSampling.h"

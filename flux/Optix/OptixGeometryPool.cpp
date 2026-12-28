@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "flux/Optix/CudaUtils.h"
 #include "kira/SmallVector.h"
 
 namespace flux {

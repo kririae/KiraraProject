@@ -11,10 +11,10 @@
 
 #include "OptixComputePipelineTestIr.h"
 #include "TestUtils.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixComputePipeline.h"
 #include "flux/Optix/OptixDeviceSession.h"
-#include "flux/Optix/OptixUtils.h"
 #include "kira/Anyhow.h"
 
 namespace {

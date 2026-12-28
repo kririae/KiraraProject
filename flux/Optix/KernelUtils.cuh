@@ -12,8 +12,8 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
-#include "flux/Optix/OptixUtils.h"
 
 namespace flux {
 namespace detail {

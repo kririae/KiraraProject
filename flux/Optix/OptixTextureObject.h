@@ -5,8 +5,8 @@
 #include <utility>
 
 #include "flux/Core/Object.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/OptixImagePool.h"
-#include "flux/Optix/OptixUtils.h"
 #include "flux/Shading/Texture.h"
 
 namespace flux {

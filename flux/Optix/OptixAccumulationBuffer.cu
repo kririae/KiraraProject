@@ -4,10 +4,10 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/KernelUtils.cuh"
 #include "flux/Optix/OptixAccumulationBuffer.h"
 #include "flux/Optix/OptixAccumulationBufferPImpl.h"
-#include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/FilmImpl.h"
 

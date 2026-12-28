@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "flux/Core/Logging.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixGeometryPool.h"
 #include "flux/Optix/OptixIas.h"

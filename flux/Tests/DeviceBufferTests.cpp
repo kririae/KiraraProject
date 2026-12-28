@@ -10,9 +10,9 @@
 
 #include "TestUtils.h"
 #include "flux/Core/HostBuffer.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeletionQueue.h"
 #include "flux/Optix/DeviceBuffer.h"
-#include "flux/Optix/OptixUtils.h"
 
 static_assert(!std::copy_constructible<flux::DeviceBuffer<std::uint32_t>>);
 static_assert(std::movable<flux::DeviceBuffer<std::uint32_t>>);

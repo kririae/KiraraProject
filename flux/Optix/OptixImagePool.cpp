@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Scene/ImageAssetPImpl.h"
 
 namespace flux {

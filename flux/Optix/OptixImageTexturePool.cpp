@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "flux/Core/Udim.h"
-#include "flux/Optix/OptixUtils.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/ImageAsset.h"
 #include "flux/Shading/Texture.h"

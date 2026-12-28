@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "flux/Core/Logging.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixRayQueryStubs.h"
 #include "flux/Optix/OptixUtils.h"

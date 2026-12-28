@@ -10,6 +10,7 @@
 #include "flux/Core/Math.h"
 #include "flux/Core/Object.h"
 #include "flux/Core/Ray.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeletionQueue.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixUtils.h"

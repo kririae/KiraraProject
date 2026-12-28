@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "TestUtils.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
-#include "flux/Optix/OptixUtils.h"
 #include "flux/Sampling/AliasTable.h"
 #include "flux/Sampling/Distribution2D.h"
 #include "flux/Sampling/LightDistribution.h"
