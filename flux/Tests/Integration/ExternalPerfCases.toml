@@ -1,72 +1,24 @@
 [[case]]
-id = "cbox"
-scene = "External/cbox/scene.toml"
+id = "cornell_box"
+scene = "External/cornell-box/scene.toml"
 spp = 256
 modes = ["mk"]
 
 [[case]]
-id = "cbox_left_wall_light"
-scene = "External/edits/wall.toml"
-spp = 256
-modes = ["mk"]
-
-[[case]]
-id = "cbox_right_wall_light"
-scene = "External/edits/wallright.toml"
-spp = 256
-modes = ["mk"]
-
-[[case]]
-id = "cbox_moved_camera"
-scene = "External/edits/wallmove.toml"
-spp = 256
-modes = ["mk"]
-
-[[case]]
-id = "uplight"
-scene = "External/uplight/scene.toml"
+id = "cornell_box_uplight"
+scene = "External/cornell-box-uplight/scene.toml"
 spp = 256
 modes = ["mk"]
 
 [[case]]
 id = "veach"
-scene = "External/veach/scene.toml"
+scene = "External/veach-mis/scene.toml"
 spp = 256
 modes = ["mk"]
 
 [[case]]
-id = "veach_plates"
-scene = "External/edits/plates.toml"
-spp = 256
-modes = ["mk"]
-
-[[case]]
-id = "veach_rough_plate"
-scene = "External/edits/rough.toml"
-spp = 256
-modes = ["mk"]
-
-[[case]]
-id = "bathroom"
-scene = "External/bathroom/scene.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
-id = "bathroom_window"
-scene = "External/edits/window.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
-id = "bathroom_bulbs"
-scene = "External/edits/bulbs.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
-id = "bathroom_rough_mirror"
-scene = "External/edits/mirror.toml"
+id = "contemporary_bathroom"
+scene = "External/contemporary-bathroom/scene.toml"
 spp = 64
 modes = ["mk"]
 
@@ -77,50 +29,14 @@ spp = 64
 modes = ["mk"]
 
 [[case]]
-id = "villa_daylight"
-scene = "External/edits/daylight.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
-id = "villa_rotated_sky"
-scene = "External/edits/rotated.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
 id = "bmw_m6"
-scene = "External/bmw/scene.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
-id = "bmw_m6_key_light"
-scene = "External/edits/key.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
-id = "bmw_m6_moved_camera"
-scene = "External/edits/garage.toml"
+scene = "External/bmw-m6/scene.toml"
 spp = 64
 modes = ["mk"]
 
 [[case]]
 id = "bistro"
 scene = "External/bistro/scene.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
-id = "bistro_rotated_sky"
-scene = "External/edits/sky.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
-id = "bistro_moved_camera"
-scene = "External/edits/street.toml"
 spp = 64
 modes = ["mk"]
 
@@ -132,12 +48,6 @@ modes = ["mk"]
 
 [[case]]
 id = "barcelona_pavilion"
-scene = "External/pavilion/scene.toml"
-spp = 64
-modes = ["mk"]
-
-[[case]]
-id = "kroken"
-scene = "External/kroken/scene.toml"
+scene = "External/barcelona-pavilion/scene.toml"
 spp = 64
 modes = ["mk"]

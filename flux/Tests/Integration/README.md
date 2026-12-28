@@ -87,13 +87,14 @@ or `correctness` suite.
 
 ### External scenes
 
-[ExternalPerfCases.toml](ExternalPerfCases.toml) adds 24 local configurations of
-ten scenes to `snapshot --suite perf` and `abba`. The default catalog works
-without this collection.
+[ExternalPerfCases.toml](ExternalPerfCases.toml) adds scenes kept outside
+Git to `snapshot --suite perf` and `abba`. The default catalog works without
+them.
 
-Keep the scene packages, their provenance and the sibling `edits/` directory
-together outside the checkout. Set `FLUX_SCENE_ROOT` to the absolute path of the
-collection root. Link it once per worktree on Linux.
+Keep the collection outside the checkout, with each scene and its provenance in
+one directory. The catalog loads only if every scene in it is present, even with
+`--case`. Set `FLUX_SCENE_ROOT` to the absolute path of the collection root. Link
+it once per worktree on Linux.
 
 ```sh
 ln -sT "${FLUX_SCENE_ROOT:?set the collection root}" flux/Tests/Fixtures/External
@@ -110,7 +111,7 @@ uv run --frozen --project "$tests" python "$tests/bench.py" snapshot \
 Repeat `--case` to select more scenes. Without a case filter the runner includes
 the built-in cases, which may need `--ensure-references`. The external cases have
 no reference error limits. A passing snapshot checks rendering and image
-validity. The daylight and plates setups reuse the Villa and Veach scenes.
+validity.
 
 `@mk` forbids suspension, even if the scene specifies `wavefront = true`.
 `@wf` allows a path to suspend before sampling a shader BSDF. The `modes` of a
