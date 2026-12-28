@@ -43,10 +43,10 @@ private:
     enum Column : std::uint8_t {
         SamplerState,
         Ray,
-        Vertex,
-        Surface,
-        Weight,
-        Color,
+        PrevPosition,
+        PrevNormal,
+        Throughput,
+        Radiance,
         Path,
         Preliminary,
         ColumnCount
@@ -61,19 +61,19 @@ private:
         struct {
             Vec3f position;
             float prevBSDFPdf;
-        } vertex; // (3)
+        } prevPosition; // (3)
         struct {
             Vec3f normal;
             PathRegularization regularization;
-        } surface; // (4)
+        } prevNormal; // (4)
         struct {
-            Spectrum throughput;
+            Spectrum value;
             float eta;
-        } weight; // (5)
+        } throughput; // (5)
         struct {
-            Spectrum radiance;
+            Spectrum value;
             std::uint32_t pathIndex;
-        } color; // (6)
+        } radiance; // (6)
         struct {
             PackedRayFootprint footprint;
             std::uint32_t depth;
@@ -126,26 +126,26 @@ public:
         std::uint32_t slot, SamplerType samplerType, std::uint32_t &pathIndex,
         OptixContext::Impl::Hit &hit
     ) const noexcept {
-        auto const sampler = read(SamplerState, slot).sampler;        // (1)
-        auto const ray = read(Ray, slot).ray;                         // (2)
-        auto const vertex = read(Vertex, slot).vertex;                // (3)
-        auto const surface = read(Surface, slot).surface;             // (4)
-        auto const weight = read(Weight, slot).weight;                // (5)
-        auto const color = read(Color, slot).color;                   // (6)
-        auto const path = read(Path, slot).path;                      // (7)
-        auto const preliminary = read(Preliminary, slot).preliminary; // (8)
+        auto const sampler = read(SamplerState, slot).sampler;           // (1)
+        auto const ray = read(Ray, slot).ray;                            // (2)
+        auto const prevPosition = read(PrevPosition, slot).prevPosition; // (3)
+        auto const prevNormal = read(PrevNormal, slot).prevNormal;       // (4)
+        auto const throughput = read(Throughput, slot).throughput;       // (5)
+        auto const radiance = read(Radiance, slot).radiance;             // (6)
+        auto const path = read(Path, slot).path;                         // (7)
+        auto const preliminary = read(Preliminary, slot).preliminary;    // (8)
 
-        pathIndex = color.pathIndex;
+        pathIndex = radiance.pathIndex;
         hit = {.preliminary = preliminary, .primitiveIndex = ray.primitiveIndex};
         return {
             .sampler = {.type = samplerType, .storage = sampler},
             .rayDirection = ray.direction,
-            .radiance = color.radiance,
-            .throughput = weight.throughput,
-            .eta = weight.eta,
-            .prevLightCtx = {.position = vertex.position, .normal = surface.normal},
-            .prevBSDFPdf = vertex.prevBSDFPdf,
-            .regularization = surface.regularization,
+            .radiance = radiance.value,
+            .throughput = throughput.value,
+            .eta = throughput.eta,
+            .prevLightCtx = {.position = prevPosition.position, .normal = prevNormal.normal},
+            .prevBSDFPdf = prevPosition.prevBSDFPdf,
+            .regularization = prevNormal.regularization,
             .footprint = path.footprint,
             .depth = path.depth,
             .active = path.active,
