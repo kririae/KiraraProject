@@ -26,6 +26,8 @@ enum class SamplerType : std::uint8_t {
 ///
 /// A use and a vertex depth together name one set of sample dimensions. Draws with different
 /// names take independent sets, so a draw keeps its dimensions whatever else a path draws.
+///
+/// The uses of the camera vertex come before \c Light.
 enum class SampleUse : std::uint8_t {
     /// Position within the pixel, at the camera vertex.
     Pixel,
@@ -37,11 +39,15 @@ enum class SampleUse : std::uint8_t {
     Bsdf,
     /// Russian roulette.
     Terminate,
+    /// Free flight to the vertex.
+    FreeFlight,
+    /// Direction from the phase function of a medium.
+    Phase,
 };
 
 /// Number of \c SampleUse values.
-inline constexpr std::uint32_t sampleUseCount = 5;
-static_assert(static_cast<std::uint32_t>(SampleUse::Terminate) + 1 == sampleUseCount);
+inline constexpr std::uint32_t sampleUseCount = 7;
+static_assert(static_cast<std::uint32_t>(SampleUse::Phase) + 1 == sampleUseCount);
 
 /// \brief Host-side sampling configuration selected by a context.
 ///
@@ -124,6 +130,7 @@ public:
     ///
     /// \param use What the sample is for.
     /// \param depth Depth of the path vertex drawing it.
+    /// \pre \p depth is zero for \c SampleUse::Pixel and \c SampleUse::Lens.
     [[nodiscard]] KIRA_HOST_DEVICE inline float get1D(SampleUse use, std::uint32_t depth) noexcept;
 
     /// \brief Returns a uniformly distributed point in \f$[0,1)^2\f$.

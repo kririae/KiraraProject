@@ -109,7 +109,11 @@ KIRA_HOST_DEVICE inline float sobolSample(std::uint32_t index, std::uint32_t see
 /// \brief Returns the seed of the dimension set drawn for \p use at \p depth.
 KIRA_HOST_DEVICE inline std::uint32_t
 dimensionSetSeed(std::uint32_t pixelSeed, SampleUse use, std::uint32_t depth) noexcept {
-    return pixelSeed ^ hashUint(depth * sampleUseCount + static_cast<std::uint32_t>(use));
+    // The pixel and the lens take the first sets. Each depth then takes one set for each other use.
+    constexpr std::uint32_t setsPerDepth{
+        sampleUseCount - static_cast<std::uint32_t>(SampleUse::Light)
+    };
+    return pixelSeed ^ hashUint(depth * setsPerDepth + static_cast<std::uint32_t>(use));
 }
 
 // Quaternary (0, 2m, 3) sequence generators from Ahmed, Pharr, and Huang, "Z++: Temporal,
