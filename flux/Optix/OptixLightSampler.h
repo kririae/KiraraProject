@@ -33,6 +33,11 @@ public:
     /// The result remains valid until the next \c sync.
     [[nodiscard]] LightSampler getImpl() const noexcept;
 
+    /// \brief Returns the lights that the sampler selects from.
+    ///
+    /// The result remains valid until the next \c sync.
+    [[nodiscard]] LightTable getLightTable() const noexcept;
+
 private:
     /// What the sampling distribution of an image environment map depends on. Equal keys give
     /// equal distributions.

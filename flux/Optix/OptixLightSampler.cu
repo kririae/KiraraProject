@@ -181,15 +181,17 @@ float OptixLightSampler::uploadEnvMap(
     return lumIntegral;
 }
 
+LightTable OptixLightSampler::getLightTable() const noexcept {
+    return {
+        .points = points_.data(),
+        .distantLights = distantLights_.data(),
+        .primVolumeScales = primVolumeScales_.data(),
+        .envMap = envMap_.data(),
+    };
+}
+
 LightSampler OptixLightSampler::getImpl() const noexcept {
     return {
-        .table =
-            {
-                .points = points_.data(),
-                .distantLights = distantLights_.data(),
-                .primVolumeScales = primVolumeScales_.data(),
-                .envMap = envMap_.data(),
-            },
         .lightTypes = table_.lights.types,
         .handles = handles_.data(),
         .primSlots = primSlots_.data(),

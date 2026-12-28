@@ -243,6 +243,7 @@ OptixContext::Impl OptixContext::getImpl() const noexcept {
         .shaderBSDFBindings = pImpl_->shaderBSDFBindings.data(),
         .shaderEDFBindings = pImpl_->shaderEDFBindings.data(),
         .shaderBSDFSlotBits = pImpl_->shaderBSDFSlotBits,
+        .lights = pImpl_->lightSampler.getLightTable(),
         .lightSampler = lightSampler,
     };
 }

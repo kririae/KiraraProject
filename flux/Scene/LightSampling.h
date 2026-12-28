@@ -43,7 +43,7 @@ template <typename Scene>
 template <typename Scene>
 [[nodiscard]] KIRA_HOST_DEVICE KIRA_FORCEINLINE float
 computeAreaScale(Scene const &scene, std::uint32_t primIndex, Vec3f const &worldNormal) noexcept {
-    return scene.lightSampler.table.primVolumeScales[primIndex] /
+    return scene.lights.primVolumeScales[primIndex] /
            scene.transformNormalToObject(primIndex, worldNormal).norm();
 }
 
@@ -110,12 +110,12 @@ template <typename Evaluator, typename Scene>
 
     auto const light = selected.light;
     if (light.type == LightType::Point) {
-        auto sample = scene.lightSampler.table.points[light.index].sampleDirect(ctx);
+        auto sample = scene.lights.points[light.index].sampleDirect(ctx);
         sample.pdf *= selected.pmf;
         return sample;
     }
     if (light.type == LightType::Distant && scene.lightSampler.hasLights(LightType::Distant)) {
-        auto sample = scene.lightSampler.table.distantLights[light.index].sampleDirect(uLight);
+        auto sample = scene.lights.distantLights[light.index].sampleDirect(uLight);
         sample.pdf *= selected.pmf;
         return sample;
     }
@@ -126,8 +126,7 @@ template <typename Evaluator, typename Scene>
         return sample;
     }
     if (light.type == LightType::EnvMap && scene.lightSampler.hasLights(LightType::EnvMap)) {
-        auto sample =
-            scene.lightSampler.table.envMap->template sampleDirect<Evaluator>(ctx, uLight);
+        auto sample = scene.lights.envMap->template sampleDirect<Evaluator>(ctx, uLight);
         sample.pdf *= selected.pmf;
         return sample;
     }

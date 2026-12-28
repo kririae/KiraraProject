@@ -19,7 +19,7 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
         flux::OptixContext::Impl::Hit hit;
         auto const mask{static_cast<unsigned int>(state.visibility)};
         if (!params.scene.intersect(state.ray, hit, params.shaderReorder, mask)) {
-            integrator.onMiss<OptixEvaluator>(state, params.scene.lightSampler.table.envMap);
+            integrator.onMiss<OptixEvaluator>(state, params.scene.lights.envMap);
             break;
         }
 

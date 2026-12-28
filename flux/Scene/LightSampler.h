@@ -79,7 +79,6 @@ private:
 
 /// \brief Selects one light of the scene.
 struct LightSampler {
-    LightTable table{};
     /// Types of the lights that can be sampled.
     LightTypeMask lightTypes{};
 

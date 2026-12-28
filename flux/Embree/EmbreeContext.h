@@ -126,6 +126,7 @@ struct EmbreeContext::Impl {
 
     EmbreeImageTexturePool::Impl imageTexturePool{};
 
+    LightTable lights{};
     LightSampler lightSampler{};
 
 public:
