@@ -36,21 +36,17 @@ namespace {
 }
 } // namespace
 
+/// \pre The primary context of the session is current for every member function, the constructor,
+/// and the destructor.
 struct OptixHandler::pImpl final {
 public:
     pImpl(
         OptixDeviceSession const &session, Ref<Context> hostContext,
         std::span<char const> megaKernelIr
     );
-    ~pImpl();
 
     Ref<Context> context;
     OptixDeviceSession const &session;
-
-    /// Holds the session's context current while the members declared after it are constructed
-    /// and destroyed, so their CUDA calls use that context. Empty whenever no \c pImpl
-    /// constructor or destructor is running, so the current context never outlives a call.
-    std::optional<CudaContextGuard> cudaContextGuard;
 
     /// Destroyed after every member that uses it.
     DeletionQueue deletionQueue{session.getStream()};
@@ -58,7 +54,6 @@ public:
 public:
     // Scene, as of the last sync.
 
-    /// \pre The session's primary context is current.
     void sync();
 
     OptixContext optixContext;
@@ -70,7 +65,6 @@ public:
 public:
     // Rendering.
 
-    /// \pre The session's primary context is current.
     /// \pre \p samples is nonzero.
     RenderStats
     render(Camera const &camera, OptixAccumulationBuffer::pImpl &buffer, std::uint32_t samples);
@@ -103,17 +97,8 @@ OptixHandler::pImpl::pImpl(
     std::span<char const> megaKernelIr
 )
     : context(requireContext(std::move(hostContext))), session(borrowedSession),
-      cudaContextGuard(std::in_place, session.getPrimaryContext()),
       optixContext(*context, session.get(), deletionQueue, session.getMemoryPool(), megaKernelIr) {
     sync();
-    cudaContextGuard.reset();
-}
-
-OptixHandler::pImpl::~pImpl() {
-    // Member destruction enqueues stream releases that need the session's context current. C++
-    // destroys the members declared after cudaContextGuard first, then cudaContextGuard, which
-    // pops.
-    cudaContextGuard.emplace(session.getPrimaryContext(), std::nothrow);
 }
 
 void OptixHandler::pImpl::sync() {
@@ -140,10 +125,15 @@ void OptixHandler::pImpl::sync() {
 
 OptixHandler::OptixHandler(
     OptixDeviceSession const &session, Ref<Context> context, std::span<char const> megaKernelIr
-)
-    : pImpl_(std::make_unique<pImpl>(session, std::move(context), megaKernelIr)) {}
+) {
+    CudaContextGuard const guard(session.getPrimaryContext());
+    pImpl_ = std::make_unique<pImpl>(session, std::move(context), megaKernelIr);
+}
 
-OptixHandler::~OptixHandler() = default;
+OptixHandler::~OptixHandler() {
+    CudaContextGuard const guard(pImpl_->session.getPrimaryContext(), std::nothrow);
+    pImpl_.reset();
+}
 
 void OptixHandler::sync() {
     CudaContextGuard const guard(pImpl_->session.getPrimaryContext());
