@@ -63,26 +63,7 @@ public:
 
     [[nodiscard]] KIRA_HOST_DEVICE Ray
     spawnRayTo(Vec3f const &target, Vec3f const &targetNormal) const noexcept {
-        auto const initialD = target - position;
-        if (initialD.norm2() == 0.0F)
-            return {.origin = position, .direction = {}, .maxDistance = 0.0F};
-
-        auto origin = offsetRayOrigin(position, geometricNormal, initialD);
-        auto d = offsetRayOrigin(target, targetNormal, origin - target) - origin;
-        if (d.dot(initialD) <= 0.0F) {
-            origin = position + initialD * 0.5F;
-            d = target - origin;
-        }
-        auto const dist2 = d.norm2();
-        if (dist2 == 0.0F)
-            return {.origin = origin, .direction = {}, .maxDistance = 0.0F};
-
-        auto const dist = std::sqrt(dist2);
-        return {
-            .origin = origin,
-            .direction = d / dist,
-            .maxDistance = dist * (1.0F - shadowEpsilon),
-        };
+        return flux::spawnRayTo(position, geometricNormal, target, targetNormal);
     }
 };
 
