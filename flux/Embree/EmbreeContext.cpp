@@ -286,6 +286,7 @@ EmbreeContext::Impl EmbreeContext::getImpl() const noexcept {
         .transforms = table_.transforms.data(),
         .normalTransforms = normalTransforms_.data(),
         .imageTexturePool = imageTexturePool_.getImpl(),
+        .lights = lightSampler_.getLightTable(),
         .lightSampler = lightSampler_.getImpl(),
     };
 }

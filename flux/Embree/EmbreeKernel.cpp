@@ -60,7 +60,7 @@ void traceGuides(
     while (state.depth < integrator.maxDepth) {
         EmbreeContext::Hit hit;
         if (!params.scene.intersect(state.ray, hit, state.visibility)) {
-            integrator.onMiss<EmbreeEvaluator>(state, params.scene.lightSampler.table.envMap);
+            integrator.onMiss<EmbreeEvaluator>(state, params.scene.lights.envMap);
             break;
         }
         auto const intr = params.scene.makeSurfaceInteraction(state.ray, hit);

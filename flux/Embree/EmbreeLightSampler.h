@@ -25,6 +25,11 @@ public:
     /// The result remains valid until the next \c build or \c clear.
     [[nodiscard]] LightSampler getImpl() const noexcept;
 
+    /// \brief Returns the lights that the sampler selects from.
+    ///
+    /// The result remains valid until the next \c build or \c clear.
+    [[nodiscard]] LightTable getLightTable() const noexcept;
+
 private:
     [[nodiscard]] float
     buildEnvMap(EnvMapLight const &envMap, EmbreeImageTexturePool::Impl imageTextures);

@@ -101,6 +101,7 @@ struct OptixContext::Impl {
     /// The number of bits that hold every shader slot, which is 0 for at most one slot.
     unsigned int shaderBSDFSlotBits{};
 
+    LightTable lights{};
     LightSampler lightSampler{};
 
 public:

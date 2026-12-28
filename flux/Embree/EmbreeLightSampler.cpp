@@ -83,14 +83,14 @@ void EmbreeLightSampler::clear() noexcept {
     envMap_.reset();
 }
 
-LightSampler EmbreeLightSampler::getImpl() const noexcept {
-    auto sampler = tableData_.getLightSampler();
-    sampler.table = {
+LightSampler EmbreeLightSampler::getImpl() const noexcept { return tableData_.getLightSampler(); }
+
+LightTable EmbreeLightSampler::getLightTable() const noexcept {
+    return {
         .points = tableData_.lights.points.data(),
         .distantLights = tableData_.lights.distantLights.data(),
         .primVolumeScales = tableData_.lights.primVolumeScales.data(),
         .envMap = envMap_ ? &*envMap_ : nullptr,
     };
-    return sampler;
 }
 } // namespace flux

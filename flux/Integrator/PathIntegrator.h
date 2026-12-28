@@ -129,7 +129,7 @@ public:
             if (!backend.lightSampler.hasLights(LightType::EnvMap) || state.depth >= maxDepth)
                 return;
 
-            auto const &envMap{*backend.lightSampler.table.envMap};
+            auto const &envMap{*backend.lights.envMap};
             bool const usesMis{state.depth > 0 && !state.prevDelta};
 
             // Under MIS, both strategies read the unfiltered map.
