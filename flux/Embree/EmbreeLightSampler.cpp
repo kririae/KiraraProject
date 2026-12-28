@@ -83,7 +83,9 @@ void EmbreeLightSampler::clear() noexcept {
     envMap_.reset();
 }
 
-LightSampler EmbreeLightSampler::getImpl() const noexcept { return tableData_.getLightSampler(); }
+LightSampler EmbreeLightSampler::getImpl(LightSamplerType type) const noexcept {
+    return tableData_.getLightSampler(type);
+}
 
 LightTable EmbreeLightSampler::getLightTable() const noexcept {
     return {

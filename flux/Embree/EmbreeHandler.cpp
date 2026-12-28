@@ -112,11 +112,9 @@ RenderStats EmbreeHandler::pImpl::render(
     auto const start = std::chrono::steady_clock::now();
     auto const batch = buffer.beginBatch(samples);
 
-    auto scene = embreeContext.getImpl();
-    scene.lightSampler.type = lightSamplerType;
     bool const usesAdaptive{buffer.activePixels.has_value()};
     auto const params = EmbreeLaunchParams{
-        .scene = scene,
+        .scene = embreeContext.getImpl(lightSamplerType),
         .camera = camera.getImpl(),
         .sampler = sampler,
         .integrator = integrator,

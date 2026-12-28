@@ -190,37 +190,46 @@ LightTable OptixLightSampler::getLightTable() const noexcept {
     };
 }
 
-LightSampler OptixLightSampler::getImpl() const noexcept {
-    return {
+LightSampler OptixLightSampler::getImpl(LightSamplerType type) const noexcept {
+    LightSampler sampler{
         .lightTypes = table_.lights.types,
         .handles = handles_.data(),
         .primSlots = primSlots_.data(),
         .envMapSlot = table_.slots.envMapSlot,
-        .power =
-            {
-                .cdf = cdf_.data(),
-                .bins = bins_.data(),
-                .sum = table_.slots.cdf.empty() ? 0.0F : table_.slots.cdf.back(),
-                .numLights = static_cast<std::uint32_t>(handles_.size()),
-            },
-        .tree = {
-            .infLights =
-                {
-                    .cdf = infLightCDF_.data(),
-                    .bins = infLightBins_.data(),
-                    .sum =
-                        table_.slots.infLightCDF.empty() ? 0.0F : table_.slots.infLightCDF.back(),
-                    .numLights = static_cast<std::uint32_t>(infLightCDF_.size()),
-                },
-            .infLightIrradiance = table_.slots.infLightIrradiance,
-            .boundedLights = {
-                .nodes = treeNodes_.data(),
-                .parents = treeParents_.data(),
-                .leaves = treeLeaves_.data(),
-                .numNodes = static_cast<std::uint32_t>(treeNodes_.size()),
-                .numLights = static_cast<std::uint32_t>(treeLeaves_.size()),
-            },
-        },
+        .type = type,
     };
+    if (type == LightSamplerType::Power)
+        sampler.storage = {
+            .power = {
+                .lights = {
+                    .cdf = cdf_.data(),
+                    .bins = bins_.data(),
+                    .sum = table_.slots.cdf.empty() ? 0.0F : table_.slots.cdf.back(),
+                    .numLights = static_cast<std::uint32_t>(handles_.size()),
+                },
+            },
+        };
+    else
+        sampler.storage = {
+            .tree = {
+                .infLights =
+                    {
+                        .cdf = infLightCDF_.data(),
+                        .bins = infLightBins_.data(),
+                        .sum = table_.slots.infLightCDF.empty() ? 0.0F
+                                                                : table_.slots.infLightCDF.back(),
+                        .numLights = table_.slots.firstBoundedSlot,
+                    },
+                .infLightIrradiance = table_.slots.infLightIrradiance,
+                .boundedLights = {
+                    .nodes = treeNodes_.data(),
+                    .parents = treeParents_.data(),
+                    .leaves = treeLeaves_.data(),
+                    .numNodes = static_cast<std::uint32_t>(treeNodes_.size()),
+                    .numLights = static_cast<std::uint32_t>(treeLeaves_.size()),
+                },
+            },
+        };
+    return sampler;
 }
 } // namespace flux

@@ -391,7 +391,7 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
 
     flux::EmbreeContext embree(*context);
     embree.sync();
-    auto const scene = embree.getImpl();
+    auto const scene = embree.getImpl(flux::LightSamplerType::Power);
     auto const primitiveIndex = context->getIndex<flux::Primitive>(primitive->getContextId());
     auto const &geometry =
         scene.table.getGeometry(scene.table.getPrimitive(primitiveIndex).getGeometryIndex());
