@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include "flux/Optix/CudaUtils.h"
+
 namespace flux {
 DeletionQueue::~DeletionQueue() {
     cudaCheck<false>(cudaStreamSynchronize(getStream()));

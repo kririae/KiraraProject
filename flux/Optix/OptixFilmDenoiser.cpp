@@ -6,6 +6,7 @@
 #include <new>
 #include <stdexcept>
 
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixDeviceSession.h"
 #include "flux/Optix/OptixUtils.h"

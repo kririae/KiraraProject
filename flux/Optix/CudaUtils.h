@@ -1,0 +1,173 @@
+#pragma once
+
+#include <cuda.h>
+#include <cuda_runtime_api.h>
+
+#include <chrono>
+#include <new>
+#include <source_location>
+#include <utility>
+
+#include "flux/Core/Logging.h"
+#include "flux/Core/Object.h"
+#include "kira/Anyhow.h"
+
+namespace flux {
+/// \brief Converts a CUDA allocation pointer to an OptiX device address.
+/// \param pointer CUDA allocation pointer, or null.
+/// \return The corresponding OptiX device address.
+template <typename T> [[nodiscard]] CUdeviceptr devicePointer(T const *pointer) noexcept {
+    return reinterpret_cast<CUdeviceptr>(pointer);
+}
+
+/// \brief Records the CUDA stream that orders an object's lifetime.
+///
+/// The mixin does not own or synchronize the stream. The caller must keep the
+/// stream alive and establish any required ordering before changing it.
+class CudaStreamMixin {
+public:
+    /// \brief Binds the object to \p stream.
+    /// \param stream Stream that orders the object's lifetime.
+    explicit CudaStreamMixin(cudaStream_t stream) noexcept : stream_(stream) {}
+
+    /// \brief Returns the stream that currently orders the object's lifetime.
+    [[nodiscard]] cudaStream_t getStream() const noexcept { return stream_; }
+
+    /// \brief Publishes \p stream as the new lifetime stream.
+    ///
+    /// This function does not add cross-stream synchronization.
+    /// \param stream Stream to use for subsequent ordered operations.
+    void setStream(cudaStream_t stream) noexcept { stream_ = stream; }
+
+    friend void swap(CudaStreamMixin &lhs, CudaStreamMixin &rhs) noexcept {
+        using std::swap;
+        swap(lhs.stream_, rhs.stream_);
+    }
+
+private:
+    cudaStream_t stream_;
+};
+
+/// \brief Checks a CUDA Runtime API result.
+///
+/// \tparam ShouldThrow Whether an error should throw. Destructors pass
+/// \c false so cleanup remains non-throwing.
+/// \param result CUDA result to check.
+/// \param location Call site reported on failure.
+/// \throw kira::Anyhow if \p result is an error and \c ShouldThrow is \c true.
+template <bool ShouldThrow = true>
+inline void cudaCheck(
+    cudaError_t result, std::source_location location = std::source_location::current()
+) noexcept(!ShouldThrow) {
+    if (result == cudaSuccess)
+        return;
+
+    auto const message = fmt::format(
+        "cudaCheck(): CUDA API call error {} ({}): \"{}\" at {}:{}", static_cast<int>(result),
+        cudaGetErrorName(result), cudaGetErrorString(result), location.file_name(), location.line()
+    );
+    if constexpr (ShouldThrow)
+        throw kira::Anyhow("{}", message);
+    else
+        LogError("{}", message);
+}
+
+/// \brief Checks a CUDA Driver API result.
+///
+/// \tparam ShouldThrow Whether an error should throw. Destructors pass
+/// \c false so cleanup remains non-throwing.
+/// \param result Driver result to check.
+/// \param location Call site reported on failure.
+/// \throw kira::Anyhow if \p result is an error and \c ShouldThrow is \c true.
+template <bool ShouldThrow = true>
+inline void cuCheck(
+    CUresult result, std::source_location location = std::source_location::current()
+) noexcept(!ShouldThrow) {
+    if (result == CUDA_SUCCESS)
+        return;
+
+    char const *name = nullptr;
+    char const *description = nullptr;
+    if (cuGetErrorName(result, &name) != CUDA_SUCCESS)
+        name = "unknown";
+    if (cuGetErrorString(result, &description) != CUDA_SUCCESS)
+        description = "unknown error";
+    auto const message = fmt::format(
+        "cuCheck(): CUDA driver API call error {} ({}): \"{}\" at {}:{}", static_cast<int>(result),
+        name, description, location.file_name(), location.line()
+    );
+    if constexpr (ShouldThrow)
+        throw kira::Anyhow("{}", message);
+    else
+        LogError("{}", message);
+}
+
+/// \brief Makes a CUDA context current on the calling thread for the guard's lifetime.
+///
+/// Destroying the guard makes current again exactly what the thread had current before, including
+/// no context or a context the caller created.
+class CudaContextGuard final : private Noncopyable {
+public:
+    /// \brief Makes \p context current.
+    /// \throw kira::Anyhow If the driver cannot push \p context.
+    explicit CudaContextGuard(CUcontext context) {
+        cuCheck(cuCtxPushCurrent(context));
+        pushed_ = true;
+    }
+
+    /// \brief Makes \p context current, or logs the failure and leaves the current context
+    /// unchanged.
+    CudaContextGuard(CUcontext context, std::nothrow_t) noexcept {
+        auto const result = cuCtxPushCurrent(context);
+        cuCheck<false>(result);
+        pushed_ = result == CUDA_SUCCESS;
+    }
+
+    ~CudaContextGuard() {
+        if (pushed_)
+            cuCheck<false>(cuCtxPopCurrent(nullptr));
+    }
+
+private:
+    /// Whether this guard pushed a context that it must still pop.
+    bool pushed_{};
+};
+
+/// \brief Measures work ordered by a CUDA stream.
+class CudaStreamTimer final : private Noncopyable, private CudaStreamMixin {
+public:
+    explicit CudaStreamTimer(cudaStream_t stream) : CudaStreamTimer(EmptyState{}, stream) {
+        cudaCheck(cudaEventCreate(&start_));
+        cudaCheck(cudaEventCreate(&stop_));
+    }
+
+    ~CudaStreamTimer() {
+        if (stop_)
+            cudaCheck<false>(cudaEventDestroy(stop_));
+        if (start_)
+            cudaCheck<false>(cudaEventDestroy(start_));
+    }
+
+    void start() { cudaCheck(cudaEventRecord(start_, getStream())); }
+
+    /// \brief Waits for the measured work and returns its elapsed time.
+    [[nodiscard]] std::chrono::nanoseconds stop() {
+        cudaCheck(cudaEventRecord(stop_, getStream()));
+        cudaCheck(cudaEventSynchronize(stop_));
+
+        float milliseconds = 0.0F;
+        cudaCheck(cudaEventElapsedTime(&milliseconds, start_, stop_));
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::duration<float, std::milli>{milliseconds}
+        );
+    }
+
+private:
+    struct EmptyState {};
+
+    CudaStreamTimer(EmptyState, cudaStream_t stream) noexcept : CudaStreamMixin(stream) {}
+
+    cudaEvent_t start_{};
+    cudaEvent_t stop_{};
+};
+} // namespace flux

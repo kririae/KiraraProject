@@ -4,6 +4,7 @@
 
 #include <vector>
 
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/OptixMegaKernelModule.h"
 #include "flux/Optix/OptixUtils.h"
 

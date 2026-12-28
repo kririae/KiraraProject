@@ -13,8 +13,8 @@
 
 #include "flux/Core/HostBuffer.h"
 #include "flux/Core/Object.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeletionQueue.h"
-#include "flux/Optix/OptixUtils.h"
 #include "kira/Assertions.h"
 
 namespace flux {

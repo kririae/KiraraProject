@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "flux/Core/Object.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeletionQueue.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixImageTexture.h"

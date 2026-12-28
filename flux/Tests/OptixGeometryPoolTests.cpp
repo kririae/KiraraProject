@@ -12,6 +12,7 @@
 
 #include "TestUtils.h"
 #include "flux/Core/ResolvedPath.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/OptixGeometryPool.h"
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/Context.h"

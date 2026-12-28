@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "flux/Core/Object.h"
-#include "flux/Optix/OptixUtils.h"
+#include "flux/Optix/CudaUtils.h"
 
 namespace flux {
 /// \brief Deletes objects once the stream finishes the work before them.

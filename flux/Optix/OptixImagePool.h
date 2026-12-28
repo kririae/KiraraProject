@@ -11,8 +11,8 @@
 #include <vector>
 
 #include "flux/Core/Object.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeletionQueue.h"
-#include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/ImageAsset.h"
 
 namespace flux {

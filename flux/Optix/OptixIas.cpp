@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "flux/Core/Math.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/OptixUtils.h"
 #include "kira/Anyhow.h"
 

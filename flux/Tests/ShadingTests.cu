@@ -11,9 +11,9 @@
 #include <utility>
 
 #include "TestUtils.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/KernelUtils.cuh"
-#include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Shading/BSDFImpl.h"
 #include "flux/Shading/EDF.h"

@@ -4,8 +4,8 @@
 #include <utility>
 
 #include "TestUtils.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeletionQueue.h"
-#include "flux/Optix/OptixUtils.h"
 
 namespace {
 class DeletionQueueTests : public testing::Test {

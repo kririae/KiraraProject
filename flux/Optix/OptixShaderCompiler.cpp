@@ -13,10 +13,10 @@
 #include <utility>
 
 #include "flux/Core/Logging.h"
+#include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/OptixLaunchParams.h"
 #include "flux/Optix/OptixNvrtcHeaders.inc"
 #include "flux/Optix/OptixSlangModules.inc"
-#include "flux/Optix/OptixUtils.h"
 #include "flux/Optix/SlangCompiler.h"
 #include "kira/Anyhow.h"
 

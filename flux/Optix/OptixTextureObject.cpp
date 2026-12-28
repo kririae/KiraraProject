@@ -1,6 +1,7 @@
 #include "flux/Optix/OptixTextureObject.h"
 
 #include "flux/Core/RayFootprint.h"
+#include "flux/Optix/CudaUtils.h"
 
 namespace flux {
 CudaTextureObject createTextureObject(
