@@ -14,7 +14,7 @@
 #include "flux/Scene/Film.h"
 
 namespace flux {
-/// \brief Pixel and sequence index assigned to one ray-generation invocation.
+/// \brief The pixel and the sequence index of one path.
 struct OptixLaunchSample {
     /// Pixel receiving this sample.
     Vec2u pixel;
@@ -54,9 +54,6 @@ struct OptixLaunchParams {
 
     /// Planned samples per pixel for the accumulation, or 0 if unknown.
     std::uint64_t targetSamples;
-
-    /// Zeroed counter of the camera paths that lanes claim after their first one, or null.
-    std::uint32_t *nextLaunchPath{};
 
     /// Per-pixel Class A color buffer, or null when adaptive sampling does not run.
     ///
@@ -98,7 +95,7 @@ struct OptixLaunchParams {
     std::uint32_t *outputKeys{};
 
     /// Unshaded surface hits from a completed launch of this batch with the same sampler.
-    /// A consumer leaves \c nextLaunchPath null. Any suspension output must be a separate table.
+    /// Any suspension output must be a separate table.
     OptixPathTable::Impl pathsToResume{};
 
     /// Maps each successful input ticket to a slot in \c pathsToResume. Null uses append order.
@@ -108,37 +105,23 @@ struct OptixLaunchParams {
     /// Failed claims can advance the counter beyond the 32-bit slot range.
     unsigned long long *nextInputSlot{};
 
-    /// Shared active-path cursor for a batch spanning several camera launches.
-    /// After the input runs out, lanes claim one path at a time until this counter reaches
-    /// \c activePathCount. Null when one launch
-    /// starts every path, and for launches that only resume hits.
+    /// Ticket of the next camera path that no lane has claimed. Failed claims advance it past the
+    /// number of paths.
     unsigned long long *nextCameraPath{};
 
 public:
-    /// \brief Maps a compacted active-path slot to its full launch path index.
-    ///
-    /// \pre \c activePixels is non-null and \c activePixelCount is nonzero.
-    /// \pre \p slot is smaller than \c activePathCount.
-    [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE std::uint32_t
-    getActivePathIndex(std::uint32_t slot) const noexcept {
-        std::uint32_t const pixelCount{film.width * film.height};
-        std::uint32_t const batchIndex{slot / activePixelCount};
-        std::uint32_t const pixelIndex{activePixels[slot % activePixelCount]};
-        return batchIndex * pixelCount + pixelIndex;
-    }
-
-    /// \brief Maps the slot that a lane claims to the index of the camera path that it traces.
+    /// \brief Maps the ticket that a lane draws to the index of the camera path that it traces.
     ///
     /// The path index alone decides the pixel and the sample of a path, so this mapping decides
     /// only the order in which lanes take the paths of a batch. Each path of an active pixel has
-    /// exactly one slot.
+    /// exactly one ticket.
     ///
-    /// Consecutive slots hold samples of the same pixel. The slots form rounds, and a round holds
-    /// up to \c groupSize samples of every active pixel. A batch of 40 samples for two active
-    /// pixels has two rounds:
+    /// Consecutive tickets hold samples of the same pixel. The tickets form rounds, and a round
+    /// holds up to \c maxGroupSize samples of every active pixel. A batch of 40 samples for two
+    /// active pixels has two rounds:
     ///
     /// \verbatim
-    /// slot      0..31    32..63 |  64..71    72..79
+    /// ticket    0..31    32..63 |  64..71    72..79
     /// pixel         0         1 |       0         1
     /// sample    0..31     0..31 |  32..39    32..39
     /// \endverbatim
@@ -146,22 +129,19 @@ public:
     /// A launch that can suspend paths, or that has few samples per pixel, takes the paths in the
     /// order of their indices, which is one sample of every active pixel after another.
     ///
-    /// \pre \p slot is smaller than \c activePathCount.
+    /// \pre \p ticket is smaller than the number of paths.
     [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE std::uint32_t
-    getCameraPathIndex(std::uint32_t slot) const noexcept {
-        if (canSuspend || batchSize < 4)
-            return activePixels ? getActivePathIndex(slot) : slot;
-
-        // At most this many consecutive slots share a pixel, whatever the batch size.
-        constexpr std::uint32_t groupSize{32};
+    getCameraPathIndex(std::uint32_t ticket) const noexcept {
+        // At most this many consecutive tickets share a pixel, whatever the batch size.
+        std::uint32_t const maxGroupSize{canSuspend || batchSize < 4 ? 1U : 32U};
 
         // Every round before the last one is full.
-        auto const firstSample = slot / groupSize / activePixelCount * groupSize;
-        auto const slotInRound = slot - firstSample * activePixelCount;
-        auto const samplesPerPixel = std::min(groupSize, batchSize - firstSample);
+        auto const firstSample = ticket / maxGroupSize / activePixelCount * maxGroupSize;
+        auto const ticketInRound = ticket - firstSample * activePixelCount;
+        auto const groupSize = std::min(maxGroupSize, batchSize - firstSample);
 
-        auto const pixel = slotInRound / samplesPerPixel;
-        auto const sample = firstSample + slotInRound % samplesPerPixel;
+        auto const pixel = ticketInRound / groupSize;
+        auto const sample = firstSample + ticketInRound % groupSize;
         auto const pixelIndex = activePixels ? activePixels[pixel] : pixel;
         return sample * (film.width * film.height) + pixelIndex;
     }
@@ -173,13 +153,13 @@ public:
     [[nodiscard]] KIRA_DEVICE OptixLaunchSample
     getLaunchSample(std::uint32_t pathIndex) const noexcept {
         auto const pixelCount = film.width * film.height;
-        auto const batchIndex = pathIndex / pixelCount;
+        auto const sample = pathIndex / pixelCount;
         auto const pixelIndex = pathIndex % pixelCount;
         return {
             .pixel = {pixelIndex % film.width, pixelIndex / film.width},
             .pixelIndex = pixelIndex,
-            .sampleIndex = accumSamples + sampleOffset + batchIndex,
-            .accumSampleIndex = accumSamples + batchIndex,
+            .sampleIndex = accumSamples + sampleOffset + sample,
+            .accumSampleIndex = accumSamples + sample,
         };
     }
 

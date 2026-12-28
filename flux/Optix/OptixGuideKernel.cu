@@ -6,7 +6,7 @@
 #include "flux/Scene/TriangleMeshImpl.h"
 
 namespace {
-KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
+KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
     auto const &params = optixLaunchParams;
     auto const integrator = flux::GuideIntegrator{
         .maxDepth = params.integrator.maxDepth,
@@ -14,7 +14,7 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
         .bsdfDispatcher = params.bsdfDispatcher,
         .edfDispatcher = params.edfDispatcher,
     };
-    auto state = flux::GuideState{sampleCameraRay(index)};
+    auto state = flux::GuideState{sampleCameraRay(pathIndex)};
     while (state.depth < integrator.maxDepth) {
         flux::OptixContext::Impl::Hit hit;
         auto const mask{static_cast<unsigned int>(state.visibility)};
@@ -30,7 +30,7 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
             break;
     }
 
-    auto const pixel = params.getLaunchSample(index).pixel;
+    auto const pixel = params.getLaunchSample(pathIndex).pixel;
     auto const weight = params.getSampleWeight();
     params.film.accumulate<flux::AlbedoChannel>(pixel, state.albedo * weight);
     params.film.accumulate<flux::NormalChannel>(pixel, state.normal * weight);
@@ -40,15 +40,7 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t index) noexcept {
 extern "C" __global__ void __miss__megakernel() {} // NOLINT
 
 extern "C" __global__ void __raygen__guides() { // NOLINT
-    auto const &params = optixLaunchParams;
-    auto const width = optixGetLaunchDimensions().x;
-    auto slot = optixGetLaunchIndex().x;
-    while (true) {
-        traceGuides(params.getCameraPathIndex(slot));
-
-        auto const claimed = atomicAdd(params.nextLaunchPath, 1U);
-        if (claimed >= params.activePathCount - width)
-            return;
-        slot = width + claimed;
-    }
+    std::uint32_t pathIndex{};
+    while (claimCameraPath(pathIndex))
+        traceGuides(pathIndex);
 }
