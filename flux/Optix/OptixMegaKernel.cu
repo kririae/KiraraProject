@@ -79,9 +79,7 @@ public:
     suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
         auto const &params{optixLaunchParams};
         auto const &output{params.suspendedPaths};
-        auto const ticket{output.append(pathIndex_, path, hit)};
-        if (params.outputKeys)
-            params.outputKeys[ticket] = getSortKey(hit);
+        auto const ticket{output.append(pathIndex_, path, hit, getSortKey(hit))};
 
         auto const spare{output.capacity - optixGetLaunchDimensions().x};
         bool const canRefill{output.capacity >= params.activePathCount || ticket < spare};

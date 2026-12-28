@@ -7,7 +7,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cub/device/device_radix_sort.cuh>
 #include <limits>
 #include <memory>
 #include <new>
@@ -18,7 +17,6 @@
 
 #include "flux/Optix/DeletionQueue.h"
 #include "flux/Optix/DeviceBuffer.h"
-#include "flux/Optix/KernelUtils.cuh"
 #include "flux/Optix/OptixAccumulationBufferPImpl.h"
 #include "flux/Optix/OptixContext.h"
 #include "flux/Optix/OptixDeviceSession.h"
@@ -41,14 +39,6 @@ namespace {
         throw std::invalid_argument("OptixHandler: context must not be null");
     return context;
 }
-
-struct InitializeSlots {
-    std::uint32_t *slots;
-
-    KIRA_DEVICE void operator()(std::size_t index) const noexcept {
-        slots[index] = static_cast<std::uint32_t>(index);
-    }
-};
 } // namespace
 
 struct OptixHandler::pImpl final {
@@ -183,8 +173,6 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
         auto const width{getLaunchSize(workItems)};
         bool const drain{params.nextInputSlot && !hasCameraPaths && width == workItems};
         params.suspendedPaths = drain ? OptixPathTable::Impl{} : output.getImpl();
-        if (drain)
-            params.outputKeys = nullptr;
 
         launchParams.copyFromHost({&params, 1}, deletionQueue);
         program.launch(stream, devicePointer(launchParams.data()), sizeof(params), width);
@@ -203,11 +191,6 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
     // (1) Camera paths
     OptixPathTable first{stream, pool, capacity};
     auto const keyBits{params.scene.shaderBSDFSlotBits};
-    DeviceBuffer<std::uint32_t> keys{stream, pool};
-    if (keyBits != 0) {
-        keys.resize(capacity);
-        params.outputKeys = keys.data();
-    }
     auto pending{launch(first, capacity)};
     if (pending == 0)
         return;
@@ -215,36 +198,18 @@ void OptixHandler::pImpl::renderWavefront(OptixProgram const &program, OptixLaun
     // (2) Storage for the remaining waves
     OptixPathTable second{stream, pool, pending};
     DeviceBuffer<unsigned long long> nextInputSlot{stream, pool};
-    DeviceBuffer<std::uint32_t> slots{stream, pool};
-    DeviceBuffer<std::uint32_t> order{stream, pool};
-    DeviceBuffer<std::uint32_t> sortedKeys{stream, pool};
-    DeviceBuffer<std::byte> scratch{stream, pool};
     nextInputSlot.resize(1);
-    if (keyBits != 0) {
-        slots.resize(pending);
-        order.resize(pending);
-        sortedKeys.resize(pending);
-        launchLinearKernel(pending, InitializeSlots{slots.data()}, stream);
-        params.inputOrder = order.data();
-    }
 
-    auto const sortKeys = [&] {
-        if (keyBits == 0)
-            return;
-        launchCub(scratch, [&](void *storage, std::size_t &bytes) {
-            return cub::DeviceRadixSort::SortPairs(
-                storage, bytes, keys.data(), sortedKeys.data(), slots.data(), order.data(), pending,
-                0, keyBits, stream
-            );
-        });
-    };
+    auto *input{&first};
+    auto *output{&second};
 
     // (3) Resume
     params.nextInputSlot = nextInputSlot.data();
-    auto *input{&first};
-    auto *output{&second};
     while (pending != 0) {
-        sortKeys();
+        DeviceBuffer<std::uint32_t> slots{stream, pool};
+        if (keyBits != 0)
+            slots = input->argsort(pending, keyBits);
+        params.inputOrder = slots.data();
         nextInputSlot.zero();
         params.pathsToResume = input->getImpl();
         pending = launch(*output, pending);

@@ -218,6 +218,8 @@ public:
     /// \brief Returns whether the buffer is empty.
     [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
 
+    [[nodiscard]] cudaMemPool_t getMemoryPool() const noexcept { return pool_; }
+
     /// \brief Returns a mutable device-memory view.
     ///
     /// The returned span must not be dereferenced by host code.

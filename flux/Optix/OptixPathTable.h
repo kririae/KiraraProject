@@ -28,6 +28,14 @@ public:
     /// \brief Waits for pending appends on the table's stream and returns their count.
     [[nodiscard]] std::uint32_t getCount();
 
+    /// \brief Returns the slots of the first \p count paths in the order of their sort keys.
+    ///
+    /// \param keyBits Number of low bits to compare.
+    /// \pre \p count and \p keyBits are positive, and the table holds at least \p count paths.
+    /// \throw kira::Anyhow If CUDA cannot enqueue the operation.
+    [[nodiscard]] DeviceBuffer<std::uint32_t>
+    argsort(std::uint32_t count, unsigned int keyBits) const;
+
     /// \brief Returns a writable view of the table.
     [[nodiscard]] Impl getImpl() noexcept;
 
@@ -78,6 +86,7 @@ private:
 
     static_assert(sizeof(Packet) == 16);
     DeviceBuffer<Packet> packets_;
+    DeviceBuffer<std::uint32_t> sortKeys_;
     DeviceBuffer<std::uint32_t> count_;
 };
 
@@ -87,6 +96,7 @@ private:
 /// Finish storing a path before reading it and finish all reads before reusing the slot.
 struct OptixPathTable::Impl {
     Packet *packets{};
+    std::uint32_t *sortKeys{};
     /// Number of slots reserved by append(). Read it after all producers finish.
     std::uint32_t *count{};
     std::uint32_t capacity{};
@@ -106,42 +116,11 @@ public:
     /// \pre All producers together append at most capacity paths between clears.
     /// \pre \p hit is the intersection of the ray from \p state with the launch scene.
     [[nodiscard]] KIRA_DEVICE std::uint32_t append(
-        std::uint32_t pathIndex, PathState const &state, OptixContext::Impl::Hit const &hit
+        std::uint32_t pathIndex, PathState const &state, OptixContext::Impl::Hit const &hit,
+        std::uint32_t sortKey
     ) const noexcept;
 
-    /// \brief Stores a path at a given slot without changing the append count.
-    /// \pre \p hit is the intersection of the ray from \p state with the launch scene.
-    KIRA_DEVICE void store(
-        std::uint32_t slot, std::uint32_t pathIndex, PathState const &state,
-        OptixContext::Impl::Hit const &hit
-    ) const noexcept {
-        at(SamplerState, slot) = Packet{.sampler = state.sampler.storage}; // (1)
-        at(Ray, slot) = Packet{
-            .ray = {.direction = state.rayDirection, .primitiveIndex = hit.primitiveIndex}
-        }; // (2)
-        at(Vertex, slot) = Packet{
-            .vertex = {.position = state.prevLightCtx.position, .prevBSDFPdf = state.prevBSDFPdf}
-        }; // (3)
-        at(Surface, slot) = Packet{
-            .surface = {.normal = state.prevLightCtx.normal, .regularization = state.regularization}
-        }; // (4)
-        at(Weight, slot) =
-            Packet{.weight = {.throughput = state.throughput, .eta = state.eta}}; // (5)
-        at(Color, slot) =
-            Packet{.color = {.radiance = state.radiance, .pathIndex = pathIndex}}; // (6)
-        at(Path, slot) = Packet{
-            .path = {
-                .footprint = state.footprint,
-                .depth = state.depth,
-                .active = state.active,
-                .prevDelta = state.prevDelta,
-                .visibility = state.visibility
-            }
-        }; // (7)
-        at(Preliminary, slot) = Packet{.preliminary = hit.preliminary}; // (8)
-    }
-
-    /// \brief Restores a path, its full launch path index and its unshaded hit.
+    /// \brief Restores a path, its path index and its unshaded hit.
     /// \pre \p samplerType is the sampler type used when storing this path.
     [[nodiscard]] KIRA_DEVICE PathState load(
         std::uint32_t slot, SamplerType samplerType, std::uint32_t &pathIndex,
