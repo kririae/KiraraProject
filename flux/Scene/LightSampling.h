@@ -149,4 +149,14 @@ template <typename Scene>
     return selectPmf * condPdf;
 }
 
+/// \brief Returns the density with which \c sampleDirectLight samples the environment map in the
+/// direction \p wi.
+/// \pre \p scene has an environment map.
+template <typename Scene>
+[[nodiscard]] KIRA_HOST_DEVICE float
+pdfDirectLight(Scene const &scene, LightSamplingContext const &ctx, Vec3f const &wi) noexcept {
+    float const selectPmf{scene.lightSampler.pmf(ctx, {.type = LightType::EnvMap})};
+    return selectPmf * scene.lights.envMap->pdf(wi);
+}
+
 } // namespace flux

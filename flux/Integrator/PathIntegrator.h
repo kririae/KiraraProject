@@ -137,12 +137,11 @@ public:
             Spectrum const radiance{envMap.template eval<Evaluator>(state.rayDirection, angle)};
 
             float weight{1.0F};
-            if (usesMis) {
-                float const selectPmf{backend.lightSampler.pmf(
-                    state.prevLightCtx, {.type = LightType::EnvMap, .index = 0}
-                )};
-                weight = misWeight(state.prevBSDFPdf, selectPmf * envMap.pdf(state.rayDirection));
-            }
+            if (usesMis)
+                weight = misWeight(
+                    state.prevBSDFPdf,
+                    pdfDirectLight(backend, state.prevLightCtx, state.rayDirection)
+                );
 
             state.radiance = state.radiance + state.throughput * radiance * weight;
         }
