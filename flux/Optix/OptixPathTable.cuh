@@ -14,10 +14,10 @@ KIRA_DEVICE inline std::uint32_t OptixPathTable::Impl::append(
         .ray = {.direction = state.rayDirection, .primitiveIndex = hit.primitiveIndex}
     }; // (2)
     at(PrevPosition, slot) = Packet{
-        .prevPosition = {.position = state.prevLightCtx.position, .prevBSDFPdf = state.prevBSDFPdf}
+        .prevPosition = {.position = state.prevPosition, .prevBSDFPdf = state.prevBSDFPdf}
     }; // (3)
     at(PrevNormal, slot) = Packet{
-        .prevNormal = {.normal = state.prevLightCtx.normal, .regularization = state.regularization}
+        .prevNormal = {.normal = state.prevNormal, .regularization = state.regularization}
     }; // (4)
     at(Throughput, slot) =
         Packet{.throughput = {.value = state.throughput, .eta = state.eta}}; // (5)
