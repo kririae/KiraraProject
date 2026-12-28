@@ -20,6 +20,7 @@
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTable.h"
 #include "flux/Shading/Interaction.h"
+#include "flux/Shading/Medium.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -103,6 +104,7 @@ struct OptixContext::Impl {
 
     LightTable lights{};
     LightSampler lightSampler{};
+    Medium::Impl worldMedium{};
 
 public:
     /// \brief Finds the closest surface hit for \p ray.

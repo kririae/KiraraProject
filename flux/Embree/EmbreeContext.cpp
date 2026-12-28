@@ -132,6 +132,8 @@ void EmbreeContext::rebuild() try {
 
     table_.build(context_);
     imageTexturePool_.build(context_);
+    auto const medium = context_.getWorldMedium();
+    worldMedium_ = medium ? medium->getImpl() : Medium::Impl{};
 
     // Size both arrays once, so no later step moves an entry. Every live mesh
     // gets an entry, whether or not a visible primitive references it. Holes keep
@@ -288,6 +290,7 @@ EmbreeContext::Impl EmbreeContext::getImpl(LightSamplerType lightSamplerType) co
         .imageTexturePool = imageTexturePool_.getImpl(),
         .lights = lightSampler_.getLightTable(),
         .lightSampler = lightSampler_.getImpl(lightSamplerType),
+        .worldMedium = worldMedium_,
     };
 }
 
