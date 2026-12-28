@@ -1,5 +1,6 @@
 #pragma once
 
+#include "flux/Sampling/SamplerImpl.h"
 #include "flux/Sampling/Warp.h"
 #include "flux/Scene/Camera.h"
 
@@ -54,6 +55,20 @@ KIRA_HOST_DEVICE inline Ray Camera::Impl::generateRay(
     return {
         .origin = lensPosition,
         .direction = (focusPoint - lensPosition).normalize(),
+    };
+}
+
+KIRA_HOST_DEVICE inline CameraRay Camera::Impl::sampleRay(
+    Sampler::Impl &sampler, Vec2u const &pixel, Vec2u const &resolution
+) const noexcept {
+    auto const offset = sampler.get2D(SampleUse::Pixel, 0);
+    auto const raster = Vec2f{
+        static_cast<float>(pixel.x()) + offset.x(), static_cast<float>(pixel.y()) + offset.y()
+    };
+    auto const ray = generateRay(raster, sampler.get2D(SampleUse::Lens, 0), resolution);
+    return {
+        .ray = ray,
+        .footprint = PackedRayFootprint::pack(getRayFootprint(ray.direction, resolution)),
     };
 }
 } // namespace flux

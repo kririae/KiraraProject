@@ -6,6 +6,7 @@
 #include "flux/Core/Object.h"
 #include "flux/Core/Ray.h"
 #include "flux/Core/RayFootprint.h"
+#include "flux/Sampling/Sampler.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -97,6 +98,12 @@ private:
     float focalDistance_{};
 };
 
+/// \brief The first ray of a path, with its footprint at the camera.
+struct CameraRay {
+    Ray ray;
+    PackedRayFootprint footprint;
+};
+
 /// \brief Generates rays for a perspective camera.
 struct Camera::Impl {
     /// Lens position in world space.
@@ -123,6 +130,13 @@ struct Camera::Impl {
     float focalDistance{};
 
 public:
+    /// \brief Samples a ray through \p pixel, at the pixel and lens dimensions of \p sampler.
+    ///
+    /// \pre \p sampler has started a sample of \p pixel.
+    /// \pre Both resolution components are nonzero, and \p pixel is in range.
+    [[nodiscard]] KIRA_HOST_DEVICE inline CameraRay
+    sampleRay(Sampler::Impl &sampler, Vec2u const &pixel, Vec2u const &resolution) const noexcept;
+
     /// \brief Generates the primary ray through \p rasterPosition.
     ///
     /// \param lensSample Uniform sample in \f$[0,1)^2\f$ used by the thin
