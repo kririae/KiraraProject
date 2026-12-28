@@ -46,7 +46,7 @@ public:
 
 public:
     /// PDF with which the previous vertex sampled \c rayDirection.
-    float prevBSDFPdf{};
+    float rayDirectionPdf{};
     /// Whether light sampling at the previous vertex could not have chosen \c rayDirection.
     bool prevDelta{};
     RayVisibility visibility{RayVisibility::Camera};
@@ -86,7 +86,7 @@ public:
         prevPosition = intr.position;
         prevNormal = intr.geometricNormal;
         rayDirection = wi;
-        prevBSDFPdf = sample.pdf;
+        rayDirectionPdf = sample.pdf;
         prevDelta = sample.isDelta();
         if (!prevDelta)
             visibility = RayVisibility::Secondary;

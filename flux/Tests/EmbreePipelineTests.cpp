@@ -476,7 +476,7 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
         auto path = flux::PathState{
             .prevPosition = receiver.position,
             .rayDirection = light.wi,
-            .prevBSDFPdf = hitPdf,
+            .rayDirectionPdf = hitPdf,
         };
         auto const shadowRay = flux::PathIntegrator::Impl{8, 2}.onSurfaceHit<NoShaderEvaluator>(
             path, scene, {.types = flux::allBSDFTypes}, dispatcher, hit
