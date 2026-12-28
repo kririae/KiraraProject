@@ -14,7 +14,7 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
         .bsdfDispatcher = params.bsdfDispatcher,
         .edfDispatcher = params.edfDispatcher,
     };
-    auto state = flux::GuideState{sampleCameraRay(pathIndex)};
+    auto state = startPath<flux::GuideState>(pathIndex);
     while (state.depth < integrator.maxDepth) {
         flux::OptixContext::Impl::Hit hit;
         auto const mask{static_cast<unsigned int>(state.visibility)};

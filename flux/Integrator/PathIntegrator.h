@@ -7,9 +7,9 @@
 
 #include "flux/Core/Ray.h"
 #include "flux/Core/RayFootprint.h"
-#include "flux/Integrator/CameraSampling.h"
 #include "flux/Integrator/PathRegularization.h"
 #include "flux/Sampling/SamplerImpl.h"
+#include "flux/Scene/Camera.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightSampler.h"
 #include "flux/Scene/LightSampling.h"
@@ -65,12 +65,12 @@ public:
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE static PathState
-    fromCameraRay(CameraRaySample const &sample) noexcept {
+    fromCameraRay(CameraRay const &cameraRay, Sampler::Impl const &sampler) noexcept {
         return {
-            .sampler = sample.sampler,
-            .rayDirection = sample.ray.direction,
-            .prevLightCtx = {.position = sample.ray.origin},
-            .footprint = sample.footprint,
+            .sampler = sampler,
+            .rayDirection = cameraRay.ray.direction,
+            .prevLightCtx = {.position = cameraRay.ray.origin},
+            .footprint = cameraRay.footprint,
         };
     }
 

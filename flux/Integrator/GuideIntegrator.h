@@ -4,8 +4,9 @@
 #include <cstdint>
 
 #include "flux/Core/Ray.h"
-#include "flux/Integrator/CameraSampling.h"
 #include "flux/Integrator/PathRegularization.h"
+#include "flux/Sampling/SamplerImpl.h"
+#include "flux/Scene/Camera.h"
 #include "flux/Scene/EnvMapLightImpl.h"
 #include "flux/Scene/SceneTable.h"
 #include "flux/Shading/BSDFImpl.h"
@@ -27,8 +28,10 @@ struct GuideState {
     Vec3f normal{};
 
 public:
-    KIRA_HOST_DEVICE explicit GuideState(CameraRaySample const &camera) noexcept
-        : ray(camera.ray), footprint(camera.footprint), sampler(camera.sampler) {}
+    [[nodiscard]] KIRA_HOST_DEVICE static GuideState
+    fromCameraRay(CameraRay const &cameraRay, Sampler::Impl const &sampler) noexcept {
+        return {.ray = cameraRay.ray, .footprint = cameraRay.footprint, .sampler = sampler};
+    }
 };
 
 /// \brief Resolves denoising features along a specular chain.

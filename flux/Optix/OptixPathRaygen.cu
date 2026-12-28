@@ -11,11 +11,6 @@
 #include "flux/Shading/Frame.h"
 
 namespace {
-[[nodiscard]] KIRA_DEVICE __forceinline__ flux::PathState
-startPath(std::uint32_t pathIndex) noexcept {
-    return flux::PathState::fromCameraRay(sampleCameraRay(pathIndex));
-}
-
 /// \brief What one path vertex asks of the shadow ray.
 ///
 /// A zero \c mask traces without visiting any instance, so a lane with no light candidate holds
@@ -238,7 +233,7 @@ extern "C" __global__ void __raygen__path() { // NOLINT
     for (;;) {
         // (1) Camera
         if (lane.tryClaimCameraPath())
-            path = startPath(lane.getPathIndex());
+            path = startPath<flux::PathState>(lane.getPathIndex());
 
         // (2) Intersection
         bool const hadRay{lane.hasPath()};

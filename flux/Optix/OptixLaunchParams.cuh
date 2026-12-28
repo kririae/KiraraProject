@@ -1,22 +1,23 @@
 #pragma once
 
-#include "flux/Integrator/CameraSampling.h"
 #include "flux/Optix/OptixLaunchParams.h"
+#include "flux/Scene/CameraImpl.h"
 
 extern "C" {
 __constant__ flux::OptixLaunchParams optixLaunchParams{};
 }
 
 namespace {
-[[nodiscard]] KIRA_DEVICE __forceinline__ flux::CameraRaySample
-sampleCameraRay(std::uint32_t pathIndex) noexcept {
+/// \brief Returns the \p State of the path at \p pathIndex before its first traversal.
+template <typename State>
+[[nodiscard]] KIRA_DEVICE __forceinline__ State startPath(std::uint32_t pathIndex) noexcept {
+    auto const &batch = optixLaunchParams.batch;
     auto const sample = optixLaunchParams.getPathSample(pathIndex);
-    auto const resolution =
-        flux::Vec2u{optixLaunchParams.batch.film.width, optixLaunchParams.batch.film.height};
-    return flux::sampleCameraRay(
-        optixLaunchParams.camera, optixLaunchParams.sampler, sample.pixel, sample.sampleIndex,
-        resolution, optixLaunchParams.batch.targetSamples
-    );
+    auto const resolution = flux::Vec2u{batch.film.width, batch.film.height};
+    auto sampler = optixLaunchParams.sampler;
+    sampler.startPixelSample(sample.pixel, sample.sampleIndex, resolution, batch.targetSamples);
+    auto const cameraRay = optixLaunchParams.camera.sampleRay(sampler, sample.pixel, resolution);
+    return State::fromCameraRay(cameraRay, sampler);
 }
 
 /// \brief Returns false only when the lanes have claimed every camera path of the batch.
