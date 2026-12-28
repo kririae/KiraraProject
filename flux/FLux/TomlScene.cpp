@@ -24,6 +24,7 @@
 #include "flux/Scene/Primitive.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
+#include "flux/Shading/Medium.h"
 #include "flux/Shading/Mtlx/MtlxShaderGenerator.h"
 #include "flux/Shading/Texture.h"
 #include "kira/Anyhow.h"
@@ -107,6 +108,9 @@ LoadedScene loadTomlScene(FLuxCLIOptions const &options, std::filesystem::path c
     auto envMap = Ref<EnvMapLight>{};
     if (scene.contains("envmap"))
         envMap = tx.create<EnvMapLight>(scene.use_view("envmap"));
+    auto worldMedium = Ref<Medium>{};
+    if (scene.contains("world_medium"))
+        worldMedium = tx.create<Medium>(scene.use_view("world_medium"));
 
     if (scene.contains("light")) {
         auto lights{scene.use_array_view("light")};
@@ -203,6 +207,7 @@ LoadedScene loadTomlScene(FLuxCLIOptions const &options, std::filesystem::path c
     context->setActiveIntegrator(integrator);
     context->setActiveSampler(sampler);
     context->setActiveEnvMap(envMap);
+    context->setWorldMedium(worldMedium);
 
     return {
         .context = std::move(context),

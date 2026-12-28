@@ -30,6 +30,7 @@ class BSDF;
 class EDF;
 class ImageTexture;
 class EnvMapLight;
+class Medium;
 
 /// \brief Owns the host-side objects in a FLux scene.
 ///
@@ -54,6 +55,7 @@ public:
         ActiveIntegrator = 1U << 0U,
         ActiveSampler = 1U << 1U,
         ActiveEnvMap = 1U << 2U,
+        WorldMedium = 1U << 3U,
     };
 
 public:
@@ -149,6 +151,11 @@ public:
     /// \pre \p envMap is empty or belongs to this context.
     void setActiveEnvMap(Ref<EnvMapLight const> envMap);
 
+    /// \brief Makes \p medium the medium that fills the world, or vacuum if it is empty.
+    ///
+    /// \pre \p medium is empty or belongs to this context.
+    void setWorldMedium(Ref<Medium const> medium);
+
 public:
     // Quiet point.
 
@@ -216,6 +223,9 @@ public:
 
     /// \brief Returns the active environment map, or an empty reference.
     [[nodiscard]] Ref<EnvMapLight const> getActiveEnvMap() const;
+
+    /// \brief Returns the medium that fills the world, or an empty reference for vacuum.
+    [[nodiscard]] Ref<Medium const> getWorldMedium() const;
 
     /// \brief Returns the context changes since the last \c clearDirty.
     [[nodiscard]] DirtyBits getDirtyBits() const noexcept { return dirtyBits_; }
@@ -312,6 +322,7 @@ private:
     Ref<PathIntegrator const> activeIntegrator_;
     Ref<Sampler const> activeSampler_;
     Ref<EnvMapLight const> activeEnvMap_;
+    Ref<Medium const> worldMedium_;
     std::unique_ptr<FileSystem const> fileSystem_;
     ImageAssetPool imageAssetPool_;
     ShaderAssetPool shaderAssetPool_;
