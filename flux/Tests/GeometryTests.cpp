@@ -208,6 +208,46 @@ TEST(GeometryTests, SelectsEachTriangleWithTheProbabilityOfItsDensity) {
     }
 }
 
+TEST(GeometryTests, MovesTheProbabilityOfABackFacingTriangleToItsPair) {
+    // A pair in the plane z = 0: triangle 0 of area 1 faces +z, and triangle 1 of area 2 faces -z.
+    auto const vertices = std::array{
+        flux::Vec3f{0.0F, 0.0F, 0.0F},
+        flux::Vec3f{2.0F, 0.0F, 0.0F},
+        flux::Vec3f{0.0F, 1.0F, 0.0F},
+        flux::Vec3f{0.0F, 2.0F, 0.0F},
+    };
+    auto const triangles = std::array{flux::Vec3u{0, 1, 2}, flux::Vec3u{0, 3, 1}};
+
+    // The alias table and the densities give the triangles probabilities of 1/4 and 3/4.
+    auto const bins = std::array{flux::AliasBin{0.5F, 1U}, flux::AliasBin{1.0F, 1U}};
+    auto const areaPDF = std::array{0.25F, 0.375F};
+    auto const impl = flux::TriangleMesh::Impl{
+        .vertices = vertices.data(),
+        .triangles = triangles.data(),
+        .numVertices = static_cast<std::uint32_t>(vertices.size()),
+        .numTriangles = static_cast<std::uint32_t>(triangles.size()),
+        .numPairedTriangles = 2,
+        .triangleAreaBins = bins.data(),
+        .triangleAreaPDF = areaPDF.data(),
+        .surfaceArea = 3.0F,
+    };
+
+    // From either side, the draws of both triangles return the front one.
+    for (std::uint32_t const front : {0U, 1U}) {
+        auto const receiver = flux::Vec3f{0.0F, 0.0F, front == 0 ? 1.0F : -1.0F};
+        auto const weight = front == 0 ? 0.25F : 0.75F;
+        for (std::uint32_t const drawn : {0U, 1U}) {
+            auto const u = flux::Vec2f{drawn == 0 ? 0.125F : 0.875F, 0.5F};
+            ASSERT_EQ(impl.sample(u).elementIndex, drawn);
+
+            auto const sample = impl.sampleWithPairs(u, receiver);
+            EXPECT_EQ(sample.elementIndex, front);
+            EXPECT_EQ(sample.pdf, impl.pdf(front));
+            EXPECT_EQ(sample.weight, weight);
+        }
+    }
+}
+
 TEST(GeometryTests, ReportsZeroDensityForAZeroAreaTriangle) {
     auto const vertices = std::array{
         flux::Vec3f{0.0F, 0.0F, 0.0F}, flux::Vec3f{1.0F, 0.0F, 0.0F}, flux::Vec3f{0.0F, 1.0F, 0.0F},
