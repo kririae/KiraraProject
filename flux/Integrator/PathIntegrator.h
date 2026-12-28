@@ -12,7 +12,7 @@
 #include "flux/Sampling/SamplerImpl.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightSampler.h"
-#include "flux/Scene/LightSamplingImpl.h"
+#include "flux/Scene/LightSampling.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/RenderObject.h"
 #include "flux/Shading/BSDF.h"
