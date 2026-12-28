@@ -177,10 +177,10 @@ LightTypeMask LightSamplerData::computeLightTypes(Context const &context) {
 
 LightSampler LightSamplerData::getLightSampler() const noexcept {
     return {
+        .lightTypes = lights.types,
         .handles = slots.handles.data(),
         .primSlots = slots.primSlots.data(),
         .envMapSlot = slots.envMapSlot,
-        .lightTypes = lights.types,
         .power =
             {
                 .cdf = slots.cdf.data(),
@@ -188,22 +188,23 @@ LightSampler LightSamplerData::getLightSampler() const noexcept {
                 .sum = slots.cdf.empty() ? 0.0F : slots.cdf.back(),
                 .numLights = static_cast<std::uint32_t>(slots.handles.size()),
             },
-        .infLights =
-            {
-                .cdf = slots.infLightCDF.data(),
-                .bins = slots.infLightBins.data(),
-                .sum = slots.infLightCDF.empty() ? 0.0F : slots.infLightCDF.back(),
-                .numLights = slots.firstBoundedSlot,
-            },
-        .tree =
-            {
+        .tree = {
+            .infLights =
+                {
+                    .cdf = slots.infLightCDF.data(),
+                    .bins = slots.infLightBins.data(),
+                    .sum = slots.infLightCDF.empty() ? 0.0F : slots.infLightCDF.back(),
+                    .numLights = slots.firstBoundedSlot,
+                },
+            .infLightIrradiance = slots.infLightIrradiance,
+            .boundedLights = {
                 .nodes = slots.tree.nodes.data(),
                 .parents = slots.tree.parents.data(),
                 .leaves = slots.tree.leaves.data(),
                 .numNodes = static_cast<std::uint32_t>(slots.tree.nodes.size()),
                 .numLights = static_cast<std::uint32_t>(slots.tree.leaves.size()),
             },
-        .infLightIrradiance = slots.infLightIrradiance,
+        },
     };
 }
 } // namespace flux

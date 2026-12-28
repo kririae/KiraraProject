@@ -30,9 +30,7 @@ struct LightDistribution {
 public:
     /// \pre \p u is in \f$[0,1)\f$.
     /// \pre \c numLights is at most \c maxLightCount.
-    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t
-    sample(float u, float &pmfValue, float &remapped) const noexcept {
-        remapped = u;
+    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t sample(float u, float &pmfValue) const noexcept {
         if (numLights == 0) {
             pmfValue = 0.0F;
             return invalidSlot;
@@ -42,8 +40,8 @@ public:
             return 0;
         }
 
+        float remapped;
         auto const index = sampleAliasTable(bins, numLights, u, remapped);
-        remapped = std::min(remapped, std::nextafter(1.0F, 0.0F));
         pmfValue = pmf(index);
         return index;
     }
