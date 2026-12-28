@@ -1,4 +1,4 @@
-#include "flux/Embree/EmbreeMegaKernel.h"
+#include "flux/Embree/EmbreeKernel.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -74,11 +74,11 @@ void traceGuides(
 }
 } // namespace
 
-void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) noexcept {
+void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexcept {
     auto const resolution = Vec2u{params.film.width, params.film.height};
     auto const pixel = Vec2u{
-        static_cast<std::uint32_t>(linearIndex % params.film.width),
-        static_cast<std::uint32_t>(linearIndex / params.film.width),
+        static_cast<std::uint32_t>(pixelIndex % params.film.width),
+        static_cast<std::uint32_t>(pixelIndex / params.film.width),
     };
     Vec3f colorSum{};
     Vec3f classASum{};
@@ -90,14 +90,14 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
     auto const accumGuideSamples = params.film.getGuideSampleCount(params.accumSamples);
     auto const totalGuideSamples =
         params.film.getGuideSampleCount(params.accumSamples + params.samplesPerPixel);
-    auto const guideBatchSize = totalGuideSamples - accumGuideSamples;
+    auto const guideSamples = totalGuideSamples - accumGuideSamples;
 
     for (std::uint32_t batchIndex = 0; batchIndex < params.samplesPerPixel; ++batchIndex) {
         auto const camera = sampleCameraRay(
             params.camera, params.sampler, pixel, params.getSampleIndex(batchIndex), resolution,
             params.targetSamples
         );
-        if (params.film.hasGuides() && batchIndex < guideBatchSize)
+        if (params.film.hasGuides() && batchIndex < guideSamples)
             traceGuides(params, camera, albedoSum, normalSum);
         if (!params.film.hasPathOutputs())
             continue;
@@ -190,20 +190,19 @@ void runMegaKernel(EmbreeLaunchParams const &params, std::size_t linearIndex) no
     auto const accumWeight = params.getAccumWeight();
     if (params.accumSamples != 0)
         params.film.scale(
-            linearIndex, accumWeight,
+            pixelIndex, accumWeight,
             static_cast<float>(accumGuideSamples) / static_cast<float>(totalGuideSamples)
         );
     auto const sampleWeight = params.getSampleWeight();
     if (params.classAColor != nullptr) {
         if (params.accumSamples != 0) {
-            params.classAColor[linearIndex] = params.classAColor[linearIndex] * accumWeight;
-            params.classBColor[linearIndex] = params.classBColor[linearIndex] * accumWeight;
+            params.classAColor[pixelIndex] = params.classAColor[pixelIndex] * accumWeight;
+            params.classBColor[pixelIndex] = params.classBColor[pixelIndex] * accumWeight;
         }
-        params.classAColor[linearIndex] =
-            params.classAColor[linearIndex] + classASum * sampleWeight;
-        params.classBColor[linearIndex] = params.classBColor[linearIndex] + colorSum * sampleWeight;
-        params.film.channels.get<ColorChannel>().data[linearIndex] =
-            params.classAColor[linearIndex] + params.classBColor[linearIndex];
+        params.classAColor[pixelIndex] = params.classAColor[pixelIndex] + classASum * sampleWeight;
+        params.classBColor[pixelIndex] = params.classBColor[pixelIndex] + colorSum * sampleWeight;
+        params.film.channels.get<ColorChannel>().data[pixelIndex] =
+            params.classAColor[pixelIndex] + params.classBColor[pixelIndex];
     } else {
         params.film.accumulate<ColorChannel>(pixel, colorSum * sampleWeight);
     }

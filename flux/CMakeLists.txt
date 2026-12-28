@@ -96,7 +96,7 @@ add_library(
     Embree/EmbreeContext.cpp
     Embree/EmbreeHandler.cpp
     Embree/EmbreeLightSampler.cpp
-    Embree/EmbreeMegaKernel.cpp
+    Embree/EmbreeKernel.cpp
     Integrator/PathIntegrator.cpp
     Optix/DeletionQueue.cpp
     Optix/OptixAccumulationBuffer.cu

@@ -13,8 +13,8 @@
 
 #include "flux/Embree/EmbreeAccumulationBufferPImpl.h"
 #include "flux/Embree/EmbreeContext.h"
+#include "flux/Embree/EmbreeKernel.h"
 #include "flux/Embree/EmbreeLaunchParams.h"
-#include "flux/Embree/EmbreeMegaKernel.h"
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Context.h"
@@ -36,7 +36,7 @@ void renderPixelRange(
     for (std::size_t index{range.begin()}; index != range.end(); ++index) {
         if (!activeMask.empty() && activeMask[index] == 0U)
             continue;
-        embree::runMegaKernel(params, index);
+        embree::renderPixel(params, index);
     }
 }
 } // namespace
