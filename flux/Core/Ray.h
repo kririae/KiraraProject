@@ -69,4 +69,32 @@ offsetRayOrigin(Vec3f const &p, Vec3f const &n, Vec3f const &d) noexcept {
     }
     return po;
 }
+
+/// \brief Spawns a visibility ray from \p position to \p target.
+///
+/// A zero normal leaves its endpoint in place.
+[[nodiscard]] KIRA_HOST_DEVICE inline Ray spawnRayTo(
+    Vec3f const &position, Vec3f const &normal, Vec3f const &target, Vec3f const &targetNormal
+) noexcept {
+    auto const initialD = target - position;
+    if (initialD.norm2() == 0.0F)
+        return {.origin = position, .direction = {}, .maxDistance = 0.0F};
+
+    auto origin = offsetRayOrigin(position, normal, initialD);
+    auto d = offsetRayOrigin(target, targetNormal, origin - target) - origin;
+    if (d.dot(initialD) <= 0.0F) {
+        origin = position + initialD * 0.5F;
+        d = target - origin;
+    }
+    auto const dist2 = d.norm2();
+    if (dist2 == 0.0F)
+        return {.origin = origin, .direction = {}, .maxDistance = 0.0F};
+
+    auto const dist = std::sqrt(dist2);
+    return {
+        .origin = origin,
+        .direction = d / dist,
+        .maxDistance = dist * (1.0F - shadowEpsilon),
+    };
+}
 } // namespace flux
