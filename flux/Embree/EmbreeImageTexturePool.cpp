@@ -6,9 +6,9 @@
 #include <utility>
 
 #include "flux/Core/RayFootprint.h"
+#include "flux/Core/Udim.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/ImageAssetPImpl.h"
-#include "flux/Scene/Udim.h"
 #include "flux/Shading/Texture.h"
 
 namespace flux {

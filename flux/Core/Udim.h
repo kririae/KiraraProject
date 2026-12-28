@@ -1,6 +1,6 @@
 #pragma once
 
-/// \file flux/Scene/Udim.h
+/// \file flux/Core/Udim.h
 /// \brief Mari UDIM tile numbering constants shared by host and device code.
 ///
 /// Includes only headers that NVRTC compiles: no kira and no standard library header.
