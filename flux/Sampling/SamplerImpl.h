@@ -339,9 +339,4 @@ KIRA_HOST_DEVICE inline Vec2f Sampler::Impl::get2D(SampleUse use, std::uint32_t 
 KIRA_HOST_DEVICE inline Vec3f Sampler::Impl::get3D(SampleUse use, std::uint32_t depth) noexcept {
     return dispatch([&](auto &sampler) { return sampler.get3D(use, depth); });
 }
-
-namespace optix {
-/// Sampler used by OptiX device programs.
-using Sampler = ::flux::Sampler::Impl;
-} // namespace optix
 } // namespace flux
