@@ -142,6 +142,7 @@ add_library(
     Scene/TXContext.cpp
     Shading/BSDF.cpp
     Shading/EDF.cpp
+    Shading/Medium.cpp
     Shading/Texture.cpp)
 
 krr_embed(
