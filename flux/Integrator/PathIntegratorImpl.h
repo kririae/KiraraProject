@@ -1,11 +1,15 @@
 #pragma once
 
+#include <numbers>
+
 #include "flux/Integrator/PathIntegrator.h"
+#include "flux/Sampling/Warp.h"
 #include "flux/Scene/EnvMapLightImpl.h"
 #include "flux/Scene/LightSampling.h"
 #include "flux/Shading/BSDFImpl.h"
 #include "flux/Shading/Frame.h"
 #include "flux/Shading/Interaction.h"
+#include "flux/Shading/MediumImpl.h"
 
 namespace flux {
 template <typename Evaluator, typename Scene>
@@ -92,9 +96,10 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
     if (light.pdf > 0.0F && bsdfEval.value.norm2() != 0.0F) {
         // BSDF sampling cannot reach a delta light.
         float const weight{light.delta ? 1.0F : misWeight(light.pdf, bsdfEval.pdf)};
-        shadowRay.Ld = path.throughput * bsdfEval.value * light.radiance * (weight / light.pdf);
         shadowRay.ray = light.isInfLight() ? intr.spawnRay(light.wi)
                                            : intr.spawnRayTo(light.position, light.normal);
+        shadowRay.Ld = path.throughput * bsdfEval.value * light.radiance * (weight / light.pdf) *
+                       scene.worldMedium.transmittance(shadowRay.ray);
     }
 
     // ------------------------------------ Next ray -----------------------------------
@@ -108,6 +113,71 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
     if (bsdfSample.pdf <= 0.0F || path.throughput.hmax() == 0.0F) {
         path.active = false;
     } else if (path.depth >= rrDepth && continueProb < 1.0F) {
+        if (path.sampler.get1D(SampleUse::Terminate, path.depth) >= continueProb)
+            path.active = false;
+        else
+            path.throughput = path.throughput / continueProb;
+    }
+    return shadowRay;
+}
+
+template <typename Scene>
+KIRA_HOST_DEVICE KIRA_FORCEINLINE bool PathIntegrator::Impl::sampleMediumScatter(
+    PathState &path, Scene const &scene, Ray const &ray, float &scatterDistance
+) const noexcept {
+    Vec2f const u{path.sampler.get2D(SampleUse::FreeFlight, path.depth)};
+    auto const flight{scene.worldMedium.sampleFreeFlight(ray, path.throughput, u.x(), u.y())};
+    path.throughput = path.throughput * flight.weight;
+    scatterDistance = flight.distance;
+    return flight.scatters;
+}
+
+template <typename Evaluator, typename Scene>
+KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onMediumScatter(
+    PathState &path, Scene const &scene, EDF::Dispatcher const &edfDispatcher, float distance
+) const noexcept {
+    if (!canScatter(path) || path.throughput.hmax() == 0.0F) {
+        path.active = false;
+        return {};
+    }
+
+    LightSamplingContext const lightCtx{.position = path.getRay()(distance)};
+
+    // --------------------------------- Light sampling --------------------------------
+    Vec3f const u{path.sampler.get3D(SampleUse::Light, path.depth)};
+    float const uSelect{u.x()};
+    Vec2f const uLight{u.y(), u.z()};
+    auto const light{sampleDirectLight<Evaluator>(scene, edfDispatcher, lightCtx, uSelect, uLight)};
+
+    // --------------------------------- Phase function --------------------------------
+    // The phase function is isotropic, so its value is also the PDF of its samples.
+    constexpr float phase{0.25F * std::numbers::inv_pi_v<float>};
+    Vec3f const wi{uniformSampleSphere(path.sampler.get2D(SampleUse::Phase, path.depth))};
+
+    // -------------------------- Light sampling contribution --------------------------
+    ShadowRay shadowRay{};
+    if (light.pdf > 0.0F) {
+        // Phase sampling cannot reach a delta light.
+        float const weight{light.delta ? 1.0F : misWeight(light.pdf, phase)};
+        shadowRay.ray =
+            light.isInfLight()
+                ? Ray{.origin = lightCtx.position, .direction = light.wi}
+                : spawnRayTo(lightCtx.position, lightCtx.normal, light.position, light.normal);
+        shadowRay.Ld = path.throughput * phase * light.radiance * (weight / light.pdf) *
+                       scene.worldMedium.transmittance(shadowRay.ray);
+    }
+
+    // ------------------------------------ Next ray -----------------------------------
+    path.scatter(lightCtx.position, wi, phase);
+    auto footprint = path.footprint.unpack();
+    footprint.propagate(distance);
+    footprint.setDiffuse();
+    path.footprint = PackedRayFootprint::pack(footprint);
+
+    // ------------------------------- Stopping criterion ------------------------------
+    // Refraction divides the throughput by the squared relative IOR. Survival ignores that factor.
+    float const continueProb{path.throughput.hmax() * path.eta * path.eta};
+    if (path.depth >= rrDepth && continueProb < 1.0F) {
         if (path.sampler.get1D(SampleUse::Terminate, path.depth) >= continueProb)
             path.active = false;
         else

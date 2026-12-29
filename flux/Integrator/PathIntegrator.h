@@ -20,7 +20,7 @@
 namespace flux {
 /// \brief A path between two vertices.
 ///
-/// A vertex is the camera, or a point where the path meets a surface.
+/// A vertex is the camera, a surface hit, or a medium scatter.
 ///
 /// \verbatim
 /// previous vertex -- rayDirection --> next vertex
@@ -29,7 +29,8 @@ struct PathState {
     Sampler::Impl sampler;
     /// Radiance that the path has gathered.
     Spectrum radiance{};
-    /// Factor that the path applies to radiance from the next vertex.
+    /// Factor that the path applies to radiance that arrives at the previous vertex.
+    /// \c PathIntegrator::Impl::sampleMediumScatter extends it to the next vertex.
     Spectrum throughput{1.0F, 1.0F, 1.0F};
     /// Product of the relative IORs along the path.
     float eta{1.0F};
@@ -96,6 +97,17 @@ public:
         regularization.update(sample);
         ++depth;
     }
+
+    /// \brief Leaves a scatter in a medium at \p position along \p wi, sampled with \p pdf.
+    KIRA_HOST_DEVICE void scatter(Vec3f const &position, Vec3f const &wi, float pdf) noexcept {
+        prevPosition = position;
+        prevNormal = Vec3f{};
+        rayDirection = wi;
+        rayDirectionPdf = pdf;
+        prevDelta = false;
+        visibility = RayVisibility::Secondary;
+        ++depth;
+    }
 };
 
 /// \brief A ray toward a sampled light, with the light that it carries.
@@ -115,11 +127,20 @@ public:
     /// A backend traces the rays, and drives each path so:
     /// \code
     /// while (path.active) {
-    ///     if (!scene.intersect(path.getRay(), hit, path.visibility)) {
+    ///     auto ray = path.getRay();
+    ///     bool const hasHit = scene.intersect(ray, hit, path.visibility);
+    ///     if (hasHit)
+    ///         ray.maxDistance = hit.preliminary.distance;
+    ///     bool const hasScatter = sampleMediumScatter(path, scene, ray, scatterDistance);
+    ///
+    ///     ShadowRay shadowRay{};
+    ///     if (hasScatter)
+    ///         shadowRay = onMediumScatter(path, scene, edfDispatcher, scatterDistance);
+    ///     else if (hasHit)
+    ///         shadowRay = onSurfaceHit(path, scene, bsdfDispatcher, edfDispatcher, hit);
+    ///     else
     ///         onMiss(path, scene);
-    ///         break;
-    ///     }
-    ///     auto const shadowRay = onSurfaceHit(path, scene, bsdfDispatcher, edfDispatcher, hit);
+    ///
     ///     if (shadowRay.Ld.norm2() != 0.0F && scene.isVisible(shadowRay.ray))
     ///         path.radiance += shadowRay.Ld;
     /// }
@@ -146,21 +167,51 @@ public:
         template <typename Evaluator, typename Scene>
         KIRA_HOST_DEVICE void onMiss(PathState &path, Scene const &scene) const noexcept;
 
-        /// \brief Shades the next vertex of the path, and returns the shadow ray to trace for it.
+        /// \brief Shades the surface that the path hits, and returns the shadow ray to trace for
+        /// it.
         ///
         /// The shadow ray counts even if the path ends.
         ///
-        /// \pre \p hit is the intersection of \c PathState::getRay with \p scene.
+        /// \pre \p hit is the intersection of \c PathState::getRay with \p scene. The throughput
+        /// extends to \p hit.
         template <typename Evaluator, typename Scene, typename Hit>
         [[nodiscard]] KIRA_HOST_DEVICE ShadowRay onSurfaceHit(
             PathState &path, Scene const &scene, BSDF::Dispatcher const &bsdfDispatcher,
             EDF::Dispatcher const &edfDispatcher, Hit const &hit
         ) const noexcept;
 
+        /// \brief Samples whether the path scatters in the medium along \p ray, and extends the
+        /// throughput to the next vertex.
+        ///
+        /// Sets \p scatterDistance to that of the scatter if there is one.
+        ///
+        /// \pre \p ray is \c PathState::getRay, and ends at the surface that it hits.
+        template <typename Scene>
+        [[nodiscard]] KIRA_HOST_DEVICE bool sampleMediumScatter(
+            PathState &path, Scene const &scene, Ray const &ray, float &scatterDistance
+        ) const noexcept;
+
+        /// \brief Shades the scatter of the path in the medium at \p distance, and returns the
+        /// shadow ray to trace for it.
+        ///
+        /// The shadow ray counts even if the path ends.
+        ///
+        /// \pre \p distance is along \c PathState::getRay. The throughput extends to the scatter.
+        template <typename Evaluator, typename Scene>
+        [[nodiscard]] KIRA_HOST_DEVICE ShadowRay onMediumScatter(
+            PathState &path, Scene const &scene, EDF::Dispatcher const &edfDispatcher,
+            float distance
+        ) const noexcept;
+
+        /// \brief Returns whether \p path may scatter at its next vertex.
+        [[nodiscard]] KIRA_HOST_DEVICE bool canScatter(PathState const &path) const noexcept {
+            return path.depth + 1 < maxDepth;
+        }
+
         /// \brief Returns whether \p path scatters when it hits \p primitive.
         [[nodiscard]] KIRA_HOST_DEVICE bool
         canScatter(PathState const &path, Primitive::Impl const &primitive) const noexcept {
-            return path.depth + 1 < maxDepth && primitive.hasBSDF();
+            return canScatter(path) && primitive.hasBSDF();
         }
 
     private:

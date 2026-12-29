@@ -170,12 +170,9 @@ extern "C" __global__ void __raygen__path() { // NOLINT
         if (!hasRay && !lane.mayResume())
             return;
 
-        auto const ray{
-            hasRay ? path.getRay() : flux::Ray{.origin = {}, .direction = {0.0F, 0.0F, 1.0F}}
-        };
+        auto ray{hasRay ? path.getRay() : flux::Ray{.origin = {}, .direction = {0.0F, 0.0F, 1.0F}}};
         flux::OptixContext::Impl::Hit hit;
         unsigned int const mask{hasRay ? static_cast<unsigned int>(path.visibility) : 0U};
-        // Whether the path of the lane has a hit to shade.
         bool hasHit{params.scene.intersect(ray, hit, params.shaderReorder, mask)};
 
         // (3) First hit
@@ -185,36 +182,49 @@ extern "C" __global__ void __raygen__path() { // NOLINT
             setIds(pathIndex, params.scene.table.getPrimitive(hit.primitiveIndex));
         }
 
-        // (4) Miss
-        if (hasRay && !hasHit) {
+        // (4) Free flight
+        if (hasHit)
+            ray.maxDistance = hit.preliminary.distance;
+        float scatterDistance;
+        bool const hasScatter{
+            hasRay &&
+            params.integrator.sampleMediumScatter(path, params.scene, ray, scatterDistance)
+        };
+
+        // (5) Miss
+        if (hasRay && !hasHit && !hasScatter) {
             params.integrator.onMiss<OptixEvaluator>(path, params.scene);
 
             // A lane that may resume commits the path here, to shade another one in this iteration.
-            // Any other lane leaves that to stage (9). NVCC generates a slower launch if every
+            // Any other lane leaves that to stage (10). NVCC generates a slower launch if every
             // miss commits here.
             if (lane.mayResume())
                 lane.commit(path.radiance);
         }
 
-        // (5) Suspension
-        if (hasHit && shouldSuspend(path, hit)) {
+        // (6) Suspension
+        if (hasHit && !hasScatter && shouldSuspend(path, hit)) {
             bool const mayTakePath{lane.suspend(path, hit)};
             if (!mayTakePath)
                 return;
         }
 
-        // (6) Resumption
+        // (7) Resumption
         if (!lane.hasPath())
             hasHit = lane.tryResume(path, hit);
 
-        // (7) Shading
+        // (8) Shading
         flux::ShadowRay shadowRay{};
-        if (hasHit)
+        if (hasScatter)
+            shadowRay = params.integrator.onMediumScatter<OptixEvaluator>(
+                path, params.scene, params.edfDispatcher, scatterDistance
+            );
+        else if (hasHit)
             shadowRay = params.integrator.onSurfaceHit<OptixEvaluator>(
                 path, params.scene, params.bsdfDispatcher, params.edfDispatcher, hit
             );
 
-        // (8) Visibility
+        // (9) Visibility
         bool const hasShadowRay{shadowRay.Ld.norm2() != 0.0F};
         unsigned int const shadowMask{
             hasShadowRay ? static_cast<unsigned int>(flux::RayVisibility::Secondary) : 0U
@@ -223,7 +233,7 @@ extern "C" __global__ void __raygen__path() { // NOLINT
         if (hasShadowRay && isVisible)
             path.radiance = path.radiance + shadowRay.Ld;
 
-        // (9) Completion
+        // (10) Completion
         if (lane.hasPath() && !path.active)
             lane.commit(path.radiance);
     }
