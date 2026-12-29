@@ -676,6 +676,28 @@ TEST(SamplerTests, BoundsNegativeTwoDimensionalWeights) {
     EXPECT_FLOAT_EQ(rows[0], 1.0F);
 }
 
+TEST(SamplerTests, SobolSamplesFollowTheDirectionNumbers) {
+    // Reversed bits of the first 16 direction numbers of dimensions 1 and 2.
+    constexpr std::uint32_t directions[2][16] = {
+        {0x0001U, 0x0003U, 0x0005U, 0x000fU, 0x0011U, 0x0033U, 0x0055U, 0x00ffU, 0x0101U, 0x0303U,
+         0x0505U, 0x0f0fU, 0x1111U, 0x3333U, 0x5555U, 0xffffU},
+        {0x0001U, 0x0003U, 0x0006U, 0x0009U, 0x0017U, 0x003aU, 0x0071U, 0x00a3U, 0x0116U, 0x0339U,
+         0x0677U, 0x09aaU, 0x1601U, 0x3903U, 0x7706U, 0xaa09U},
+    };
+    constexpr std::uint32_t seed = 0x635c77bdU;
+    auto const expected = [&](int dim, std::uint32_t index) {
+        std::uint32_t reversed = 0;
+        for (int bit = 0; bit < 16; ++bit)
+            reversed ^= ((index >> bit) & 1U) != 0U ? directions[dim - 1][bit] : 0U;
+        return flux::toUnitFloat(flux::reverseBits(flux::owenScrambleReversed(reversed, seed)));
+    };
+
+    for (std::uint32_t index = 0; index < flux::SobolSampler::Impl::maxSamplesPerPixel; ++index) {
+        ASSERT_EQ(flux::sobolSample<1>(index, seed), expected(1, index)) << index;
+        ASSERT_EQ(flux::sobolSample<2>(index, seed), expected(2, index)) << index;
+    }
+}
+
 TEST(SamplerTests, SobolPrefixesAreNets) {
     using flux::SampleUse;
     for (auto const pixel : {flux::Vec2u{0U, 0U}, flux::Vec2u{5U, 3U}}) {
