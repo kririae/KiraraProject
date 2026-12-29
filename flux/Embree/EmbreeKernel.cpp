@@ -10,6 +10,7 @@
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/CameraImpl.h"
 #include "flux/Scene/FilmImpl.h"
+#include "flux/Scene/LightSampling.h"
 #include "flux/Shading/BSDFImpl.h"
 #include "flux/Shading/Frame.h"
 
@@ -135,16 +136,42 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
 
             // (4) Shading
             ShadowRay shadowRay{};
-            if (hasScatter)
-                shadowRay = integrator.onMediumScatter<EmbreeEvaluator>(
-                    path, params.scene, edfDispatcher, ray, scatterDistance
-                );
-            else if (hasHit)
-                shadowRay = integrator.onSurfaceHit<EmbreeEvaluator>(
-                    path, params.scene, bsdfDispatcher, edfDispatcher, ray, hit
-                );
-            else
+            if (hasScatter || hasHit) {
+                // (4.1) Vertex
+                float const distance{hasScatter ? scatterDistance : hit.preliminary.distance};
+                SurfaceInteraction intr;
+                LightSamplingContext lightCtx;
+                if (hasScatter) {
+                    lightCtx = {.position = ray(distance)};
+                } else {
+                    intr = params.scene.makeSurfaceInteraction(ray, hit);
+                    lightCtx = {.position = intr.position, .normal = intr.geometricNormal};
+                }
+
+                // (4.2) Light sampling
+                Vec3f const u{path.sampler.get3D(SampleUse::Light, path.depth)};
+                auto const light{sampleDirectLight<EmbreeEvaluator>(
+                    params.scene, edfDispatcher, lightCtx, u.x(), {u.y(), u.z()}
+                )};
+
+                // (4.3) Scattering
+                if (hasScatter)
+                    shadowRay =
+                        integrator.onMediumScatter(path, lightCtx.position, distance, light);
+                else
+                    shadowRay = integrator.onSurfaceHit<EmbreeEvaluator>(
+                        path, params.scene,            //
+                        bsdfDispatcher, edfDispatcher, //
+                        intr, distance, light
+                    );
+                shadowRay.Ld = shadowRay.Ld * params.scene.worldMedium.transmittance(shadowRay.ray);
+
+                // (4.4) Russian roulette
+                if (path.active)
+                    integrator.russianRoulette(path);
+            } else {
                 integrator.onMiss<EmbreeEvaluator>(path, params.scene);
+            }
 
             // (5) Visibility
             if (shadowRay.Ld.norm2() != 0.0F && params.scene.isVisible(shadowRay.ray))

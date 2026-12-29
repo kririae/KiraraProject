@@ -134,12 +134,22 @@ public:
     ///     bool const hasScatter = sampleMediumScatter(path, scene, ray, scatterDistance);
     ///
     ///     ShadowRay shadowRay{};
-    ///     if (hasScatter)
-    ///         shadowRay = onMediumScatter(path, scene, edfDispatcher, ray, scatterDistance);
-    ///     else if (hasHit)
-    ///         shadowRay = onSurfaceHit(path, scene, bsdfDispatcher, edfDispatcher, ray, hit);
-    ///     else
+    ///     if (hasScatter || hasHit) {
+    ///         auto const light = sampleDirectLight(
+    ///             scene, edfDispatcher, lightCtx, uSelect, uLight
+    ///         );
+    ///         if (hasScatter)
+    ///             shadowRay = onMediumScatter(path, position, distance, light);
+    ///         else
+    ///             shadowRay = onSurfaceHit(
+    ///                 path, scene, bsdfDispatcher, edfDispatcher, intr, distance, light
+    ///             );
+    ///         shadowRay.Ld *= transmittance(shadowRay.ray);
+    ///         if (path.active)
+    ///             russianRoulette(path);
+    ///     } else {
     ///         onMiss(path, scene);
+    ///     }
     ///
     ///     if (shadowRay.Ld.norm2() != 0.0F && scene.isVisible(shadowRay.ray))
     ///         path.radiance += shadowRay.Ld;
@@ -167,19 +177,6 @@ public:
         template <typename Evaluator, typename Scene>
         KIRA_HOST_DEVICE void onMiss(PathState &path, Scene const &scene) const noexcept;
 
-        /// \brief Shades the surface that the path hits, and returns the shadow ray to trace for
-        /// it.
-        ///
-        /// The shadow ray counts even if the path ends.
-        ///
-        /// \pre \p ray is \c PathState::getRay, and \p hit is its intersection with \p scene. The
-        /// throughput extends to \p hit.
-        template <typename Evaluator, typename Scene, typename Hit>
-        [[nodiscard]] KIRA_HOST_DEVICE ShadowRay onSurfaceHit(
-            PathState &path, Scene const &scene, BSDF::Dispatcher const &bsdfDispatcher,
-            EDF::Dispatcher const &edfDispatcher, Ray const &ray, Hit const &hit
-        ) const noexcept;
-
         /// \brief Samples whether the path scatters in the medium along \p ray, and extends the
         /// throughput to the next vertex.
         ///
@@ -191,17 +188,34 @@ public:
             PathState &path, Scene const &scene, Ray const &ray, float &scatterDistance
         ) const noexcept;
 
-        /// \brief Shades the scatter of the path in the medium at \p distance, and returns the
-        /// shadow ray to trace for it.
+        /// \brief Shades the surface vertex \p intr of the path, and returns the shadow ray to
+        /// trace toward \p light.
         ///
-        /// The shadow ray counts even if the path ends.
+        /// The shadow ray counts even if the path ends. \c Ld leaves out the medium.
         ///
-        /// \pre \p ray is \c PathState::getRay. The throughput extends to the scatter.
+        /// \pre \p intr lies on \c PathState::getRay at \p distance, and \p light is sampled for
+        /// it. The throughput extends to \p intr.
         template <typename Evaluator, typename Scene>
-        [[nodiscard]] KIRA_HOST_DEVICE ShadowRay onMediumScatter(
-            PathState &path, Scene const &scene, EDF::Dispatcher const &edfDispatcher,
-            Ray const &ray, float distance
+        [[nodiscard]] KIRA_HOST_DEVICE ShadowRay onSurfaceHit(
+            PathState &path, Scene const &scene,                                          //
+            BSDF::Dispatcher const &bsdfDispatcher, EDF::Dispatcher const &edfDispatcher, //
+            SurfaceInteraction const &intr, float distance, DirectLightSample const &light
         ) const noexcept;
+
+        /// \brief Shades the scatter of the path in the medium at \p position, and returns the
+        /// shadow ray to trace toward \p light.
+        ///
+        /// The shadow ray counts even if the path ends. \c Ld leaves out the medium.
+        ///
+        /// \pre \p position lies on \c PathState::getRay at \p distance, and \p light is sampled
+        /// for it. The throughput extends to \p position.
+        [[nodiscard]] KIRA_HOST_DEVICE ShadowRay onMediumScatter(
+            PathState &path, Vec3f const &position, float distance, DirectLightSample const &light
+        ) const noexcept;
+
+        /// \brief Ends the path at random, and scales the throughput of a path that goes on to keep
+        /// the estimate unbiased.
+        KIRA_HOST_DEVICE void russianRoulette(PathState &path) const noexcept;
 
         /// \brief Returns whether \p path may scatter at its next vertex.
         [[nodiscard]] KIRA_HOST_DEVICE bool canScatter(PathState const &path) const noexcept {
