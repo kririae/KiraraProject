@@ -122,8 +122,7 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t
     sample(Vec3f position, Vec3f normal, float u, float &pmfValue) const noexcept {
         pmfValue = 0.0F;
-        if (numNodes == 0 ||
-            (numNodes == 1 && !(nodes[0].lightBounds.importance(position, normal) > 0.0F)))
+        if (numNodes == 0)
             return invalidSlot;
 
         auto const belowOne = std::nextafter(1.0F, 0.0F);
@@ -155,8 +154,6 @@ public:
         auto node = leaves[slot];
         if (node == invalidNode)
             return 0.0F;
-        if (numNodes == 1)
-            return nodes[0].lightBounds.importance(position, normal) > 0.0F ? 1.0F : 0.0F;
 
         auto prob = 1.0F;
         for (auto parent = parents[node]; parent != invalidNode; parent = parents[node]) {
