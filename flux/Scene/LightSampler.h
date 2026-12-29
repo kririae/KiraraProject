@@ -35,7 +35,7 @@ public:
     }
 
     [[nodiscard]] KIRA_HOST_DEVICE float
-    pmf(LightSamplingContext const &, std::uint32_t slot) const noexcept {
+    pmf(LightSamplingContext const &, LightType, std::uint32_t slot) const noexcept {
         return lights.pmf(slot);
     }
 };
@@ -69,9 +69,9 @@ public:
     }
 
     [[nodiscard]] KIRA_HOST_DEVICE float
-    pmf(LightSamplingContext const &ctx, std::uint32_t slot) const noexcept {
+    pmf(LightSamplingContext const &ctx, LightType type, std::uint32_t slot) const noexcept {
         float const infLightProb{computeInfLightProb(ctx)};
-        if (slot < infLights.numLights)
+        if (type == LightType::EnvMap)
             return infLightProb * infLights.pmf(slot);
         return (1.0F - infLightProb) *
                boundedLights.pmf(ctx.position, ctx.normal, slot - infLights.numLights);
@@ -149,7 +149,7 @@ public:
             return light.type == LightType::EnvMap ? 1.0F : 0.0F;
 
         auto const slot{light.type == LightType::Primitive ? primSlots[light.index] : envMapSlot};
-        return dispatch([&](auto const &sampler) { return sampler.pmf(ctx, slot); });
+        return dispatch([&](auto const &sampler) { return sampler.pmf(ctx, light.type, slot); });
     }
 };
 
