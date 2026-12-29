@@ -86,22 +86,25 @@ shuffleSobolIndex(std::uint32_t index, std::uint32_t seed) noexcept {
 /// \pre \p index is below \c SobolSampler::Impl::maxSamplesPerPixel.
 template <int Dim>
 KIRA_HOST_DEVICE inline float sobolSample(std::uint32_t index, std::uint32_t seed) noexcept {
-    // Direction numbers with reversed bits, first 16 of each dimension. Dimension 0 is the
-    // identity, so its reversed Sobol value is the index itself.
-    constexpr std::uint32_t directions[2][16] = {
-        {0x0001U, 0x0003U, 0x0005U, 0x000fU, 0x0011U, 0x0033U, 0x0055U, 0x00ffU, 0x0101U, 0x0303U,
-         0x0505U, 0x0f0fU, 0x1111U, 0x3333U, 0x5555U, 0xffffU},
-        {0x0001U, 0x0003U, 0x0006U, 0x0009U, 0x0017U, 0x003aU, 0x0071U, 0x00a3U, 0x0116U, 0x0339U,
-         0x0677U, 0x09aaU, 0x1601U, 0x3903U, 0x7706U, 0xaa09U},
-    };
+    // The matrices act on reversed bits, where the one of dimension 0 is the identity.
     auto reversed = index;
-    if constexpr (Dim > 0) {
-        reversed = 0;
-#if defined(__CUDA_ARCH__)
-#pragma unroll
-#endif
-        for (int bit = 0; bit < 16; ++bit)
-            reversed ^= ((index >> bit) & 1U) != 0U ? directions[Dim - 1][bit] : 0U;
+    if constexpr (Dim == 1) {
+        // The Pascal matrix modulo two: XOR each upper half into its lower half.
+        reversed ^= (reversed >> 1U) & 0x5555U;
+        reversed ^= (reversed >> 2U) & 0x3333U;
+        reversed ^= (reversed >> 4U) & 0x0f0fU;
+        reversed ^= reversed >> 8U;
+    } else if constexpr (Dim == 2) {
+        // The quarters of each block, from low to high, turn from (a, b, c, d) into
+        // (a^c^d, b^c, c^d, d), for quarters of 4, 2, and 1 bits. Then each pair (a, b) turns into
+        // (a^b, b).
+        reversed ^= (reversed >> 4U) & 0x0ff0U;
+        reversed ^= (reversed >> 8U) & 0x000fU;
+        reversed ^= (reversed >> 2U) & 0x3c3cU;
+        reversed ^= (reversed >> 4U) & 0x0303U;
+        reversed ^= (reversed >> 1U) & 0x6666U;
+        reversed ^= (reversed >> 2U) & 0x1111U;
+        reversed ^= (reversed >> 1U) & 0x5555U;
     }
     return toUnitFloat(reverseBits(owenScrambleReversed(reversed, seed)));
 }
