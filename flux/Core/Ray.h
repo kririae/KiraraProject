@@ -53,19 +53,13 @@ offsetRayOrigin(Vec3f const &p, Vec3f const &n, Vec3f const &d) noexcept {
     auto const fn = d.dot(n) >= 0.0F ? n : -n;
     auto po = p;
     for (std::size_t i = 0; i < 3; ++i) {
-        if (std::abs(p[i]) < origin) {
-            po[i] = p[i] + floatScale * fn[i];
-            continue;
-        }
-
-        auto const offset = static_cast<std::int32_t>(intScale * fn[i]);
+        auto const offset = static_cast<std::int32_t>(std::copysign(intScale, p[i]) * fn[i]);
 #if defined(__CUDA_ARCH__)
-        auto const bits = __float_as_int(p[i]);
-        po[i] = __int_as_float(bits + (p[i] < 0.0F ? -offset : offset));
+        float const moved{__int_as_float(__float_as_int(p[i]) + offset)};
 #else
-        auto const bits = std::bit_cast<std::int32_t>(p[i]);
-        po[i] = std::bit_cast<float>(bits + (p[i] < 0.0F ? -offset : offset));
+        float const moved{std::bit_cast<float>(std::bit_cast<std::int32_t>(p[i]) + offset)};
 #endif
+        po[i] = std::abs(p[i]) < origin ? p[i] + floatScale * fn[i] : moved;
     }
     return po;
 }
