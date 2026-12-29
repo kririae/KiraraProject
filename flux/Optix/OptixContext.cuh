@@ -90,6 +90,9 @@ KIRA_DEVICE inline bool OptixContext::Impl::intersect(
 OptixContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept {
     auto const &prim = table.getPrimitive(hit.primitiveIndex);
     auto const &geom = table.getGeometry(prim.getGeometryIndex());
+    auto const *worldToObject = optixGetInstanceInverseTransformFromHandle(
+        optixGetInstanceTraversableFromIAS(traversable, instanceIndices[hit.primitiveIndex])
+    );
 
     return flux::optix::makeSurfaceInteraction(
         /* geometry=       */ geom,
@@ -97,9 +100,7 @@ OptixContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) const
         /* primitiveIndex= */ hit.primitiveIndex,
         /* ray=            */ ray,
         /* transformNormalToWorld= */
-        [&](flux::Vec3f const &normal) {
-        return this->transformNormalToWorld(hit.primitiveIndex, normal);
-    }
+        [&](flux::Vec3f const &normal) { return transformTransposeVec(worldToObject, normal); }
     );
 }
 
