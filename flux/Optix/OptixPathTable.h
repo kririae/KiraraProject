@@ -43,12 +43,12 @@ private:
     enum Column : std::uint8_t {
         SamplerState,
         Ray,
-        PrevPosition,
-        PrevNormal,
+        Segment,
+        PrevVertex,
         Throughput,
         Radiance,
         Path,
-        Preliminary,
+        Hit,
         ColumnCount
     };
 
@@ -56,16 +56,18 @@ private:
         Sampler::Impl::Storage sampler; // (1)
         struct {
             Vec3f direction;
-            std::uint32_t primitiveIndex;
+            float directionPdf;
         } ray; // (2)
         struct {
-            Vec3f position;
-            float rayDirectionPdf;
-        } prevPosition; // (3)
+            Vec3f prevPosition;
+            float distance;
+        } segment; // (3)
         struct {
             Vec3f normal;
-            PathRegularization regularization;
-        } prevNormal; // (4)
+            bool delta;
+            RayVisibility visibility;
+            bool active;
+        } prevVertex; // (4)
         struct {
             Spectrum value;
             float eta;
@@ -77,11 +79,13 @@ private:
         struct {
             PackedRayFootprint footprint;
             std::uint32_t depth;
-            bool active;
-            bool prevDelta;
-            RayVisibility visibility;
-        } path;                              // (7)
-        PreliminaryIntersection preliminary; // (8)
+            PathRegularization regularization;
+        } path; // (7)
+        struct {
+            Vec2f coordinates;
+            std::uint32_t elementIndex;
+            std::uint32_t primitiveIndex;
+        } hit; // (8)
     };
 
     static_assert(sizeof(Packet) == 16);
@@ -126,32 +130,40 @@ public:
         std::uint32_t slot, SamplerType samplerType, std::uint32_t &pathIndex,
         OptixContext::Impl::Hit &hit
     ) const noexcept {
-        auto const sampler = read(SamplerState, slot).sampler;           // (1)
-        auto const ray = read(Ray, slot).ray;                            // (2)
-        auto const prevPosition = read(PrevPosition, slot).prevPosition; // (3)
-        auto const prevNormal = read(PrevNormal, slot).prevNormal;       // (4)
-        auto const throughput = read(Throughput, slot).throughput;       // (5)
-        auto const radiance = read(Radiance, slot).radiance;             // (6)
-        auto const path = read(Path, slot).path;                         // (7)
-        auto const preliminary = read(Preliminary, slot).preliminary;    // (8)
+        auto const sampler = read(SamplerState, slot).sampler;     // (1)
+        auto const ray = read(Ray, slot).ray;                      // (2)
+        auto const segment = read(Segment, slot).segment;          // (3)
+        auto const prevVertex = read(PrevVertex, slot).prevVertex; // (4)
+        auto const throughput = read(Throughput, slot).throughput; // (5)
+        auto const radiance = read(Radiance, slot).radiance;       // (6)
+        auto const path = read(Path, slot).path;                   // (7)
+        auto const intersection = read(Hit, slot).hit;             // (8)
 
         pathIndex = radiance.pathIndex;
-        hit = {.preliminary = preliminary, .primitiveIndex = ray.primitiveIndex};
+        hit = {
+            .preliminary =
+                {
+                    .distance = segment.distance,
+                    .coordinates = intersection.coordinates,
+                    .elementIndex = intersection.elementIndex,
+                },
+            .primitiveIndex = intersection.primitiveIndex,
+        };
         return {
             .sampler = {.type = samplerType, .storage = sampler},
             .radiance = radiance.value,
             .throughput = throughput.value,
             .eta = throughput.eta,
-            .regularization = prevNormal.regularization,
+            .regularization = path.regularization,
             .depth = path.depth,
-            .prevPosition = prevPosition.position,
-            .prevNormal = prevNormal.normal,
+            .prevPosition = segment.prevPosition,
+            .prevNormal = prevVertex.normal,
             .rayDirection = ray.direction,
             .footprint = path.footprint,
-            .rayDirectionPdf = prevPosition.rayDirectionPdf,
-            .prevDelta = path.prevDelta,
-            .visibility = path.visibility,
-            .active = path.active,
+            .rayDirectionPdf = ray.directionPdf,
+            .prevDelta = prevVertex.delta,
+            .visibility = prevVertex.visibility,
+            .active = prevVertex.active,
         };
     }
 };

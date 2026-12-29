@@ -11,13 +11,18 @@ KIRA_DEVICE inline std::uint32_t OptixPathTable::Impl::append(
     std::uint32_t const slot{atomicAdd(count, 1U)};
     at(SamplerState, slot) = Packet{.sampler = state.sampler.storage}; // (1)
     at(Ray, slot) = Packet{
-        .ray = {.direction = state.rayDirection, .primitiveIndex = hit.primitiveIndex}
+        .ray = {.direction = state.rayDirection, .directionPdf = state.rayDirectionPdf}
     }; // (2)
-    at(PrevPosition, slot) = Packet{
-        .prevPosition = {.position = state.prevPosition, .rayDirectionPdf = state.rayDirectionPdf}
+    at(Segment, slot) = Packet{
+        .segment = {.prevPosition = state.prevPosition, .distance = hit.preliminary.distance}
     }; // (3)
-    at(PrevNormal, slot) = Packet{
-        .prevNormal = {.normal = state.prevNormal, .regularization = state.regularization}
+    at(PrevVertex, slot) = Packet{
+        .prevVertex = {
+            .normal = state.prevNormal,
+            .delta = state.prevDelta,
+            .visibility = state.visibility,
+            .active = state.active
+        }
     }; // (4)
     at(Throughput, slot) =
         Packet{.throughput = {.value = state.throughput, .eta = state.eta}}; // (5)
@@ -27,12 +32,16 @@ KIRA_DEVICE inline std::uint32_t OptixPathTable::Impl::append(
         .path = {
             .footprint = state.footprint,
             .depth = state.depth,
-            .active = state.active,
-            .prevDelta = state.prevDelta,
-            .visibility = state.visibility
+            .regularization = state.regularization
         }
     }; // (7)
-    at(Preliminary, slot) = Packet{.preliminary = hit.preliminary}; // (8)
+    at(Hit, slot) = Packet{
+        .hit = {
+            .coordinates = hit.preliminary.coordinates,
+            .elementIndex = hit.preliminary.elementIndex,
+            .primitiveIndex = hit.primitiveIndex
+        }
+    }; // (8)
     sortKeys[slot] = sortKey;
     return slot;
 }
