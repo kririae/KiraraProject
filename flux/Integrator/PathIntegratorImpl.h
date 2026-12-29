@@ -33,12 +33,12 @@ PathIntegrator::Impl::onMiss(PathState &path, Scene const &scene) const noexcept
     path.radiance = path.radiance + path.throughput * Le * weight;
 }
 
-template <typename Evaluator, typename Scene, typename Hit>
+template <typename Evaluator, typename Scene>
 KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
-    PathState &path, Scene const &scene, BSDF::Dispatcher const &bsdfDispatcher,
-    EDF::Dispatcher const &edfDispatcher, Ray const &ray, Hit const &hit
+    PathState &path, Scene const &scene,                                          //
+    BSDF::Dispatcher const &bsdfDispatcher, EDF::Dispatcher const &edfDispatcher, //
+    SurfaceInteraction const &intr, float distance, DirectLightSample const &light
 ) const noexcept {
-    auto const &intr = scene.makeSurfaceInteraction(ray, hit);
     auto const &primitive{scene.table.getPrimitive(intr.primitiveIndex)};
     Vec3f const wo{-path.rayDirection};
 
@@ -63,25 +63,16 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
         return {};
     }
 
-    // --------------------------------- Light sampling --------------------------------
-    Vec3f const u{path.sampler.get3D(SampleUse::Light, path.depth)};
-    float const uSelect{u.x()};
-    Vec2f const uLight{u.y(), u.z()};
-    auto const light{sampleDirectLight<Evaluator>(
-        scene, edfDispatcher, {.position = intr.position, .normal = intr.geometricNormal}, uSelect,
-        uLight
-    )};
-
     // -------------------------- BSDF evaluation and sampling -------------------------
     // Split the sample before the BSDF dispatch. NVCC generates a much slower launch when the
     // direction is built in the dispatched call's arguments.
-    Vec3f const uBSDF{path.sampler.get3D(SampleUse::Bsdf, path.depth)};
-    float const uLobe{uBSDF.x()};
-    Vec2f const uDirection{uBSDF.y(), uBSDF.z()};
+    Vec3f const u{path.sampler.get3D(SampleUse::Bsdf, path.depth)};
+    float const uLobe{u.x()};
+    Vec2f const uDirection{u.y(), u.z()};
 
     // NVCC generates a faster path when the unpacked footprint stays in this scope.
     auto footprint = path.footprint.unpack();
-    footprint.propagate(hit.preliminary.distance);
+    footprint.propagate(distance);
     float const minAlpha{path.regularization.computeMinMicrofacetAlpha(filterGlossy)};
     auto const ctx{makeShadingContext(intr, path.rayDirection, footprint, minAlpha)};
 
@@ -98,8 +89,7 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
         float const weight{light.delta ? 1.0F : misWeight(light.pdf, bsdfEval.pdf)};
         shadowRay.ray = light.isInfLight() ? intr.spawnRay(light.wi)
                                            : intr.spawnRayTo(light.position, light.normal);
-        shadowRay.Ld = path.throughput * bsdfEval.value * light.radiance * (weight / light.pdf) *
-                       scene.worldMedium.transmittance(shadowRay.ray);
+        shadowRay.Ld = path.throughput * bsdfEval.value * light.radiance * (weight / light.pdf);
     }
 
     // ------------------------------------ Next ray -----------------------------------
@@ -107,17 +97,8 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
     bsdfSample.scatterFootprint(footprint);
     path.footprint = PackedRayFootprint::pack(footprint);
 
-    // ------------------------------- Stopping criterion ------------------------------
-    // Refraction divides the throughput by the squared relative IOR. Survival ignores that factor.
-    float const continueProb{path.throughput.hmax() * path.eta * path.eta};
-    if (bsdfSample.pdf <= 0.0F || path.throughput.hmax() == 0.0F) {
+    if (bsdfSample.pdf <= 0.0F || path.throughput.hmax() == 0.0F)
         path.active = false;
-    } else if (path.depth >= rrDepth && continueProb < 1.0F) {
-        if (path.sampler.get1D(SampleUse::Terminate, path.depth) >= continueProb)
-            path.active = false;
-        else
-            path.throughput = path.throughput / continueProb;
-    }
     return shadowRay;
 }
 
@@ -132,23 +113,13 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE bool PathIntegrator::Impl::sampleMediumScatter
     return flight.scatters;
 }
 
-template <typename Evaluator, typename Scene>
 KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onMediumScatter(
-    PathState &path, Scene const &scene, EDF::Dispatcher const &edfDispatcher, Ray const &ray,
-    float distance
+    PathState &path, Vec3f const &position, float distance, DirectLightSample const &light
 ) const noexcept {
     if (!canScatter(path) || path.throughput.hmax() == 0.0F) {
         path.active = false;
         return {};
     }
-
-    LightSamplingContext const lightCtx{.position = ray(distance)};
-
-    // --------------------------------- Light sampling --------------------------------
-    Vec3f const u{path.sampler.get3D(SampleUse::Light, path.depth)};
-    float const uSelect{u.x()};
-    Vec2f const uLight{u.y(), u.z()};
-    auto const light{sampleDirectLight<Evaluator>(scene, edfDispatcher, lightCtx, uSelect, uLight)};
 
     // --------------------------------- Phase function --------------------------------
     // The phase function is isotropic, so its value is also the PDF of its samples.
@@ -160,30 +131,32 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onMediumScatte
     if (light.pdf > 0.0F) {
         // Phase sampling cannot reach a delta light.
         float const weight{light.delta ? 1.0F : misWeight(light.pdf, phase)};
-        shadowRay.ray =
-            light.isInfLight()
-                ? Ray{.origin = lightCtx.position, .direction = light.wi}
-                : spawnRayTo(lightCtx.position, lightCtx.normal, light.position, light.normal);
-        shadowRay.Ld = path.throughput * phase * light.radiance * (weight / light.pdf) *
-                       scene.worldMedium.transmittance(shadowRay.ray);
+        shadowRay.ray = light.isInfLight()
+                            ? Ray{.origin = position, .direction = light.wi}
+                            : spawnRayTo(position, Vec3f{}, light.position, light.normal);
+        shadowRay.Ld = path.throughput * phase * light.radiance * (weight / light.pdf);
     }
 
     // ------------------------------------ Next ray -----------------------------------
-    path.scatter(lightCtx.position, wi, phase);
+    path.scatter(position, wi, phase);
     auto footprint = path.footprint.unpack();
     footprint.propagate(distance);
     footprint.setDiffuse();
     path.footprint = PackedRayFootprint::pack(footprint);
 
-    // ------------------------------- Stopping criterion ------------------------------
+    return shadowRay;
+}
+
+KIRA_HOST_DEVICE KIRA_FORCEINLINE void
+PathIntegrator::Impl::russianRoulette(PathState &path) const noexcept {
     // Refraction divides the throughput by the squared relative IOR. Survival ignores that factor.
     float const continueProb{path.throughput.hmax() * path.eta * path.eta};
-    if (path.depth >= rrDepth && continueProb < 1.0F) {
-        if (path.sampler.get1D(SampleUse::Terminate, path.depth) >= continueProb)
-            path.active = false;
-        else
-            path.throughput = path.throughput / continueProb;
-    }
-    return shadowRay;
+    if (path.depth < rrDepth || continueProb >= 1.0F)
+        return;
+
+    if (path.sampler.get1D(SampleUse::Terminate, path.depth) >= continueProb)
+        path.active = false;
+    else
+        path.throughput = path.throughput / continueProb;
 }
 } // namespace flux

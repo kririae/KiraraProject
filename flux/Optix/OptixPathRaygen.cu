@@ -6,6 +6,7 @@
 #include "flux/Optix/OptixPathTable.cuh"
 #include "flux/Scene/AdaptiveSampling.h"
 #include "flux/Scene/FilmImpl.h"
+#include "flux/Scene/LightSampling.h"
 #include "flux/Scene/TriangleMeshImpl.h"
 
 namespace {
@@ -218,14 +219,40 @@ extern "C" __global__ void __raygen__path() { // NOLINT
 
         // (8) Shading
         flux::ShadowRay shadowRay{};
-        if (hasScatter)
-            shadowRay = params.integrator.onMediumScatter<OptixEvaluator>(
-                path, params.scene, params.edfDispatcher, ray, scatterDistance
-            );
-        else if (hasHit)
-            shadowRay = params.integrator.onSurfaceHit<OptixEvaluator>(
-                path, params.scene, params.bsdfDispatcher, params.edfDispatcher, ray, hit
-            );
+        if (hasScatter || hasHit) {
+            // (8.1) Vertex
+            float const distance{hasScatter ? scatterDistance : hit.preliminary.distance};
+            flux::SurfaceInteraction intr;
+            flux::LightSamplingContext lightCtx;
+            if (hasScatter) {
+                lightCtx = {.position = ray(distance)};
+            } else {
+                intr = params.scene.makeSurfaceInteraction(ray, hit);
+                lightCtx = {.position = intr.position, .normal = intr.geometricNormal};
+            }
+
+            // (8.2) Light sampling
+            flux::Vec3f const u{path.sampler.get3D(flux::SampleUse::Light, path.depth)};
+            auto const light{flux::sampleDirectLight<OptixEvaluator>(
+                params.scene, params.edfDispatcher, lightCtx, u.x(), {u.y(), u.z()}
+            )};
+
+            // (8.3) Scattering
+            if (hasScatter)
+                shadowRay =
+                    params.integrator.onMediumScatter(path, lightCtx.position, distance, light);
+            else
+                shadowRay = params.integrator.onSurfaceHit<OptixEvaluator>(
+                    path, params.scene,                          //
+                    params.bsdfDispatcher, params.edfDispatcher, //
+                    intr, distance, light
+                );
+            shadowRay.Ld = shadowRay.Ld * params.scene.worldMedium.transmittance(shadowRay.ray);
+
+            // (8.4) Russian roulette
+            if (path.active)
+                params.integrator.russianRoulette(path);
+        }
 
         // (9) Visibility
         bool const hasShadowRay{shadowRay.Ld.norm2() != 0.0F};
