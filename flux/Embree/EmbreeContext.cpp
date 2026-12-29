@@ -347,6 +347,7 @@ EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) cons
         transformVec(normalTransform.data(), hit.geometricNormal).normalize();
     return {
         .position = ray(hit.preliminary.distance),
+        .distance = hit.preliminary.distance,
         .geometricNormal = geometricNormal,
         .shadingNormal = faceForward(
             transformVec(normalTransform.data(), shadingNormal).normalize(), geometricNormal

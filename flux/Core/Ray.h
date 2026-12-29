@@ -10,7 +10,7 @@
 #include "kira/Compiler.h"
 
 namespace flux {
-/// \brief Camera rays keep their class through delta events.
+/// \brief Camera rays keep their class through delta scatters.
 /// Shadow rays and paths after a non-delta scatter share secondary visibility.
 enum class RayVisibility : std::uint8_t {
     Camera = 1,

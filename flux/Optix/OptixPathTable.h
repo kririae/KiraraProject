@@ -44,7 +44,7 @@ private:
         SamplerState,
         Ray,
         Segment,
-        PrevVertex,
+        PrevNormal,
         Throughput,
         Radiance,
         Path,
@@ -63,11 +63,11 @@ private:
             float distance;
         } segment; // (3)
         struct {
-            Vec3f normal;
+            Vec3f value;
             bool delta;
             RayVisibility visibility;
             bool active;
-        } prevVertex; // (4)
+        } prevNormal; // (4)
         struct {
             Spectrum value;
             float eta;
@@ -133,7 +133,7 @@ public:
         auto const sampler = read(SamplerState, slot).sampler;     // (1)
         auto const ray = read(Ray, slot).ray;                      // (2)
         auto const segment = read(Segment, slot).segment;          // (3)
-        auto const prevVertex = read(PrevVertex, slot).prevVertex; // (4)
+        auto const prevNormal = read(PrevNormal, slot).prevNormal; // (4)
         auto const throughput = read(Throughput, slot).throughput; // (5)
         auto const radiance = read(Radiance, slot).radiance;       // (6)
         auto const path = read(Path, slot).path;                   // (7)
@@ -157,13 +157,13 @@ public:
             .regularization = path.regularization,
             .depth = path.depth,
             .prevPosition = segment.prevPosition,
-            .prevNormal = prevVertex.normal,
+            .prevNormal = prevNormal.value,
             .rayDirection = ray.direction,
             .footprint = path.footprint,
             .rayDirectionPdf = ray.directionPdf,
-            .prevDelta = prevVertex.delta,
-            .visibility = prevVertex.visibility,
-            .active = prevVertex.active,
+            .prevDelta = prevNormal.delta,
+            .visibility = prevNormal.visibility,
+            .active = prevNormal.active,
         };
     }
 };

@@ -16,7 +16,7 @@ struct RefractionGeometry
 
 /// \brief Reflects or refracts a direction about a visible normal of a GGX distribution.
 ///
-/// A sample that lands on the wrong side of \c visible.n is a null event.
+/// A sample that lands on the wrong side of \c visible.n is invalid.
 struct GGXRefractionSampler
 {
     GGXReflectionSampler visible;

@@ -59,11 +59,11 @@ public:
     /// \pre The current vertex is below \c maxDepth.
     template <typename Evaluator>
     [[nodiscard]] KIRA_HOST_DEVICE bool onSurfaceHit(
-        GuideState &state, SceneTable const &table, SurfaceInteraction const &intr, float distance
+        GuideState &state, SceneTable const &table, SurfaceInteraction const &intr
     ) const noexcept {
         auto const &primitive = table.getPrimitive(intr.primitiveIndex);
         auto footprint = state.footprint.unpack();
-        footprint.propagate(distance);
+        footprint.propagate(intr.distance);
         auto const frame = Frame{intr.shadingNormal};
         auto result = BSDFGuideSample{};
         if (primitive.hasBSDF()) {

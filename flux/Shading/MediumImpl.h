@@ -30,15 +30,16 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
         float const flightLength{opticalDepth / sigmaT[channel]};
         Spectrum const Tr{transmittance(flightLength)};
         float const pdf{channelProbs.dot(sigmaT * Tr)};
+        float const distance{ray.minDistance + flightLength};
         return {
             .scatters = true,
-            .distance = ray.minDistance + flightLength,
             .weight = sigmaS * Tr / pdf,
+            .intr = {.position = ray(distance), .distance = distance},
         };
     }
 
     Spectrum const Tr{transmittance(rayLength)};
     float const prob{channelProbs.dot(Tr)};
-    return {.scatters = false, .distance = ray.maxDistance, .weight = Tr / prob};
+    return {.scatters = false, .weight = Tr / prob};
 }
 } // namespace flux

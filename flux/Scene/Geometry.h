@@ -30,9 +30,9 @@ struct PreliminaryIntersection {
     std::uint32_t elementIndex{};
 };
 
-/// \brief Geometry-space data reconstructed at a surface hit.
+/// \brief Geometry-space data at a point on a surface.
 struct GeometryInteraction {
-    /// Geometry-space hit position.
+    /// Geometry-space position.
     Vec3f position{};
 
     /// Geometry-space normal derived from the underlying surface.

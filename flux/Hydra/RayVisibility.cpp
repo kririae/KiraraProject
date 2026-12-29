@@ -35,7 +35,7 @@ flux::RayVisibility HdFLuxGetMeshRayVisibility(HdSceneDelegate &sceneDelegate, S
     if (text == "-primary")
         return flux::RayVisibility::Secondary;
     // Karma's primary is only the rays that leave the camera. Camera also covers the rays that
-    // continue from them through delta events.
+    // continue from them through delta scatters.
     if (text == "primary")
         return flux::RayVisibility::Camera;
 
