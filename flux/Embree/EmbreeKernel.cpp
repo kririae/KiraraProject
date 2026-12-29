@@ -111,14 +111,11 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
         while (path.active) {
             // (1) Intersection
             EmbreeContext::Hit hit;
-            auto const ray = path.getRay();
-            if (!params.scene.intersect(ray, hit, path.visibility)) {
-                integrator.onMiss<EmbreeEvaluator>(path, params.scene);
-                break;
-            }
+            auto ray = path.getRay();
+            bool const hasHit{params.scene.intersect(ray, hit, path.visibility)};
 
             // (2) First hit
-            if (path.depth == 0) {
+            if (hasHit && path.depth == 0) {
                 float const depth{params.camera.getDepth(ray(hit.preliminary.distance))};
                 depthSum = depthSum + Vec2f{depth, 1.0F};
                 if (params.accumSamples == 0 && batchIndex == 0) {
@@ -128,12 +125,28 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
                 }
             }
 
-            // (3) Shading
-            auto const shadowRay = integrator.onSurfaceHit<EmbreeEvaluator>(
-                path, params.scene, bsdfDispatcher, edfDispatcher, hit
-            );
+            // (3) Free flight
+            if (hasHit)
+                ray.maxDistance = hit.preliminary.distance;
+            float scatterDistance;
+            bool const hasScatter{
+                integrator.sampleMediumScatter(path, params.scene, ray, scatterDistance)
+            };
 
-            // (4) Visibility
+            // (4) Shading
+            ShadowRay shadowRay{};
+            if (hasScatter)
+                shadowRay = integrator.onMediumScatter<EmbreeEvaluator>(
+                    path, params.scene, edfDispatcher, scatterDistance
+                );
+            else if (hasHit)
+                shadowRay = integrator.onSurfaceHit<EmbreeEvaluator>(
+                    path, params.scene, bsdfDispatcher, edfDispatcher, hit
+                );
+            else
+                integrator.onMiss<EmbreeEvaluator>(path, params.scene);
+
+            // (5) Visibility
             if (shadowRay.Ld.norm2() != 0.0F && params.scene.isVisible(shadowRay.ray))
                 path.radiance = path.radiance + shadowRay.Ld;
         }

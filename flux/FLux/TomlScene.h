@@ -28,6 +28,8 @@ struct LoadedScene {
 ///
 /// \par World medium
 /// The optional table \c world_medium holds the properties of the \c Medium that fills the world.
+/// It has no end, so a channel with absorption or scattering receives no light from the environment
+/// map and from distant lights. Depth, IDs, and the denoising guides ignore it.
 ///
 /// \par BSDF properties
 /// - \c name: required string, which primitives use to refer to the BSDF.
