@@ -125,7 +125,7 @@ public:
         if (numNodes == 0)
             return invalidSlot;
 
-        auto const belowOne = std::nextafter(1.0F, 0.0F);
+        constexpr float belowOne{0x1.fffffep-1F};
         std::uint32_t node = 0;
         auto prob = 1.0F;
         while (!nodes[node].isLeaf()) {
