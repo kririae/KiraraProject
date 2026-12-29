@@ -63,7 +63,7 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
         return {
             .scatters = true,
             .weight = sigmaS * Tr / pdf,
-            .intr = {.position = ray(distance), .distance = distance},
+            .intr = {.position = ray(distance), .distance = distance, .phase = phase},
         };
     }
 
