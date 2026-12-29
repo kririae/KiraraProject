@@ -255,8 +255,8 @@ OptixLaunchParams OptixHandler::pImpl::makeLaunchParams(
 ) const {
     auto const &spec = program.getRaygenModuleSpec();
 
-    // Without color, a path ends at its primary hit, which supplies the depth and the IDs. The
-    // guide program still follows a path up to the depth limit.
+    // Without color, a path ends at its first event. The first hit supplies the depth and the IDs.
+    // The guide program still follows a path up to the depth limit.
     auto launchIntegrator = integrator;
     if (spec.raygen == OptixRaygen::Path && !batch.film.hasChannel<ColorChannel>())
         launchIntegrator.maxDepth = 0;

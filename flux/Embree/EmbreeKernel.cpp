@@ -65,9 +65,7 @@ void traceGuides(
             break;
         }
         auto const intr = params.scene.makeSurfaceInteraction(state.ray, hit);
-        if (!integrator.onSurfaceHit<EmbreeEvaluator>(
-                state, params.scene.table, intr, hit.preliminary.distance
-            ))
+        if (!integrator.onSurfaceHit<EmbreeEvaluator>(state, params.scene.table, intr))
             break;
     }
     albedo = albedo + state.albedo;
@@ -87,7 +85,7 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
     Vec3f albedoSum{};
     Vec2f depthSum{};
 
-    // Without color, a path ends at its primary hit, which supplies the depth and the IDs.
+    // Without color, a path ends at its first event. The first hit supplies the depth and the IDs.
     auto integrator = params.integrator;
     if (!params.film.hasChannel<ColorChannel>())
         integrator.maxDepth = 0;
@@ -129,40 +127,35 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
             // (3) Free flight
             if (hasHit)
                 ray.maxDistance = hit.preliminary.distance;
-            float scatterDistance;
+            MediumInteraction mediumIntr;
             bool const hasScatter{
-                integrator.sampleMediumScatter(path, params.scene, ray, scatterDistance)
+                integrator.sampleMediumScatter(path, params.scene, ray, mediumIntr)
             };
 
             // (4) Shading
             ShadowRay shadowRay{};
             if (hasScatter || hasHit) {
-                // (4.1) Vertex
-                float const distance{hasScatter ? scatterDistance : hit.preliminary.distance};
-                SurfaceInteraction intr;
-                LightSamplingContext lightCtx;
-                if (hasScatter) {
-                    lightCtx = {.position = ray(distance)};
-                } else {
-                    intr = params.scene.makeSurfaceInteraction(ray, hit);
-                    lightCtx = {.position = intr.position, .normal = intr.geometricNormal};
-                }
+                // (4.1) Surface interaction
+                SurfaceInteraction surfaceIntr;
+                if (!hasScatter)
+                    surfaceIntr = params.scene.makeSurfaceInteraction(ray, hit);
 
                 // (4.2) Light sampling
                 Vec3f const u{path.sampler.get3D(SampleUse::Light, path.depth)};
                 auto const light{sampleDirectLight<EmbreeEvaluator>(
-                    params.scene, edfDispatcher, lightCtx, u.x(), {u.y(), u.z()}
+                    params.scene, edfDispatcher,                                       //
+                    hasScatter ? mediumIntr.getLightCtx() : surfaceIntr.getLightCtx(), //
+                    u.x(), {u.y(), u.z()}
                 )};
 
                 // (4.3) Scattering
                 if (hasScatter)
-                    shadowRay =
-                        integrator.onMediumScatter(path, lightCtx.position, distance, light);
+                    shadowRay = integrator.onMediumScatter(path, mediumIntr, light);
                 else
                     shadowRay = integrator.onSurfaceHit<EmbreeEvaluator>(
                         path, params.scene,            //
                         bsdfDispatcher, edfDispatcher, //
-                        intr, distance, light
+                        surfaceIntr, light
                     );
                 shadowRay.Ld = shadowRay.Ld * params.scene.worldMedium.transmittance(shadowRay.ray);
 

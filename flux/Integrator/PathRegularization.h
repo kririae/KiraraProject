@@ -7,7 +7,7 @@
 #include "flux/Shading/BSDF.h"
 
 namespace flux {
-/// \brief Limits the sharpness of glossy lobes after low-density scattering events.
+/// \brief Limits the sharpness of glossy lobes after a surface scatter with a low PDF.
 class PathRegularization {
     float minBSDFPdf_{std::numeric_limits<float>::max()};
 

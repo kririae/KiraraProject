@@ -7,6 +7,7 @@
 #include "flux/Core/Math.h"
 #include "flux/Core/Ray.h"
 #include "flux/Scene/RenderObject.h"
+#include "flux/Shading/Interaction.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -14,12 +15,12 @@ namespace flux {
 struct FreeFlightSample {
     bool scatters{};
 
-    /// Distance from the origin of the ray to the end of the flight.
-    float distance{};
-
     /// Factor that the flight applies to the throughput. At a scatter it includes the scattering
     /// coefficient, but not the phase function.
     Spectrum weight{};
+
+    /// Meaningful only if \c scatters.
+    MediumInteraction intr{};
 };
 
 /// \brief A homogeneous participating medium.

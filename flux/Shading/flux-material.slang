@@ -25,7 +25,7 @@ public struct BSDFSample
     /// The throughput multiplier of the sampled direction.
     public float3 weight;
 
-    /// The shading-local direction toward the next path vertex.
+    /// The shading-local direction of the next ray.
     public float3 wi;
 
     /// The solid-angle density of the sampled direction, or the probability mass of a delta sample.
@@ -37,10 +37,10 @@ public struct BSDFSample
     public BSDFLobe lobe;
 };
 
-/// \brief A direction that a BSDF's sampling picks, or a null event if the lobe is \c None.
+/// \brief A direction that a BSDF's sampling picks, or none if the lobe is \c None.
 public struct BSDFDirectionSample
 {
-    /// The shading-local direction toward the next path vertex.
+    /// The shading-local direction of the next ray.
     public float3 wi;
 
     /// The index of refraction on the side of \c wi divided by that on the side of \c wo.
@@ -48,7 +48,7 @@ public struct BSDFDirectionSample
 
     public BSDFLobe lobe;
 
-    /// The value times the cosine and the probability mass of a delta event, else zero.
+    /// The value times the cosine and the probability mass of a delta sample, else zero.
     public BSDFEvaluation delta;
 };
 

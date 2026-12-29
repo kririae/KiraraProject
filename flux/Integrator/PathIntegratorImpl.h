@@ -37,7 +37,7 @@ template <typename Evaluator, typename Scene>
 KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
     PathState &path, Scene const &scene,                                          //
     BSDF::Dispatcher const &bsdfDispatcher, EDF::Dispatcher const &edfDispatcher, //
-    SurfaceInteraction const &intr, float distance, DirectLightSample const &light
+    SurfaceInteraction const &intr, DirectLightSample const &light
 ) const noexcept {
     auto const &primitive{scene.table.getPrimitive(intr.primitiveIndex)};
     Vec3f const wo{-path.rayDirection};
@@ -72,7 +72,7 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
 
     // NVCC generates a faster path when the unpacked footprint stays in this scope.
     auto footprint = path.footprint.unpack();
-    footprint.propagate(distance);
+    footprint.propagate(intr.distance);
     float const minAlpha{path.regularization.computeMinMicrofacetAlpha(filterGlossy)};
     auto const ctx{makeShadingContext(intr, path.rayDirection, footprint, minAlpha)};
 
@@ -93,7 +93,8 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
     }
 
     // ------------------------------------ Next ray -----------------------------------
-    path.scatter(intr, frame.toWorld(bsdfSample.wi), bsdfSample);
+    // NVCC generates a much slower launch if an invalid sample returns here, before the end.
+    path.scatter(intr, bsdfSample);
     bsdfSample.scatterFootprint(footprint);
     path.footprint = PackedRayFootprint::pack(footprint);
 
@@ -104,17 +105,17 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
 
 template <typename Scene>
 KIRA_HOST_DEVICE KIRA_FORCEINLINE bool PathIntegrator::Impl::sampleMediumScatter(
-    PathState &path, Scene const &scene, Ray const &ray, float &scatterDistance
+    PathState &path, Scene const &scene, Ray const &ray, MediumInteraction &intr
 ) const noexcept {
     Vec2f const u{path.sampler.get2D(SampleUse::FreeFlight, path.depth)};
     auto const flight{scene.worldMedium.sampleFreeFlight(ray, path.throughput, u.x(), u.y())};
     path.throughput = path.throughput * flight.weight;
-    scatterDistance = flight.distance;
+    intr = flight.intr;
     return flight.scatters;
 }
 
 KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onMediumScatter(
-    PathState &path, Vec3f const &position, float distance, DirectLightSample const &light
+    PathState &path, MediumInteraction const &intr, DirectLightSample const &light
 ) const noexcept {
     if (!canScatter(path) || path.throughput.hmax() == 0.0F) {
         path.active = false;
@@ -132,15 +133,15 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onMediumScatte
         // Phase sampling cannot reach a delta light.
         float const weight{light.delta ? 1.0F : misWeight(light.pdf, phase)};
         shadowRay.ray = light.isInfLight()
-                            ? Ray{.origin = position, .direction = light.wi}
-                            : spawnRayTo(position, Vec3f{}, light.position, light.normal);
+                            ? Ray{.origin = intr.position, .direction = light.wi}
+                            : spawnRayTo(intr.position, Vec3f{}, light.position, light.normal);
         shadowRay.Ld = path.throughput * phase * light.radiance * (weight / light.pdf);
     }
 
     // ------------------------------------ Next ray -----------------------------------
-    path.scatter(position, wi, phase);
+    path.scatter(intr, wi, phase);
     auto footprint = path.footprint.unpack();
-    footprint.propagate(distance);
+    footprint.propagate(intr.distance);
     footprint.setDiffuse();
     path.footprint = PackedRayFootprint::pack(footprint);
 

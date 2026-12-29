@@ -8,6 +8,7 @@
 #include "flux/Core/Math.h"
 #include "flux/Core/Ray.h"
 #include "flux/Core/RayFootprint.h"
+#include "flux/Scene/Light.h"
 #include "flux/Shading/Frame.h"
 #include "flux/Shading/Texture.h"
 #include "kira/Compiler.h"
@@ -19,12 +20,15 @@ faceForward(Vec3f const &n, Vec3f const &reference) noexcept {
     return n.dot(reference) < 0.0F ? -n : n;
 }
 
-/// \brief Geometric information at a point on a surface.
+/// \brief The data that shading reads at a point on a surface.
 ///
 /// Positions and normals use world space.
 struct SurfaceInteraction {
     /// World-space position of the point.
     Vec3f position{};
+
+    /// Distance from the origin of the ray that hit the point, or zero if light sampling chose it.
+    float distance{};
 
     /// World-space normal defined by Geometry.
     Vec3f geometricNormal{};
@@ -53,6 +57,10 @@ struct SurfaceInteraction {
     std::uint32_t elementIndex{};
 
 public:
+    [[nodiscard]] KIRA_HOST_DEVICE LightSamplingContext getLightCtx() const noexcept {
+        return {.position = position, .normal = geometricNormal};
+    }
+
     /// \brief Spawns a semi-infinite ray along \p direction.
     [[nodiscard]] KIRA_HOST_DEVICE Ray spawnRay(Vec3f const &direction) const noexcept {
         return {
@@ -69,6 +77,20 @@ public:
 
 static_assert(std::is_standard_layout_v<SurfaceInteraction>);
 static_assert(std::is_trivially_copyable_v<SurfaceInteraction>);
+
+/// \brief The data that shading reads at a medium scatter.
+struct MediumInteraction {
+    /// World-space position of the point.
+    Vec3f position{};
+
+    /// Distance from the origin of the ray to the point.
+    float distance{};
+
+public:
+    [[nodiscard]] KIRA_HOST_DEVICE LightSamplingContext getLightCtx() const noexcept {
+        return {.position = position};
+    }
+};
 
 /// \brief The surface point that a BSDF is executed at.
 struct ShadingContext {

@@ -479,8 +479,7 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
             .rayDirectionPdf = hitPdf,
         };
         auto const shadowRay = flux::PathIntegrator::Impl{8, 2}.onSurfaceHit<NoShaderEvaluator>(
-            path, scene, {.types = flux::allBSDFTypes}, dispatcher, hitIntr,
-            hit.preliminary.distance, {}
+            path, scene, {.types = flux::allBSDFTypes}, dispatcher, hitIntr, {}
         );
         ASSERT_GT(light.radiance.x(), 0.0F);
         EXPECT_EQ(path.radiance, light.radiance * 0.5F);

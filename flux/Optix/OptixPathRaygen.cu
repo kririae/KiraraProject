@@ -186,10 +186,9 @@ extern "C" __global__ void __raygen__path() { // NOLINT
         // (4) Free flight
         if (hasHit)
             ray.maxDistance = hit.preliminary.distance;
-        float scatterDistance;
+        flux::MediumInteraction mediumIntr;
         bool const hasScatter{
-            hasRay &&
-            params.integrator.sampleMediumScatter(path, params.scene, ray, scatterDistance)
+            hasRay && params.integrator.sampleMediumScatter(path, params.scene, ray, mediumIntr)
         };
 
         // (5) Miss
@@ -220,32 +219,27 @@ extern "C" __global__ void __raygen__path() { // NOLINT
         // (8) Shading
         flux::ShadowRay shadowRay{};
         if (hasScatter || hasHit) {
-            // (8.1) Vertex
-            float const distance{hasScatter ? scatterDistance : hit.preliminary.distance};
-            flux::SurfaceInteraction intr;
-            flux::LightSamplingContext lightCtx;
-            if (hasScatter) {
-                lightCtx = {.position = ray(distance)};
-            } else {
-                intr = params.scene.makeSurfaceInteraction(ray, hit);
-                lightCtx = {.position = intr.position, .normal = intr.geometricNormal};
-            }
+            // (8.1) Surface interaction
+            flux::SurfaceInteraction surfaceIntr;
+            if (!hasScatter)
+                surfaceIntr = params.scene.makeSurfaceInteraction(ray, hit);
 
             // (8.2) Light sampling
             flux::Vec3f const u{path.sampler.get3D(flux::SampleUse::Light, path.depth)};
             auto const light{flux::sampleDirectLight<OptixEvaluator>(
-                params.scene, params.edfDispatcher, lightCtx, u.x(), {u.y(), u.z()}
+                params.scene, params.edfDispatcher,                                //
+                hasScatter ? mediumIntr.getLightCtx() : surfaceIntr.getLightCtx(), //
+                u.x(), {u.y(), u.z()}
             )};
 
             // (8.3) Scattering
             if (hasScatter)
-                shadowRay =
-                    params.integrator.onMediumScatter(path, lightCtx.position, distance, light);
+                shadowRay = params.integrator.onMediumScatter(path, mediumIntr, light);
             else
                 shadowRay = params.integrator.onSurfaceHit<OptixEvaluator>(
                     path, params.scene,                          //
                     params.bsdfDispatcher, params.edfDispatcher, //
-                    intr, distance, light
+                    surfaceIntr, light
                 );
             shadowRay.Ld = shadowRay.Ld * params.scene.worldMedium.transmittance(shadowRay.ray);
 

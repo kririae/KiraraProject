@@ -63,7 +63,7 @@ struct BSDFSample {
     /// Throughput multiplier for the sampled direction.
     Spectrum weight{};
 
-    /// Shading-local direction toward the next path vertex.
+    /// Shading-local direction of the next ray.
     Vec3f wi{};
 
     /// Solid-angle PDF for continuous samples or probability mass for delta samples.

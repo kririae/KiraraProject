@@ -29,6 +29,7 @@ template <typename GeometryImpl, typename TransformNormalFn>
 
     return {
         .position = ray(preliminary.distance),
+        .distance = preliminary.distance,
         .geometricNormal = geometricNormal,
         .shadingNormal = faceForward(shadingNormal, geometricNormal),
         .uv = geomIntr.uv,

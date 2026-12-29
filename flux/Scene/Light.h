@@ -53,26 +53,26 @@ struct SampledLight {
 struct LightSamplingContext {
     /// World-space receiving position.
     Vec3f position{};
-    /// World-space geometric normal at a surface vertex.
+    /// World-space geometric normal, or zero if the position is not on a surface.
     Vec3f normal{};
 };
 
 /// \brief Result of sampling incident radiance from one selected light.
 ///
-/// \c wi points from the surface toward the light. A zero PDF marks an invalid
-/// sample. Scene sampling includes light selection in \c pdf.
+/// A zero PDF marks an invalid sample. Scene sampling includes light selection in \c pdf.
 struct DirectLightSample {
     /// Incident radiance along \c wi.
     Spectrum radiance{};
-    /// World-space direction from the surface toward the light.
+    /// World-space direction from the receiving position toward the light.
     Vec3f wi{};
     /// World-space target for Point and Primitive samples.
     Vec3f position{};
-    /// World-space geometric normal of the light's surface at \c position.
+    /// World-space geometric normal of the light's surface at \c position, or zero for a point
+    /// light.
     Vec3f normal{};
     /// Solid-angle density, or discrete mass for a delta light.
     float pdf{};
-    /// Whether the light has no competing BSDF sample.
+    /// Whether the light has no competing BSDF or phase function sample.
     bool delta{};
     LightType type{LightType::Point};
 

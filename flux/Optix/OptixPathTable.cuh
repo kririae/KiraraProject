@@ -16,9 +16,9 @@ KIRA_DEVICE inline std::uint32_t OptixPathTable::Impl::append(
     at(Segment, slot) = Packet{
         .segment = {.prevPosition = state.prevPosition, .distance = hit.preliminary.distance}
     }; // (3)
-    at(PrevVertex, slot) = Packet{
-        .prevVertex = {
-            .normal = state.prevNormal,
+    at(PrevNormal, slot) = Packet{
+        .prevNormal = {
+            .value = state.prevNormal,
             .delta = state.prevDelta,
             .visibility = state.visibility,
             .active = state.active
