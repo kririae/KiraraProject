@@ -36,9 +36,9 @@ PathIntegrator::Impl::onMiss(PathState &path, Scene const &scene) const noexcept
 template <typename Evaluator, typename Scene, typename Hit>
 KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
     PathState &path, Scene const &scene, BSDF::Dispatcher const &bsdfDispatcher,
-    EDF::Dispatcher const &edfDispatcher, Hit const &hit
+    EDF::Dispatcher const &edfDispatcher, Ray const &ray, Hit const &hit
 ) const noexcept {
-    auto const &intr = scene.makeSurfaceInteraction(path.getRay(), hit);
+    auto const &intr = scene.makeSurfaceInteraction(ray, hit);
     auto const &primitive{scene.table.getPrimitive(intr.primitiveIndex)};
     Vec3f const wo{-path.rayDirection};
 
@@ -134,14 +134,15 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE bool PathIntegrator::Impl::sampleMediumScatter
 
 template <typename Evaluator, typename Scene>
 KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onMediumScatter(
-    PathState &path, Scene const &scene, EDF::Dispatcher const &edfDispatcher, float distance
+    PathState &path, Scene const &scene, EDF::Dispatcher const &edfDispatcher, Ray const &ray,
+    float distance
 ) const noexcept {
     if (!canScatter(path) || path.throughput.hmax() == 0.0F) {
         path.active = false;
         return {};
     }
 
-    LightSamplingContext const lightCtx{.position = path.getRay()(distance)};
+    LightSamplingContext const lightCtx{.position = ray(distance)};
 
     // --------------------------------- Light sampling --------------------------------
     Vec3f const u{path.sampler.get3D(SampleUse::Light, path.depth)};

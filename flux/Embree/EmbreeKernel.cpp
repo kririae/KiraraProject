@@ -137,11 +137,11 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
             ShadowRay shadowRay{};
             if (hasScatter)
                 shadowRay = integrator.onMediumScatter<EmbreeEvaluator>(
-                    path, params.scene, edfDispatcher, scatterDistance
+                    path, params.scene, edfDispatcher, ray, scatterDistance
                 );
             else if (hasHit)
                 shadowRay = integrator.onSurfaceHit<EmbreeEvaluator>(
-                    path, params.scene, bsdfDispatcher, edfDispatcher, hit
+                    path, params.scene, bsdfDispatcher, edfDispatcher, ray, hit
                 );
             else
                 integrator.onMiss<EmbreeEvaluator>(path, params.scene);
