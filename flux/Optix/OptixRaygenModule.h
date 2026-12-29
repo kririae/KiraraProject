@@ -19,7 +19,7 @@ class Context;
 
 /// Register budget the raygen module is compiled against. Also bounds how many threads the
 /// device keeps resident, which is what sizes a persistent launch.
-inline constexpr unsigned int raygenMaxRegisterCount = 160;
+inline constexpr unsigned int raygenMaxRegisterCount = 128;
 
 enum class OptixRaygen { Path, Guide };
 
