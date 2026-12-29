@@ -110,7 +110,7 @@ template <typename Evaluator, typename Scene>
         return {};
 
     DirectLightSample sample{};
-    if (light.type == LightType::Point)
+    if (light.type == LightType::Point && scene.lightSampler.hasLights(LightType::Point))
         sample = scene.lights.points[light.index].sampleDirect(ctx);
     else if (light.type == LightType::Primitive)
         sample = detail::samplePrimLight<Evaluator>(scene, edfDispatcher, ctx, light.index, uLight);
