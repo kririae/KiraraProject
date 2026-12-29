@@ -116,7 +116,7 @@ dimensionSetSeed(std::uint32_t pixelSeed, SampleUse use, std::uint32_t depth) no
     constexpr std::uint32_t setsPerDepth{
         sampleUseCount - static_cast<std::uint32_t>(SampleUse::Light)
     };
-    return pixelSeed ^ hashUint(depth * setsPerDepth + static_cast<std::uint32_t>(use));
+    return hashUint(pixelSeed ^ (depth * setsPerDepth + static_cast<std::uint32_t>(use)));
 }
 
 // Quaternary (0, 2m, 3) sequence generators from Ahmed, Pharr, and Huang, "Z++: Temporal,
