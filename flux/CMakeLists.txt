@@ -140,6 +140,7 @@ add_library(
     Scene/ShaderAsset.cpp
     Scene/TriangleMesh.cpp
     Scene/TXContext.cpp
+    Scene/Volume.cpp
     Shading/BSDF.cpp
     Shading/EDF.cpp
     Shading/Medium.cpp

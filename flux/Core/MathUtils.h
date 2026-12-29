@@ -134,6 +134,18 @@ transformVec(float const *transform, Vec3f const &vector) noexcept {
     };
 }
 
+/// \brief Transforms a vector by the linear part of a row-major 3x4 affine transform.
+///
+/// \pre \p transform addresses 12 floats.
+[[nodiscard]] KIRA_HOST_DEVICE inline Vec3f
+transformAffineVec(float const *transform, Vec3f const &vector) noexcept {
+    return {
+        transform[0] * vector.x() + transform[1] * vector.y() + transform[2] * vector.z(),
+        transform[4] * vector.x() + transform[5] * vector.y() + transform[6] * vector.z(),
+        transform[8] * vector.x() + transform[9] * vector.y() + transform[10] * vector.z(),
+    };
+}
+
 template <typename Row>
     requires requires(Row const &row) {
         row.x;

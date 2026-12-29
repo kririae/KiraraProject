@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <type_traits>
 
@@ -7,6 +8,7 @@
 #include "flux/Core/Math.h"
 #include "flux/Core/Ray.h"
 #include "flux/Scene/RenderObject.h"
+#include "flux/Scene/Volume.h"
 #include "flux/Shading/Interaction.h"
 #include "kira/Compiler.h"
 
@@ -23,13 +25,15 @@ struct FreeFlightSample {
     MediumInteraction intr{};
 };
 
-/// \brief A homogeneous participating medium.
+/// \brief A participating medium, which gives each point of the world its coefficients.
 ///
-/// A medium without absorption and scattering is vacuum.
+/// The density at a point multiplies both coefficients. Where it is zero, the medium is vacuum.
 ///
 /// \par Properties
 /// - \c sigma_a: optional nonnegative RGB absorption coefficient in inverse world units.
 /// - \c sigma_s: optional nonnegative RGB scattering coefficient in inverse world units.
+/// - \c density: optional inline Volume. Without it, the density is one everywhere.
+/// - \c transform: optional row-major 3x4 matrix from the coordinates of the density to the world.
 ///
 /// Both coefficients default to zero.
 class Medium final : public RenderObject {
@@ -45,6 +49,8 @@ public:
         None = 0,
         SigmaA = 1U << 0U,
         SigmaS = 1U << 1U,
+        Density = 1U << 2U,
+        Transform = 1U << 3U,
     };
 
     [[nodiscard]] Spectrum const &getSigmaA() const noexcept { return sigmaA_; }
@@ -55,6 +61,19 @@ public:
 
     void setSigmaS(Spectrum const &sigmaS);
 
+    /// \brief Returns the density, or an empty reference if it is one everywhere.
+    [[nodiscard]] Ref<Volume const> getDensity() const noexcept { return density_; }
+
+    /// \pre \p density is empty or belongs to the same Context.
+    void setDensity(Ref<Volume const> density);
+
+    /// \brief Returns the row-major transform from the coordinates of the density to the world.
+    [[nodiscard]] std::array<float, 12> const &getTransform() const noexcept { return transform_; }
+
+    void setTransform(std::array<float, 12> const &transform) {
+        setIfDifferent(transform_, transform, DirtyBits::Transform);
+    }
+
     [[nodiscard]] Impl getImpl() const noexcept;
 
 private:
@@ -62,6 +81,10 @@ private:
 
     Spectrum sigmaA_{};
     Spectrum sigmaS_{};
+    Ref<Volume const> density_;
+    std::array<float, 12> transform_{
+        1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F,
+    };
 };
 
 /// \brief The medium that render kernels read.
@@ -71,6 +94,11 @@ struct Medium::Impl {
 
     /// RGB scattering coefficient in inverse world units.
     Spectrum sigmaS{};
+
+    Volume::Impl density{};
+
+    /// \brief Row-major 3x4 matrix.
+    std::array<float, 12> worldToVolume{};
 
 public:
     /// \brief Returns the fraction of light that crosses the medium along \p ray.
@@ -91,7 +119,26 @@ public:
     ) const noexcept;
 
 private:
+    [[nodiscard]] KIRA_HOST_DEVICE Ray rayInBox(BoxVolume::Impl const &box, Ray ray) const noexcept;
+
+    /// \brief Returns the transmittance over \p length where the density is one.
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(float length) const noexcept;
+
+    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
+    transmittance(ConstantVolume, Ray const &ray) const noexcept;
+
+    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
+    transmittance(BoxVolume::Impl const &box, Ray const &ray) const noexcept;
+
+    [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleFreeFlight(
+        ConstantVolume, //
+        Ray const &ray, Spectrum const &throughput, float uChannel, float uDistance
+    ) const noexcept;
+
+    [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleFreeFlight(
+        BoxVolume::Impl const &box, //
+        Ray const &ray, Spectrum const &throughput, float uChannel, float uDistance
+    ) const noexcept;
 };
 
 template <> inline constexpr bool isEnumFlags<Medium::DirtyBits> = true;
