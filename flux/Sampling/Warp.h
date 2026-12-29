@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file flux/Sampling/Warp.h
-/// \brief Maps from uniform samples to directions and points, and their densities.
+/// \brief Maps from uniform samples to directions, points, and indices, and their densities.
 
 #include <algorithm>
 #include <cmath>
@@ -86,5 +86,22 @@ namespace flux {
 [[nodiscard]] KIRA_HOST_DEVICE inline float cosineHemispherePdf(Vec3f const &direction) noexcept {
     constexpr auto inversePi = std::numbers::inv_pi_v<float>;
     return std::max(direction.z(), 0.0F) * inversePi;
+}
+
+/// \brief Samples an index with a probability proportional to its weight.
+///
+/// Never returns an index without weight.
+/// \pre \p weights are nonnegative with a positive sum. \p sample is in \f$[0,1)\f$.
+[[nodiscard]] KIRA_HOST_DEVICE inline std::uint32_t
+sampleDiscrete(Vec3f const &weights, float sample) noexcept {
+    Vec3f const cdf{
+        weights.x(),
+        weights.x() + weights.y(),
+        weights.x() + weights.y() + weights.z(),
+    };
+    float const target{sample * cdf.z()};
+    if (target < cdf.x())
+        return 0;
+    return target < cdf.y() ? 1 : 2;
 }
 } // namespace flux
