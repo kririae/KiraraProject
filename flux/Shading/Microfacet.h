@@ -41,21 +41,6 @@ public:
         return 2.0F / (1.0F + std::sqrt(1.0F + alpha_ * alpha_ * tanTheta2));
     }
 
-    /// \brief Returns the separable Smith geometry term.
-    [[nodiscard]] KIRA_HOST_DEVICE float
-    G(Vec3f const &wo, Vec3f const &wi, Vec3f const &m) const noexcept {
-        return smithG1(wo, m) * smithG1(wi, m);
-    }
-
-    /// \brief Returns the visible-normal PDF with respect to solid angle at \p m.
-    ///
-    /// \pre \p wo lies above the local surface.
-    [[nodiscard]] KIRA_HOST_DEVICE float pdf(Vec3f const &wo, Vec3f const &m) const noexcept {
-        if (wo.z() <= 0.0F)
-            return 0.0F;
-        return eval(m) * smithG1(wo, m) * std::abs(wo.dot(m)) / wo.z();
-    }
-
     /// \brief Samples the GGX distribution of visible normals.
     ///
     /// Implements the projected-area construction from Heitz 2018. Both the

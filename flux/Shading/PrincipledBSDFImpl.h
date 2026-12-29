@@ -182,12 +182,13 @@ KIRA_HOST_DEVICE inline BSDFEvaluation Scattering::evalAndPdf(Vec3f const &wi) c
     if (!geometry.valid)
         return {};
 
-    auto const orientedWo = frontSide ? wo : -wo;
     auto const F = std::get<0>(fresnelDielectric(std::abs(geometry.woDotM), etaNext));
     auto const specular = specularWeights(frontSide, bsdfWeight, F);
-    auto const microfacetPdf = ggx.pdf(orientedWo, geometry.m) * geometry.dMdWi;
     auto const D = ggx.eval(geometry.m);
-    auto const G = ggx.G(wo, wi, geometry.m);
+    auto const G1 = ggx.smithG1(wo, geometry.m);
+    auto const G = G1 * ggx.smithG1(wi, geometry.m);
+    auto const microfacetPdf =
+        G1 * D * std::abs(geometry.woDotM) / std::abs(cosWo) * geometry.dMdWi;
 
     auto result = BSDFEvaluation{};
 
