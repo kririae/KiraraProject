@@ -106,16 +106,9 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
     return {std::cos(phi) * sinTheta, std::sin(phi) * sinTheta, cosTheta};
 }
 
-[[nodiscard]] KIRA_HOST_DEVICE inline float clearcoatG1(Vec3f const &v, Vec3f const &m) noexcept {
-    if (v.dot(m) * v.z() <= 0.0F)
-        return 0.0F;
-
-    auto const cosTheta = std::abs(v.z());
-    if (cosTheta == 1.0F)
-        return 1.0F;
-
+[[nodiscard]] KIRA_HOST_DEVICE inline float clearcoatG1(Vec3f const &v) noexcept {
     constexpr auto alpha = 0.25F;
-    auto const tanTheta2 = (1.0F - cosTheta * cosTheta) / (cosTheta * cosTheta);
+    auto const tanTheta2 = (1.0F - v.z() * v.z()) / (v.z() * v.z());
     return 2.0F / (1.0F + std::sqrt(1.0F + alpha * alpha * tanTheta2));
 }
 
@@ -125,9 +118,7 @@ specularWeights(bool frontSide, float bsdfWeight, float F) noexcept {
     if (!frontSide)
         return Spectrum{bsdfWeight * F};
 
-    auto result = Spectrum{};
-    if (params.metallic > 0.0F)
-        result = result + schlick(params.baseColor, cosTheta) * params.metallic;
+    auto result = schlick(params.baseColor, cosTheta) * params.metallic;
 
     if (params.specTint > 0.0F) {
         auto const lum = luminance(params.baseColor);
@@ -164,8 +155,6 @@ public:
 
 private:
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum sheenColor() const noexcept {
-        if (params.sheenTint == 0.0F)
-            return Spectrum{1.0F};
         auto const lum = luminance(params.baseColor);
         auto const tint = lum > 0.0F ? params.baseColor / lum : Spectrum{1.0F};
         return Spectrum{1.0F} + (tint - Spectrum{1.0F}) * params.sheenTint;
@@ -185,8 +174,8 @@ KIRA_HOST_DEVICE inline BSDFEvaluation Scattering::evalAndPdf(Vec3f const &wi) c
     auto const F = std::get<0>(fresnelDielectric(std::abs(geometry.woDotM), etaNext));
     auto const specular = specularWeights(frontSide, bsdfWeight, F);
     auto const D = ggx.eval(geometry.m);
-    auto const G1 = ggx.smithG1(wo, geometry.m);
-    auto const G = G1 * ggx.smithG1(wi, geometry.m);
+    auto const G1 = ggx.smithG1(wo);
+    auto const G = G1 * ggx.smithG1(wi);
     auto const microfacetPdf =
         G1 * D * std::abs(geometry.woDotM) / std::abs(cosWo) * geometry.dMdWi;
 
@@ -213,7 +202,7 @@ KIRA_HOST_DEVICE inline BSDFEvaluation Scattering::evalAndPdf(Vec3f const &wi) c
     if (params.clearcoat > 0.0F) {
         auto const Dc = gtr1(geometry.m, clearcoatAlpha);
         auto const Fc = schlick(0.04F, std::abs(geometry.woDotM));
-        auto const Gc = clearcoatG1(wo, geometry.m) * clearcoatG1(wi, geometry.m);
+        auto const Gc = clearcoatG1(wo) * clearcoatG1(wi);
         result.value =
             result.value + Spectrum{0.25F * params.clearcoat * Fc * Dc * Gc * std::abs(cosWi)};
         result.pdf += lobes.clearcoat * Dc * geometry.m.z() * geometry.dMdWi;

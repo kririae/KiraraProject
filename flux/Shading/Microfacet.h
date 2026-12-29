@@ -28,16 +28,11 @@ public:
         return alpha2 / (std::numbers::pi_v<float> * denom * denom);
     }
 
-    /// \brief Returns the Smith masking term for one direction.
-    [[nodiscard]] KIRA_HOST_DEVICE float smithG1(Vec3f const &v, Vec3f const &m) const noexcept {
-        if (v.dot(m) * v.z() <= 0.0F)
-            return 0.0F;
-
-        auto const xy2 = v.x() * v.x() + v.y() * v.y();
-        if (xy2 == 0.0F)
-            return 1.0F;
-
-        auto const tanTheta2 = xy2 / (v.z() * v.z());
+    /// \brief Returns the Smith masking term for \p v.
+    ///
+    /// \pre \p v sees the front of the microfacet.
+    [[nodiscard]] KIRA_HOST_DEVICE float smithG1(Vec3f const &v) const noexcept {
+        auto const tanTheta2 = (v.x() * v.x() + v.y() * v.y()) / (v.z() * v.z());
         return 2.0F / (1.0F + std::sqrt(1.0F + alpha_ * alpha_ * tanTheta2));
     }
 
