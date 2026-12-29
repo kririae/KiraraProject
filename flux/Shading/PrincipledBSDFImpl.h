@@ -150,10 +150,15 @@ public:
     }
 
     [[nodiscard]] KIRA_HOST_DEVICE BSDFEvaluation evalAndPdf(Vec3f const &wi) const noexcept;
-    [[nodiscard]] KIRA_HOST_DEVICE BSDFSample sample(float u1, Vec2f const &u2) const noexcept;
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFResult
+    execute(Vec3f const &wi, bool eval, float u1, Vec2f const &u2) const noexcept;
     [[nodiscard]] KIRA_HOST_DEVICE BSDFGuide computeGuide() const noexcept;
 
 private:
+    /// \brief Samples a direction. A continuous sample has neither a weight nor a PDF yet.
+    [[nodiscard]] KIRA_HOST_DEVICE BSDFSample
+    sampleDirection(float u1, Vec2f const &u2) const noexcept;
+
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum sheenColor() const noexcept {
         auto const lum = luminance(params.baseColor);
         auto const tint = lum > 0.0F ? params.baseColor / lum : Spectrum{1.0F};
@@ -243,7 +248,8 @@ KIRA_HOST_DEVICE inline BSDFEvaluation Scattering::evalAndPdf(Vec3f const &wi) c
     return result;
 }
 
-KIRA_HOST_DEVICE inline BSDFSample Scattering::sample(float u1, Vec2f const &u2) const noexcept {
+KIRA_HOST_DEVICE inline BSDFSample
+Scattering::sampleDirection(float u1, Vec2f const &u2) const noexcept {
     auto wi = Vec3f{};
     auto lobe = BSDFLobe::None;
     auto sampleEta = 1.0F;
@@ -283,17 +289,33 @@ KIRA_HOST_DEVICE inline BSDFSample Scattering::sample(float u1, Vec2f const &u2)
         }
     }
 
-    auto const evaluation = evalAndPdf(wi);
-    if (evaluation.pdf <= 0.0F)
-        return {};
+    return {.wi = wi, .eta = sampleEta, .lobe = lobe};
+}
 
-    return {
-        .weight = evaluation.value / evaluation.pdf,
-        .wi = wi,
-        .pdf = evaluation.pdf,
-        .eta = sampleEta,
-        .lobe = lobe,
-    };
+KIRA_HOST_DEVICE inline BSDFResult
+Scattering::execute(Vec3f const &wi, bool eval, float u1, Vec2f const &u2) const noexcept {
+    auto result = BSDFResult{.sample = sampleDirection(u1, u2)};
+    auto &sample = result.sample;
+
+    // Pass 0 evaluates the light, and pass 1 the sampled direction. The loop body holds the only
+    // copy of evalAndPdf in the kernel.
+    int const end{sample.isDelta() ? 1 : 2};
+#if defined(__CUDA_ARCH__)
+#pragma unroll 1
+#endif
+    for (int pass{eval ? 0 : 1}; pass < end; ++pass) {
+        Vec3f const direction{pass == 0 ? wi : sample.wi};
+        auto const evaluation = evalAndPdf(direction);
+        if (pass == 0) {
+            result.evaluation = evaluation;
+        } else if (evaluation.pdf <= 0.0F) {
+            sample = {};
+        } else {
+            sample.weight = evaluation.value / evaluation.pdf;
+            sample.pdf = evaluation.pdf;
+        }
+    }
+    return result;
 }
 
 [[nodiscard]] KIRA_HOST_DEVICE inline float computeGuideDiffuseWeight(float alpha) noexcept {
@@ -374,11 +396,7 @@ KIRA_HOST_DEVICE inline BSDFResult PrincipledBSDF::Impl::execute(
     if (!scattering.canScatter())
         return {};
 
-    auto result = BSDFResult{};
-    if (eval)
-        result.evaluation = scattering.evalAndPdf(wi);
-    result.sample = scattering.sample(u1, u2);
-    return result;
+    return scattering.execute(wi, eval, u1, u2);
 }
 
 template <typename Evaluator>
@@ -392,8 +410,9 @@ KIRA_HOST_DEVICE inline BSDFGuideSample PrincipledBSDF::Impl::sampleGuide(
     auto const guide = scattering.computeGuide();
     return {
         .guide = guide,
-        .continuation =
-            guide.specularAlbedo.hmax() > 0.0F ? scattering.sample(u1, u2) : BSDFSample{},
+        .continuation = guide.specularAlbedo.hmax() > 0.0F
+                            ? scattering.execute({}, false, u1, u2).sample
+                            : BSDFSample{},
     };
 }
 } // namespace flux
