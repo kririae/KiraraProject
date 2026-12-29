@@ -71,9 +71,6 @@ offsetRayOrigin(Vec3f const &p, Vec3f const &n, Vec3f const &d) noexcept {
     Vec3f const &position, Vec3f const &normal, Vec3f const &target, Vec3f const &targetNormal
 ) noexcept {
     auto const initialD = target - position;
-    if (initialD.norm2() == 0.0F)
-        return {.origin = position, .direction = {}, .maxDistance = 0.0F};
-
     auto origin = offsetRayOrigin(position, normal, initialD);
     auto d = offsetRayOrigin(target, targetNormal, origin - target) - origin;
     if (d.dot(initialD) <= 0.0F) {
