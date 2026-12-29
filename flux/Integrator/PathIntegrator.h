@@ -135,9 +135,9 @@ public:
     ///
     ///     ShadowRay shadowRay{};
     ///     if (hasScatter)
-    ///         shadowRay = onMediumScatter(path, scene, edfDispatcher, scatterDistance);
+    ///         shadowRay = onMediumScatter(path, scene, edfDispatcher, ray, scatterDistance);
     ///     else if (hasHit)
-    ///         shadowRay = onSurfaceHit(path, scene, bsdfDispatcher, edfDispatcher, hit);
+    ///         shadowRay = onSurfaceHit(path, scene, bsdfDispatcher, edfDispatcher, ray, hit);
     ///     else
     ///         onMiss(path, scene);
     ///
@@ -172,12 +172,12 @@ public:
         ///
         /// The shadow ray counts even if the path ends.
         ///
-        /// \pre \p hit is the intersection of \c PathState::getRay with \p scene. The throughput
-        /// extends to \p hit.
+        /// \pre \p ray is \c PathState::getRay, and \p hit is its intersection with \p scene. The
+        /// throughput extends to \p hit.
         template <typename Evaluator, typename Scene, typename Hit>
         [[nodiscard]] KIRA_HOST_DEVICE ShadowRay onSurfaceHit(
             PathState &path, Scene const &scene, BSDF::Dispatcher const &bsdfDispatcher,
-            EDF::Dispatcher const &edfDispatcher, Hit const &hit
+            EDF::Dispatcher const &edfDispatcher, Ray const &ray, Hit const &hit
         ) const noexcept;
 
         /// \brief Samples whether the path scatters in the medium along \p ray, and extends the
@@ -196,11 +196,11 @@ public:
         ///
         /// The shadow ray counts even if the path ends.
         ///
-        /// \pre \p distance is along \c PathState::getRay. The throughput extends to the scatter.
+        /// \pre \p ray is \c PathState::getRay. The throughput extends to the scatter.
         template <typename Evaluator, typename Scene>
         [[nodiscard]] KIRA_HOST_DEVICE ShadowRay onMediumScatter(
             PathState &path, Scene const &scene, EDF::Dispatcher const &edfDispatcher,
-            float distance
+            Ray const &ray, float distance
         ) const noexcept;
 
         /// \brief Returns whether \p path may scatter at its next vertex.

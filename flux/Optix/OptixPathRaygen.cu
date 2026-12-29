@@ -210,18 +210,21 @@ extern "C" __global__ void __raygen__path() { // NOLINT
         }
 
         // (7) Resumption
-        if (!lane.hasPath())
+        if (!lane.hasPath()) {
             hasHit = lane.tryResume(path, hit);
+            if (hasHit)
+                ray = path.getRay();
+        }
 
         // (8) Shading
         flux::ShadowRay shadowRay{};
         if (hasScatter)
             shadowRay = params.integrator.onMediumScatter<OptixEvaluator>(
-                path, params.scene, params.edfDispatcher, scatterDistance
+                path, params.scene, params.edfDispatcher, ray, scatterDistance
             );
         else if (hasHit)
             shadowRay = params.integrator.onSurfaceHit<OptixEvaluator>(
-                path, params.scene, params.bsdfDispatcher, params.edfDispatcher, hit
+                path, params.scene, params.bsdfDispatcher, params.edfDispatcher, ray, hit
             );
 
         // (9) Visibility
