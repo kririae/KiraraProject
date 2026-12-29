@@ -10,6 +10,7 @@
 #include "flux/Core/RayFootprint.h"
 #include "flux/Scene/Light.h"
 #include "flux/Shading/Frame.h"
+#include "flux/Shading/PhaseFunction.h"
 #include "flux/Shading/Texture.h"
 #include "kira/Compiler.h"
 
@@ -85,6 +86,8 @@ struct MediumInteraction {
 
     /// Distance from the origin of the ray to the point.
     float distance{};
+
+    HGPhaseFunction phase{};
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE LightSamplingContext getLightCtx() const noexcept {

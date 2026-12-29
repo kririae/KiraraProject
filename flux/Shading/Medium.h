@@ -10,6 +10,7 @@
 #include "flux/Scene/RenderObject.h"
 #include "flux/Scene/Volume.h"
 #include "flux/Shading/Interaction.h"
+#include "flux/Shading/PhaseFunction.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -32,10 +33,11 @@ struct FreeFlightSample {
 /// \par Properties
 /// - \c sigma_a: optional nonnegative RGB absorption coefficient in inverse world units.
 /// - \c sigma_s: optional nonnegative RGB scattering coefficient in inverse world units.
+/// - \c g: optional asymmetry of the phase function, between -1 and 1.
 /// - \c density: optional inline Volume. Without it, the density is one everywhere.
 /// - \c transform: optional row-major 3x4 matrix from the coordinates of the density to the world.
 ///
-/// Both coefficients default to zero.
+/// Both coefficients and \c g default to zero.
 class Medium final : public RenderObject {
     friend class TXContext;
 
@@ -49,8 +51,9 @@ public:
         None = 0,
         SigmaA = 1U << 0U,
         SigmaS = 1U << 1U,
-        Density = 1U << 2U,
-        Transform = 1U << 3U,
+        G = 1U << 2U,
+        Density = 1U << 3U,
+        Transform = 1U << 4U,
     };
 
     [[nodiscard]] Spectrum const &getSigmaA() const noexcept { return sigmaA_; }
@@ -60,6 +63,10 @@ public:
     [[nodiscard]] Spectrum const &getSigmaS() const noexcept { return sigmaS_; }
 
     void setSigmaS(Spectrum const &sigmaS);
+
+    [[nodiscard]] float getG() const noexcept { return g_; }
+
+    void setG(float g);
 
     /// \brief Returns the density, or an empty reference if it is one everywhere.
     [[nodiscard]] Ref<Volume const> getDensity() const noexcept { return density_; }
@@ -81,6 +88,7 @@ private:
 
     Spectrum sigmaA_{};
     Spectrum sigmaS_{};
+    float g_{};
     Ref<Volume const> density_;
     std::array<float, 12> transform_{
         1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F,
@@ -94,6 +102,8 @@ struct Medium::Impl {
 
     /// RGB scattering coefficient in inverse world units.
     Spectrum sigmaS{};
+
+    HGPhaseFunction phase{};
 
     Volume::Impl density{};
 

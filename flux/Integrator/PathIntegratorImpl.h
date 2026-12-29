@@ -1,9 +1,6 @@
 #pragma once
 
-#include <numbers>
-
 #include "flux/Integrator/PathIntegrator.h"
-#include "flux/Sampling/Warp.h"
 #include "flux/Scene/EnvMapLightImpl.h"
 #include "flux/Scene/LightSampling.h"
 #include "flux/Shading/BSDFImpl.h"
@@ -122,27 +119,26 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onMediumScatte
         return {};
     }
 
-    // --------------------------------- Phase function --------------------------------
-    // The phase function is isotropic, so its value is also the PDF of its samples.
-    constexpr float phase{0.25F * std::numbers::inv_pi_v<float>};
-    Vec3f const wi{uniformSampleSphere(path.sampler.get2D(SampleUse::Phase, path.depth))};
+    Vec3f const wo{-path.rayDirection};
 
     // -------------------------- Light sampling contribution --------------------------
     ShadowRay shadowRay{};
     if (light.pdf > 0.0F) {
+        float const value{intr.phase.eval(wo, light.wi)};
         // Phase sampling cannot reach a delta light.
-        float const weight{light.delta ? 1.0F : misWeight(light.pdf, phase)};
+        float const weight{light.delta ? 1.0F : misWeight(light.pdf, value)};
         shadowRay.ray = light.isInfLight()
                             ? Ray{.origin = intr.position, .direction = light.wi}
                             : spawnRayTo(intr.position, Vec3f{}, light.position, light.normal);
-        shadowRay.Ld = path.throughput * phase * light.radiance * (weight / light.pdf);
+        shadowRay.Ld = path.throughput * value * light.radiance * (weight / light.pdf);
     }
 
     // ------------------------------------ Next ray -----------------------------------
-    path.scatter(intr, wi, phase);
+    auto const sample{intr.phase.sample(wo, path.sampler.get2D(SampleUse::Phase, path.depth))};
+    path.scatter(intr, sample);
     auto footprint = path.footprint.unpack();
     footprint.propagate(intr.distance);
-    footprint.setDiffuse();
+    footprint.scatter(sample.pdf);
     path.footprint = PackedRayFootprint::pack(footprint);
 
     return shadowRay;

@@ -55,21 +55,21 @@ public:
             angle /= eta;
     }
 
-    /// \brief Broadens the cone after BSDF scattering.
+    /// \brief Broadens the cone after a scatter.
     ///
-    /// The spread grows as \p bsdf falls. Values no greater than
-    /// \f$1/\pi\f$ use the diffuse limit.
-    KIRA_HOST_DEVICE void scatter(float bsdf) noexcept {
+    /// \p value is that of the BSDF or the phase function. The spread grows as it falls. Values no
+    /// greater than \f$1/\pi\f$ use the diffuse limit.
+    KIRA_HOST_DEVICE void scatter(float value) noexcept {
         if (angle >= maxAngle)
             return;
 
         constexpr auto inversePi = std::numbers::inv_pi_v<float>;
-        if (bsdf <= inversePi) {
+        if (value <= inversePi) {
             setDiffuse();
             return;
         }
 
-        angle += maxAngle * inversePi / bsdf;
+        angle += maxAngle * inversePi / value;
         if (angle >= maxAngle)
             setDiffuse();
     }
@@ -105,9 +105,9 @@ struct RayFootprint {
             cone.refract(eta);
     }
 
-    KIRA_HOST_DEVICE void scatter(float bsdf) noexcept {
+    KIRA_HOST_DEVICE void scatter(float value) noexcept {
         for (auto &cone : cones)
-            cone.scatter(bsdf);
+            cone.scatter(value);
     }
 
     /// \brief Returns the larger absolute cone angle for environment-map filtering.

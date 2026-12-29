@@ -1,6 +1,7 @@
 #include "flux/Shading/Medium.h"
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <stdexcept>
 
 #include "flux/Core/Logging.h"
@@ -17,12 +18,20 @@ namespace {
         }
     return coefficient;
 }
+
+[[nodiscard]] float boundG(float g) {
+    float const bounded{std::clamp(g, -HGPhaseFunction::maxG, HGPhaseFunction::maxG)};
+    if (bounded != g)
+        LogWarn("Medium: g {} is out of range, using {}", g, bounded);
+    return bounded;
+}
 } // namespace
 
 Medium::Medium(TXContext &tx, kira::Properties const &props)
     : RenderObject(tx),
       sigmaA_(boundCoefficient("sigma_a", props.use_or<Spectrum>("sigma_a", Spectrum{}))),
-      sigmaS_(boundCoefficient("sigma_s", props.use_or<Spectrum>("sigma_s", Spectrum{}))) {
+      sigmaS_(boundCoefficient("sigma_s", props.use_or<Spectrum>("sigma_s", Spectrum{}))),
+      g_(boundG(props.use_or<float>("g", 0.0F))) {
     if (props.contains("density"))
         density_ = tx.create<Volume>(props.use_view("density"));
 
@@ -43,6 +52,8 @@ void Medium::setSigmaS(Spectrum const &sigmaS) {
     setIfDifferent(sigmaS_, boundCoefficient("sigma_s", sigmaS), DirtyBits::SigmaS);
 }
 
+void Medium::setG(float g) { setIfDifferent(g_, boundG(g), DirtyBits::G); }
+
 void Medium::setDensity(Ref<Volume const> density) {
     if (density && (!getContext() || density->getContext() != getContext()))
         throw std::invalid_argument("Medium: density belongs to another context");
@@ -52,7 +63,7 @@ void Medium::setDensity(Ref<Volume const> density) {
 Medium::Impl Medium::getImpl() const noexcept {
     using Affine = Eigen::Transform<float, 3, Eigen::AffineCompact, Eigen::RowMajor>;
 
-    Impl impl{.sigmaA = sigmaA_, .sigmaS = sigmaS_};
+    Impl impl{.sigmaA = sigmaA_, .sigmaS = sigmaS_, .phase = {.g = g_}};
     if (density_)
         impl.density = density_->getImpl();
 

@@ -16,6 +16,7 @@
 #include "flux/Shading/EDF.h"
 #include "flux/Shading/Frame.h"
 #include "flux/Shading/Interaction.h"
+#include "flux/Shading/PhaseFunction.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -99,13 +100,13 @@ public:
         ++depth;
     }
 
-    /// \brief Leaves \p intr along \p wi, sampled with \p pdf.
+    /// \brief Leaves \p intr along \p sample.
     KIRA_HOST_DEVICE void
-    scatter(MediumInteraction const &intr, Vec3f const &wi, float pdf) noexcept {
+    scatter(MediumInteraction const &intr, PhaseFunctionSample const &sample) noexcept {
         prevPosition = intr.position;
         prevNormal = Vec3f{};
-        rayDirection = wi;
-        rayDirectionPdf = pdf;
+        rayDirection = sample.wi;
+        rayDirectionPdf = sample.pdf;
         prevDelta = false;
         visibility = RayVisibility::Secondary;
         ++depth;
