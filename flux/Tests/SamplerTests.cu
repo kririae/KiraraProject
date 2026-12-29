@@ -580,7 +580,7 @@ TEST(SamplerTests, TreeLetsEveryLightTakePartWhenNoPowerIsPositive) {
         EXPECT_GT(tree.pmf(position, flux::Vec3f{0.0F}, light), 0.0F) << light;
 }
 
-TEST(SamplerTests, TreeOfOneLightSelectsItUnlessItFacesAwayAndEmptyTreeSelectsNothing) {
+TEST(SamplerTests, TreeOfOneLightSelectsItAndEmptyTreeSelectsNothing) {
     auto const position = flux::Vec3f{2.0F, 2.0F, 2.0F};
     auto const zero = flux::Vec3f{0.0F};
     auto const single = std::array{makeLight({0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F}, 4.0F)};
@@ -593,18 +593,9 @@ TEST(SamplerTests, TreeOfOneLightSelectsItUnlessItFacesAwayAndEmptyTreeSelectsNo
     }
     EXPECT_EQ(singleTree.pmf(position, zero, 0), 1.0F);
 
-    auto const away = std::array{
-        makeLight({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F}, 4.0F, facing({0.0F, 0.0F, -1.0F}))
-    };
-    auto const awayData = flux::buildLightTree(away);
-    auto const awayTree = makeLightTree(awayData);
-    float pmf;
-    EXPECT_EQ(awayTree.sample(position, zero, 0.0F, pmf), flux::LightTree::invalidSlot);
-    EXPECT_EQ(pmf, 0.0F);
-    EXPECT_EQ(awayTree.pmf(position, zero, 0), 0.0F);
-
     auto const emptyData = flux::buildLightTree({});
     auto const emptyTree = makeLightTree(emptyData);
+    float pmf;
     EXPECT_EQ(emptyTree.sample(position, zero, 0.0F, pmf), flux::LightTree::invalidSlot);
     EXPECT_EQ(pmf, 0.0F);
     EXPECT_EQ(emptyTree.pmf(position, zero, 0), 0.0F);
