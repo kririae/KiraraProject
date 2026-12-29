@@ -54,7 +54,7 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t
     sample(LightSamplingContext const &ctx, float u, float &pmfValue) const noexcept {
         float const infLightProb{computeInfLightProb(ctx)};
-        float const belowOne{std::nextafter(1.0F, 0.0F)};
+        constexpr float belowOne{0x1.fffffep-1F};
         if (u < infLightProb) {
             auto const slot{infLights.sample(std::min(u / infLightProb, belowOne), pmfValue)};
             pmfValue *= infLightProb;
