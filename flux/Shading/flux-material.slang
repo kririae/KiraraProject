@@ -289,38 +289,32 @@ public float3 toShadingFrame(float3 normal, float3 v)
     return float3(dot(v, tangent), dot(v, bitangent), dot(v, normal));
 }
 
-/// \brief Samples a direction of \p bsdf, and evaluates \p bsdf there once.
-public BSDFSample sample<B : IBSDF>(B bsdf, float3 wo, float u1, float2 u2)
-{
-    let direction = bsdf.sampleDirection(wo, u1, u2);
-    BSDFSample result = {float3(0.0), direction.wi, 0.0, direction.eta, direction.lobe};
-    if (direction.lobe == BSDFLobe.None)
-        return result;
-
-    if (isDelta(direction.lobe))
-    {
-        result.pdf = direction.delta.pdf;
-        if (result.pdf > 0.0)
-            result.weight = direction.delta.value / result.pdf;
-        return result;
-    }
-
-    let evaluation = bsdf.evalAndPdf(wo, direction.wi);
-    result.pdf = evaluation.pdf;
-    if (evaluation.pdf > 0.0)
-        result.weight = evaluation.value / evaluation.pdf;
-    return result;
-}
-
 /// \brief Samples \p bsdf, and evaluates \p wi when \p eval is true.
 ///
 /// \pre The directions are normalized and shading-local, and \p u1 and \p u2 lie in [0, 1).
 public BSDFResult execute<B : IBSDF>(B bsdf, float3 wo, float3 wi, bool eval, float u1, float2 u2)
 {
+    let direction = bsdf.sampleDirection(wo, u1, u2);
     BSDFResult result = {};
-    if (eval)
-        result.evaluation = bsdf.evalAndPdf(wo, wi);
-    result.sample = sample(bsdf, wo, u1, u2);
+    result.sample = {float3(0.0), direction.wi, 0.0, direction.eta, direction.lobe};
+
+    // Pass 0 evaluates the light, and pass 1 the sampled direction. The loop body holds the only
+    // copy of evalAndPdf in the callable.
+    var sampled = direction.delta;
+    let end = direction.lobe == BSDFLobe.None || isDelta(direction.lobe) ? 1 : 2;
+    [loop]
+    for (int pass = eval ? 0 : 1; pass < end; ++pass)
+    {
+        let evaluation = bsdf.evalAndPdf(wo, pass == 0 ? wi : direction.wi);
+        if (pass == 0)
+            result.evaluation = evaluation;
+        else
+            sampled = evaluation;
+    }
+
+    result.sample.pdf = sampled.pdf;
+    if (sampled.pdf > 0.0)
+        result.sample.weight = sampled.value / sampled.pdf;
     return result;
 }
 
