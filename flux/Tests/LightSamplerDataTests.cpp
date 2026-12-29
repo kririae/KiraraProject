@@ -70,7 +70,7 @@ makePointLight(flux::Context &context, flux::Spectrum const &intensity = {1.0F, 
 }
 
 [[nodiscard]] float getPmf(flux::LightSamplerData const &table, std::uint32_t slot) {
-    return table.getLightSampler(flux::LightSamplerType::Power).storage.power.pmf({}, slot);
+    return table.getLightSampler(flux::LightSamplerType::Power).storage.power.pmf({}, {}, slot);
 }
 
 /// Checks that the slot maps and handles name each other for every primitive.
