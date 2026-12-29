@@ -59,7 +59,7 @@ OptixGuideResult fluxSampleGuide(
     converted.specularAlbedo = guide.specularAlbedo;
     BSDFSample continuation = {};
     if (any(guide.specularAlbedo > 0.0))
-        continuation = sample(bsdf, wo, u1, u2);
+        continuation = execute(bsdf, wo, float3(0.0), false, u1, u2).sample;
     converted.continuation = toOptixSample(continuation);
     return converted;
 }
