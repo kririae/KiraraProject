@@ -15,9 +15,9 @@
 namespace flux {
 /// \brief Piecewise-constant distribution over the unit square.
 struct Distribution2D {
-    /// Row-major conditional CDFs, one normalized CDF per row.
+    /// Row-major conditional CDFs, one per row. The last value of each is one.
     float const *condCDF{};
-    /// Normalized CDF selecting a row.
+    /// CDF selecting a row. The last value is one.
     float const *rowCDF{};
     Vec2u extent{};
     /// Optional bounds from \c buildSearchBounds for these CDFs.
@@ -72,24 +72,16 @@ KIRA_HOST_DEVICE inline float Distribution2D::sample1D(
     float const *cdf, std::uint16_t const *bounds, std::uint32_t size, float u,
     std::uint32_t &index, float &pdf
 ) noexcept {
-    if (!(u < 1.0F))
-        u = std::nextafter(1.0F, 0.0F);
     std::size_t first{};
     std::size_t last{size};
-    if (bounds && u >= 0.0F) {
+    if (bounds) {
         auto const bin = static_cast<std::uint32_t>(u * searchBins);
         first = bounds[bin];
         last = bounds[bin + 1U];
     }
-    auto const rank = first + upperBoundIndex(cdf + first, last - first, u);
-    index = static_cast<std::uint32_t>(std::min<std::size_t>(rank, size - 1U));
+    index = static_cast<std::uint32_t>(first + upperBoundIndex(cdf + first, last - first, u));
     auto const prev = index == 0 ? 0.0F : cdf[index - 1];
     auto const mass = cdf[index] - prev;
-    if (!(mass > 0.0F)) {
-        pdf = 0.0F;
-        return (static_cast<float>(index) + 0.5F) / static_cast<float>(size);
-    }
-
     pdf = mass * static_cast<float>(size);
     return (static_cast<float>(index) + (u - prev) / mass) / static_cast<float>(size);
 }
