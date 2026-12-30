@@ -23,7 +23,7 @@ class TriangleMesh;
 /// After a sync that throws nothing, \c primitives_ holds one primitive per element of
 /// \c instanceTransforms_ when \c geometry_ is non-null, and none otherwise. Primitive \c i has
 /// the geometry \c geometry_, the transform <tt>transform_ * instanceTransforms_[i]</tt>, and the
-/// visibility, ray visibility, and material of the mesh.
+/// mesh material. Hiding the mesh preserves \c rayVisibility_ for the next time it is shown.
 class HdFLuxMesh final : public pxr::HdMesh {
 public:
     explicit HdFLuxMesh(pxr::SdfPath const &id);

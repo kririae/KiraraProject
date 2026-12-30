@@ -90,7 +90,7 @@ public:
 
     /// \brief Resolves bindings to indices in the owning Context.
     ///
-    /// \pre Call only during sync.
+    /// \pre Call only during sync while \c getContext() is non-null.
     [[nodiscard]] Impl getImpl() const;
 
 private:
@@ -124,19 +124,12 @@ struct Primitive::Impl {
     std::int32_t objectId{-1};
     std::int32_t instanceId{-1};
 
-    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t getGeometryIndex() const noexcept {
-        return geometryIndex;
-    }
-
     [[nodiscard]] KIRA_HOST_DEVICE bool hasBSDF() const noexcept {
         return bsdfIndex != invalidBSDFIndex;
     }
-    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t getBSDFIndex() const noexcept { return bsdfIndex; }
-
     [[nodiscard]] KIRA_HOST_DEVICE bool hasEDF() const noexcept {
         return edfIndex != invalidEDFIndex;
     }
-    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t getEDFIndex() const noexcept { return edfIndex; }
 };
 
 template <> inline constexpr bool isEnumFlags<Primitive::DirtyBits> = true;

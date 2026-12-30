@@ -64,7 +64,7 @@ public:
             auto const &primitive = tableData.primitives[index];
             instances.push_back({
                 .primitiveIndex = static_cast<std::uint32_t>(index),
-                .gas = gases.at(primitive.getGeometryIndex()),
+                .gas = gases.at(primitive.geometryIndex),
                 .transform = tableData.transforms[index],
                 .visibility = visibility,
             });

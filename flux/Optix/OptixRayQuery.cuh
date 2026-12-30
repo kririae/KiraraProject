@@ -249,7 +249,7 @@ private:
 
     auto const primitiveIndex = query.getCommittedInstanceId();
     auto const &primitive = table.getPrimitive(primitiveIndex);
-    auto const &geometry = table.getGeometry(primitive.getGeometryIndex());
+    auto const &geometry = table.getGeometry(primitive.geometryIndex);
     auto const preliminary = query.getCommittedIntersection();
     auto const worldToObject = query.getCommittedWorldToObjectRows();
     surface = makeSurfaceInteraction(

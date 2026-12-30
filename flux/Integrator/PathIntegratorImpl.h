@@ -45,7 +45,7 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
     // -------------------------------- Direct emission --------------------------------
     if (primitive.hasEDF() && path.depth < maxDepth) {
         // A shader EDF evaluates with zero texture derivatives.
-        auto const &edf{scene.table.getEDF(primitive.getEDFIndex())};
+        auto const &edf{scene.table.getEDF(primitive.edfIndex)};
         Spectrum const Le{edfDispatcher.evaluate<Evaluator>(edf, intr, wo)};
 
         float const weight{
@@ -77,7 +77,7 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
     auto const ctx{makeShadingContext(intr, path.rayDirection, footprint, minAlpha)};
 
     Frame const frame{intr.shadingNormal};
-    auto const &bsdf{scene.table.getBSDF(primitive.getBSDFIndex())};
+    auto const &bsdf{scene.table.getBSDF(primitive.bsdfIndex)};
     auto const [bsdfEval, bsdfSample]{bsdfDispatcher.execute<Evaluator>(
         bsdf, ctx, frame.toLocal(wo), frame.toLocal(light.wi), light.pdf > 0.0F, uLobe, uDirection
     )};

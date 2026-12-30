@@ -479,12 +479,12 @@ void OptixContext::pImpl::buildIas() {
         auto const &primitive = table.primitives[index];
         instanceIndexByPrimitive[index] = static_cast<std::uint32_t>(instanceDescs.size());
         auto const bsdfType =
-            primitive.hasBSDF() ? table.bsdfs[primitive.getBSDFIndex()].type : BSDFType::Diffuse;
+            primitive.hasBSDF() ? table.bsdfs[primitive.bsdfIndex].type : BSDFType::Diffuse;
 
         // Every geometry is a triangle mesh.
         instanceDescs.push_back({
             .primitiveIndex = static_cast<std::uint32_t>(index),
-            .gas = gases.at(primitive.getGeometryIndex()),
+            .gas = gases.at(primitive.geometryIndex),
             .sbtOffset = OptixSbt::getInstanceOffset(bsdfType, GeometryType::TriangleMesh),
             .transform = table.transforms[index],
             .visibility = visibility,
