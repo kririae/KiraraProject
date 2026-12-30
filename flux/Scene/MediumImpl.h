@@ -5,14 +5,13 @@
 #include "flux/Core/MathUtils.h"
 #include "flux/Sampling/Warp.h"
 #include "flux/Scene/Medium.h"
-#include "flux/Scene/VolumeImpl.h"
 
 namespace flux {
-KIRA_HOST_DEVICE inline Ray
-Medium::Impl::rayInBox(BoxVolume::Impl const &box, Ray ray) const noexcept {
+KIRA_HOST_DEVICE inline Ray Medium::Impl::clipRay(Bounds3f const &bounds, Ray ray) const noexcept {
     Vec3f const origin{transformPoint(worldToVolume.data(), ray.origin)};
     Vec3f const direction{transformAffineVec(worldToVolume.data(), ray.direction)};
-    box.intersect(origin, direction, ray.minDistance, ray.maxDistance);
+    if (!bounds.intersect(origin, direction, ray.minDistance, ray.maxDistance))
+        ray.minDistance = ray.maxDistance = 0.0F;
     return ray;
 }
 
@@ -39,7 +38,7 @@ Medium::Impl::transmittance(ConstantVolume, Ray const &ray) const noexcept {
 
 KIRA_HOST_DEVICE inline Spectrum
 Medium::Impl::transmittance(BoxVolume::Impl const &box, Ray const &ray) const noexcept {
-    return transmittance(ConstantVolume{}, rayInBox(box, ray));
+    return transmittance(ConstantVolume{}, clipRay(box.getBounds(), ray));
 }
 
 KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
@@ -76,6 +75,8 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
     BoxVolume::Impl const &box, //
     Ray const &ray, Spectrum const &throughput, float uChannel, float uDistance
 ) const noexcept {
-    return sampleFreeFlight(ConstantVolume{}, rayInBox(box, ray), throughput, uChannel, uDistance);
+    return sampleFreeFlight(
+        ConstantVolume{}, clipRay(box.getBounds(), ray), throughput, uChannel, uDistance
+    );
 }
 } // namespace flux
