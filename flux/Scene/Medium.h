@@ -18,26 +18,23 @@ namespace flux {
 struct FreeFlightSample {
     bool scatters{};
 
-    /// Factor that the flight applies to the throughput. At a scatter it includes the scattering
-    /// coefficient, but not the phase function.
+    /// Factor for the throughput, including the albedo but not the phase function.
     Spectrum weight{};
 
     /// Meaningful only if \c scatters.
     MediumInteraction intr{};
 };
 
-/// \brief A participating medium, which gives each point of the world its coefficients.
+/// \brief A participating medium, which absorbs and scatters light.
 ///
-/// The density at a point multiplies both coefficients. Where it is zero, the medium is vacuum.
+/// The extinction at a point is \c sigma_t times the density.
 ///
 /// \par Properties
-/// - \c sigma_a: optional nonnegative RGB absorption coefficient in inverse world units.
-/// - \c sigma_s: optional nonnegative RGB scattering coefficient in inverse world units.
-/// - \c g: optional asymmetry of the phase function, between -1 and 1.
+/// - \c sigma_t: optional RGB extinction coefficient in inverse world units, defaults to 1.
+/// - \c albedo: optional RGB fraction of the extinction that scatters, defaults to 0.75.
+/// - \c g: optional asymmetry of the phase function, between -1 and 1, defaults to 0.
 /// - \c density: optional inline Volume. Without it, the density is one everywhere.
 /// - \c transform: optional row-major 3x4 matrix from the coordinates of the medium to the world.
-///
-/// Both coefficients and \c g default to zero.
 class Medium final : public RenderObject {
     friend class TXContext;
 
@@ -49,23 +46,20 @@ public:
     /// One bit per setter. A setter records its bit only when the value changes.
     enum class DirtyBits : std::uint32_t {
         None = 0,
-        SigmaA = 1U << 0U,
-        SigmaS = 1U << 1U,
+        SigmaT = 1U << 0U,
+        Albedo = 1U << 1U,
         G = 1U << 2U,
         Density = 1U << 3U,
         Transform = 1U << 4U,
     };
 
-    [[nodiscard]] Spectrum const &getSigmaA() const noexcept { return sigmaA_; }
+    [[nodiscard]] Spectrum const &getSigmaT() const noexcept { return sigmaT_; }
+    void setSigmaT(Spectrum const &sigmaT);
 
-    void setSigmaA(Spectrum const &sigmaA);
-
-    [[nodiscard]] Spectrum const &getSigmaS() const noexcept { return sigmaS_; }
-
-    void setSigmaS(Spectrum const &sigmaS);
+    [[nodiscard]] Spectrum const &getAlbedo() const noexcept { return albedo_; }
+    void setAlbedo(Spectrum const &albedo);
 
     [[nodiscard]] float getG() const noexcept { return g_; }
-
     void setG(float g);
 
     /// \brief Returns the density, or an empty reference if it is one everywhere.
@@ -76,7 +70,6 @@ public:
 
     /// \brief Returns the row-major transform from the coordinates of the medium to the world.
     [[nodiscard]] std::array<float, 12> const &getTransform() const noexcept { return transform_; }
-
     void setTransform(std::array<float, 12> const &transform) {
         setIfDifferent(transform_, transform, DirtyBits::Transform);
     }
@@ -86,8 +79,8 @@ public:
 private:
     Medium(TXContext &tx, kira::Properties const &props);
 
-    Spectrum sigmaA_{};
-    Spectrum sigmaS_{};
+    Spectrum sigmaT_{};
+    Spectrum albedo_{};
     float g_{};
     Ref<Volume const> density_;
     std::array<float, 12> transform_{
@@ -97,11 +90,11 @@ private:
 
 /// \brief The medium that render kernels read.
 struct Medium::Impl {
-    /// RGB absorption coefficient in inverse world units.
-    Spectrum sigmaA{};
+    /// RGB extinction in inverse world units, for a density of one.
+    Spectrum sigmaT{};
 
-    /// RGB scattering coefficient in inverse world units.
-    Spectrum sigmaS{};
+    /// Fraction of the extinction that scatters.
+    Spectrum albedo{};
 
     HGPhaseFunction phase{};
 

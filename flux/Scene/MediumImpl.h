@@ -17,7 +17,7 @@ KIRA_HOST_DEVICE inline Ray Medium::Impl::toVolumeSpace(Ray const &worldRay) con
 }
 
 KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(float length) const noexcept {
-    return (-(sigmaA + sigmaS) * length).exp();
+    return (-sigmaT * length).exp();
 }
 
 KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay) const noexcept {
@@ -41,7 +41,6 @@ Medium::Impl::transmittance(VolumeImpl const &volume, Ray const &worldRay) const
         return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
     } else {
         auto const accessor = volume.getAccessor();
-        Spectrum const sigmaT{sigmaA + sigmaS};
         float const majorant{sigmaT.hmax() * volume.maxValue};
         auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(
             worldRay.origin.x(), worldRay.origin.y(), worldRay.origin.z(), //
@@ -72,7 +71,6 @@ KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::sampleFreeFlight(
     Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
 ) const noexcept {
     Ray const volumeRay{volume.clipRay(toVolumeSpace(worldRay))};
-    Spectrum const sigmaT{sigmaA + sigmaS};
     Spectrum const channelWeights{throughput.abs()};
     Spectrum const channelProbs{channelWeights / channelWeights.hsum()};
 
@@ -89,7 +87,7 @@ KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::sampleFreeFlight(
             float const distance{volumeRay.minDistance + flightLength};
             return {
                 .scatters = true,
-                .weight = sigmaS * Tr / pdf,
+                .weight = albedo * sigmaT * Tr / pdf,
                 .intr = {.position = worldRay(distance), .distance = distance, .phase = phase},
             };
         }
@@ -119,11 +117,11 @@ KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::sampleFreeFlight(
             Spectrum const realWeight{weight * (sigmaT * sampledDensity / majorant)};
             float const realProb{channelProbs.dot(realWeight) / channelProbs.dot(weight)};
 
-            // A real collision absorbs or scatters. The weight keeps the scattered part.
+            // A real collision absorbs or scatters. The albedo keeps the scattered part.
             if (uCollision < realProb)
                 return {
                     .scatters = true,
-                    .weight = weight * (sigmaS * sampledDensity / majorant) / realProb,
+                    .weight = albedo * realWeight / realProb,
                     .intr = {.position = worldRay(distance), .distance = distance, .phase = phase},
                 };
 
