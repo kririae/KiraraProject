@@ -1,4 +1,4 @@
-#include "flux/Shading/Medium.h"
+#include "flux/Scene/Medium.h"
 
 #include <Eigen/Geometry>
 #include <algorithm>

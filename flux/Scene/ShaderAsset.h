@@ -9,7 +9,7 @@
 #include "flux/Core/ConcurrentPool.h"
 #include "flux/Core/Math.h"
 #include "flux/Core/Object.h"
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 
 namespace flux {
 /// \brief What the source of a shader determines.

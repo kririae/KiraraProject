@@ -18,7 +18,7 @@
 #include "flux/Hydra/Transform.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/EnvMapLight.h"
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 #include "kira/Properties.h"
 
 PXR_NAMESPACE_USING_DIRECTIVE

@@ -62,10 +62,10 @@
 #include "flux/Scene/Geometry.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/Primitive.h"
+#include "flux/Scene/Texture.h"
 #include "flux/Scene/TriangleMesh.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
-#include "flux/Shading/Texture.h"
 #include "kira/Anyhow.h"
 
 #ifndef FLUX_TEST_OUTPUT_DIR

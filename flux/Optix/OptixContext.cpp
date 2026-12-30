@@ -32,12 +32,12 @@
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/Geometry.h"
+#include "flux/Scene/Medium.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTableData.h"
 #include "flux/Scene/TriangleMesh.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
-#include "flux/Shading/Medium.h"
 #include "kira/SmallVector.h"
 
 namespace flux {

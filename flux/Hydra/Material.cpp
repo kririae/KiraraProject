@@ -12,9 +12,9 @@
 #include "flux/Hydra/MaterialXXml.h"
 #include "flux/Hydra/RenderParam.h"
 #include "flux/Scene/Context.h"
+#include "flux/Scene/Texture.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
-#include "flux/Shading/Texture.h"
 
 PXR_NAMESPACE_USING_DIRECTIVE
 

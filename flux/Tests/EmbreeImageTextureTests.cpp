@@ -14,7 +14,7 @@
 #include "flux/Core/ResolvedPath.h"
 #include "flux/Embree/EmbreeImageTexturePool.h"
 #include "flux/Scene/Context.h"
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 
 #ifndef FLUX_TEST_FIXTURES_DIR
 #error "FLUX_TEST_FIXTURES_DIR must name the FLux test fixtures directory"

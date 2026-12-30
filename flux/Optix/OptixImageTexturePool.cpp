@@ -10,7 +10,7 @@
 #include "flux/Optix/CudaUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/ImageAsset.h"
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 #include "kira/SmallVector.h"
 
 namespace flux {

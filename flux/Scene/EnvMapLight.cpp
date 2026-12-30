@@ -10,7 +10,7 @@
 
 #include "flux/Core/Logging.h"
 #include "flux/Scene/TXContext.h"
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 
 namespace flux {
 namespace {

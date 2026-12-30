@@ -17,10 +17,10 @@
 #include "flux/Optix/OptixLightSampler.h"
 #include "flux/Optix/OptixShaderBinding.h"
 #include "flux/Scene/Geometry.h"
+#include "flux/Scene/Medium.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTable.h"
 #include "flux/Shading/Interaction.h"
-#include "flux/Shading/Medium.h"
 #include "kira/Compiler.h"
 
 namespace flux {

@@ -7,9 +7,9 @@
 #include "flux/Scene/ContextIndexMap.h"
 #include "flux/Scene/RenderObject.h"
 #include "flux/Scene/TXContext.h"
+#include "flux/Scene/Texture.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
-#include "flux/Shading/Texture.h"
 
 namespace {
 class TestRenderObject final : public flux::RenderObject {
