@@ -205,6 +205,18 @@ KIRA_HOST_DEVICE inline std::uint32_t encodeMorton2D(std::uint32_t x, std::uint3
 }
 } // namespace
 
+/// \brief Returns a hash of the bits of \p values.
+template <typename... Floats>
+KIRA_HOST_DEVICE inline std::uint64_t hashFloats(Floats... values) noexcept {
+    std::uint64_t hash{0};
+    float const array[]{values...};
+    for (float const value : array) {
+        std::uint64_t state{hash ^ std::bit_cast<std::uint32_t>(value)};
+        hash = splitMix64(state);
+    }
+    return hash;
+}
+
 KIRA_HOST_DEVICE inline IndependentSampler::Impl
 IndependentSampler::Impl::fromSeed(std::uint64_t seed) noexcept {
     Impl sampler{.state = 0, .increment = (splitMix64(seed) << 1U) | 1ULL};

@@ -35,7 +35,7 @@ struct FreeFlightSample {
 /// - \c sigma_s: optional nonnegative RGB scattering coefficient in inverse world units.
 /// - \c g: optional asymmetry of the phase function, between -1 and 1.
 /// - \c density: optional inline Volume. Without it, the density is one everywhere.
-/// - \c transform: optional row-major 3x4 matrix from the coordinates of the density to the world.
+/// - \c transform: optional row-major 3x4 matrix from the coordinates of the medium to the world.
 ///
 /// Both coefficients and \c g default to zero.
 class Medium final : public RenderObject {
@@ -74,7 +74,7 @@ public:
     /// \pre \p density is empty or belongs to the same Context.
     void setDensity(Ref<Volume const> density);
 
-    /// \brief Returns the row-major transform from the coordinates of the density to the world.
+    /// \brief Returns the row-major transform from the coordinates of the medium to the world.
     [[nodiscard]] std::array<float, 12> const &getTransform() const noexcept { return transform_; }
 
     void setTransform(std::array<float, 12> const &transform) {
@@ -105,51 +105,48 @@ struct Medium::Impl {
 
     HGPhaseFunction phase{};
 
+    /// One everywhere by default.
     Volume::Impl density{};
 
-    /// \brief Row-major 3x4 matrix.
+    /// Row-major 3x4 matrix from the world to the space in which \c density is looked up.
     std::array<float, 12> worldToVolume{};
 
 public:
-    /// \brief Returns the fraction of light that crosses the medium along \p ray.
+    /// \brief Returns the fraction of light that crosses the medium along \p worldRay.
     ///
-    /// \pre The distances of \p ray are finite.
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(Ray const &ray) const noexcept;
+    /// For a grid, it is an estimate whose random numbers follow from \p worldRay.
+    ///
+    /// \pre The distances of \p worldRay are finite.
+    [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(Ray const &worldRay) const noexcept;
 
-    /// \brief Samples where a flight along \p ray scatters.
+    /// \brief Samples where a flight along \p worldRay scatters.
     ///
-    /// \p throughput is that of the path before the flight. The channel that samples the distance
-    /// is chosen by the share of its magnitude. The sum of the magnitudes does not grow over the
-    /// flight.
+    /// \p throughput is that of the path before the flight. The sum of the magnitudes of
+    /// its channels does not grow over the flight.
     ///
-    /// \pre The distances of \p ray are finite. \p throughput has a nonzero channel. \p uChannel
-    /// and \p uDistance are uniform in \f$[0,1)\f$.
+    /// \pre The distances of \p worldRay are finite. \p throughput has a nonzero channel. \p u is
+    /// uniform in \f$[0,1)^2\f$.
     [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleFreeFlight(
-        Ray const &ray, Spectrum const &throughput, float uChannel, float uDistance
+        Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
     ) const noexcept;
 
 private:
-    /// \brief Shortens \p ray to its part inside \p bounds, which are in the coordinates of the
-    /// density.
-    [[nodiscard]] KIRA_HOST_DEVICE Ray clipRay(Bounds3f const &bounds, Ray ray) const noexcept;
+    /// Most collisions along one ray. The rest of the ray counts as empty.
+    static constexpr int maxCollisions{4096};
 
-    /// \brief Returns the transmittance over \p length where the density is one.
+    /// \brief Transforms \p worldRay, and keeps its distances in world units.
+    [[nodiscard]] KIRA_HOST_DEVICE Ray toVolumeSpace(Ray const &worldRay) const noexcept;
+
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(float length) const noexcept;
 
+    template <typename VolumeImpl>
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum
-    transmittance(ConstantVolume, Ray const &ray) const noexcept;
+    transmittance(VolumeImpl const &volume, Ray const &worldRay) const noexcept;
 
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
-    transmittance(BoxVolume::Impl const &box, Ray const &ray) const noexcept;
-
+    template <typename VolumeImpl>
     [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleFreeFlight(
-        ConstantVolume, //
-        Ray const &ray, Spectrum const &throughput, float uChannel, float uDistance
-    ) const noexcept;
-
-    [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleFreeFlight(
-        BoxVolume::Impl const &box, //
-        Ray const &ray, Spectrum const &throughput, float uChannel, float uDistance
+        VolumeImpl const &volume, //
+        Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
     ) const noexcept;
 };
 

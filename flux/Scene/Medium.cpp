@@ -61,14 +61,19 @@ void Medium::setDensity(Ref<Volume const> density) {
 }
 
 Medium::Impl Medium::getImpl() const noexcept {
-    using Affine = Eigen::Transform<float, 3, Eigen::AffineCompact, Eigen::RowMajor>;
-
     Impl impl{.sigmaA = sigmaA_, .sigmaS = sigmaS_, .phase = {.g = g_}};
-    if (density_)
-        impl.density = density_->getImpl();
+    if (!density_)
+        return impl;
+    impl.density = density_->getImpl();
 
-    Affine volumeToWorld;
-    volumeToWorld.matrix() = Eigen::Map<Affine::MatrixType const>{transform_.data()};
+    using Affine = Eigen::Transform<float, 3, Eigen::AffineCompact, Eigen::RowMajor>;
+    auto const toAffine = [](std::array<float, 12> const &transform) {
+        return Affine{Eigen::Map<Affine::MatrixType const>{transform.data()}};
+    };
+    Affine const volumeToWorld{toAffine(transform_) * toAffine(density_->getTransform())};
+    // A density that the transform flattens fills no space.
+    if (volumeToWorld.linear().determinant() == 0.0F)
+        return {};
     Eigen::Map<Affine::MatrixType>{impl.worldToVolume.data()} = volumeToWorld.inverse().matrix();
     return impl;
 }

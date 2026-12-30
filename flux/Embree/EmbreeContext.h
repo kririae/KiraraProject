@@ -12,6 +12,7 @@
 #include "flux/Embree/EmbreeImageTexturePool.h"
 #include "flux/Embree/EmbreeLightSampler.h"
 #include "flux/Scene/GeometryImpl.h"
+#include "flux/Scene/GridAsset.h"
 #include "flux/Scene/Medium.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTable.h"
@@ -107,6 +108,8 @@ private:
 
     EmbreeLightSampler lightSampler_;
 
+    /// Keeps the grid read by \c worldMedium_ alive until the next sync.
+    Ref<GridAsset const> worldGrid_;
     Medium::Impl worldMedium_{};
 };
 

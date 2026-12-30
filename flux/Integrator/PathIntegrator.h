@@ -115,7 +115,8 @@ public:
 
 /// \brief A ray toward a sampled light, with the light that it carries.
 struct ShadowRay {
-    Ray ray;
+    /// The ray has length zero if there is no ray to trace.
+    Ray ray{.origin = {}, .direction = {}, .maxDistance = 0.0F};
     /// Radiance that the path gains along \c ray, before the transmittance of the medium and the
     /// visibility. It counts even if the path has ended. Black if there is no ray to trace.
     Spectrum Ld{};

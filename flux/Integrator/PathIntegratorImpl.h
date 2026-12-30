@@ -105,7 +105,7 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE bool PathIntegrator::Impl::sampleMediumScatter
     PathState &path, Scene const &scene, Ray const &ray, MediumInteraction &intr
 ) const noexcept {
     Vec2f const u{path.sampler.get2D(SampleUse::FreeFlight, path.depth)};
-    auto const flight{scene.worldMedium.sampleFreeFlight(ray, path.throughput, u.x(), u.y())};
+    auto const flight{scene.worldMedium.sampleFreeFlight(ray, path.throughput, u)};
     path.throughput = path.throughput * flight.weight;
     intr = flight.intr;
     return flight.scatters;

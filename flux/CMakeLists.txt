@@ -124,6 +124,7 @@ add_library(
     Optix/OptixFilmDenoiser.cpp
     Optix/OptixGas.cpp
     Optix/OptixGeometryPool.cpp
+    Optix/OptixGridPool.cpp
     Optix/OptixHandler.cpp
     Optix/OptixIas.cpp
     Optix/OptixImageTexturePool.cpp
