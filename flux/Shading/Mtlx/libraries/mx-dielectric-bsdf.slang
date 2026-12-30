@@ -5,7 +5,10 @@ static const int scatterModeR = 0;
 static const int scatterModeT = 1;
 static const int scatterModeRT = 2;
 
-/// \brief MaterialX's \c dielectric_bsdf, with the microfacet BTDF of Walter et al. 2007.
+/// \brief MaterialX's \c dielectric_bsdf.
+///
+/// The microfacet BTDF is that of Walter, Marschner, Li, and Torrance, "Microfacet Models for
+/// Refraction through Rough Surfaces", EGSR 2007.
 public struct DielectricBSDF<let ScatterMode : int> : IBSDF
 {
     public float weight;

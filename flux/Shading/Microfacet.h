@@ -38,8 +38,9 @@ public:
 
     /// \brief Samples the GGX distribution of visible normals.
     ///
-    /// Implements the projected-area construction from Heitz 2018. Both the
-    /// input direction and returned normal lie above the local surface.
+    /// Implements the projected-area construction from Heitz, "Sampling the GGX Distribution of
+    /// Visible Normals", JCGT 7(4), 2018. Both the input direction and returned normal lie above
+    /// the local surface.
     [[nodiscard]] KIRA_HOST_DEVICE Vec3f sample(Vec3f const &wo, Vec2f const &u) const noexcept {
         // Stretch the view so the distribution becomes isotropic.
         auto const view = Vec3f{alpha_ * wo.x(), alpha_ * wo.y(), wo.z()}.normalize();

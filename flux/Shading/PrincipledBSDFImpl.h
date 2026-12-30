@@ -4,9 +4,12 @@
 /// \brief Disney/Burley Principled BSDF implementation.
 ///
 /// Directions point away from the surface and use a shading-local frame whose
-/// normal is the positive z axis. The implementation follows Burley 2012/2015,
-/// Walter et al. 2007 for rough transmission, and Heitz 2018 for GGX visible
-/// normal sampling.
+/// normal is the positive z axis. The implementation follows these papers:
+/// - Burley, "Physically-Based Shading at Disney", SIGGRAPH 2012 Courses.
+/// - Burley, "Extending the Disney BRDF to a BSDF with Integrated Subsurface Scattering",
+///   SIGGRAPH 2015 Courses.
+/// - Walter, Marschner, Li, and Torrance, "Microfacet Models for Refraction through Rough
+///   Surfaces", EGSR 2007, for rough transmission.
 
 #include <algorithm>
 #include <cmath>
