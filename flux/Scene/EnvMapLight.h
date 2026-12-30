@@ -49,8 +49,10 @@ public:
     /// \pre \p rotation is a rotation: orthonormal, with determinant +1.
     void setRotation(std::array<float, 9> const &rotation);
 
-    /// \brief Builds the runtime light using backend-owned sampling data.
-    [[nodiscard]] Impl getImpl(Distribution2D distribution) const;
+    /// \brief The returned light borrows the arrays in \p distribution.
+    ///
+    /// An empty distribution selects uniform sampling over the sphere.
+    [[nodiscard]] Impl makeImpl(Distribution2D distribution) const;
 
     [[nodiscard]] static float estimatePower(float sceneRadius, float lumIntegral) noexcept;
 

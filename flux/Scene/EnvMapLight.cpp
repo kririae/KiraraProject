@@ -79,7 +79,7 @@ void EnvMapLight::setRotation(std::array<float, 9> const &rotation) {
     setIfDifferent(rotation_, rotation, DirtyBits::Rotation);
 }
 
-EnvMapLight::Impl EnvMapLight::getImpl(Distribution2D distribution) const {
+EnvMapLight::Impl EnvMapLight::makeImpl(Distribution2D distribution) const {
     Matrix const basis{{0.0F, 0.0F, 1.0F}, {-1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}};
     Matrix const worldToEnv = basis * Eigen::Map<Matrix const>{rotation_.data()}.transpose();
 

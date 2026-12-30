@@ -72,7 +72,7 @@ float EmbreeLightSampler::buildEnvMap(
         }
     }
 
-    envMap_.emplace(envMap.getImpl(distribution));
+    envMap_.emplace(envMap.makeImpl(distribution));
     return lumIntegral;
 }
 
