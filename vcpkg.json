@@ -30,7 +30,8 @@
         "miniply",
         "openimageio",
         "shader-slang",
-        "tbb"
+        "tbb",
+        "zlib"
       ]
     },
     "kirara-dance": {

@@ -14,6 +14,7 @@
 
 namespace flux {
 class Context;
+class GridAssetPool;
 class ImageAssetPool;
 class ShaderAssetPool;
 
@@ -55,6 +56,7 @@ public:
 
     [[nodiscard]] ResolvedPath const &getAnchor() const noexcept { return anchor_; }
 
+    [[nodiscard]] GridAssetPool &getGridAssetPool() const noexcept;
     [[nodiscard]] ImageAssetPool &getImageAssetPool() const noexcept;
     [[nodiscard]] ShaderAssetPool &getShaderAssetPool() const noexcept;
 

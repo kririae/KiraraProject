@@ -11,7 +11,8 @@ Ref<Context> Context::create(std::unique_ptr<FileSystem const> fileSystem) {
 }
 
 Context::Context(std::unique_ptr<FileSystem const> fileSystem)
-    : fileSystem_{std::move(fileSystem)}, imageAssetPool_{fileSystem_.get()} {}
+    : fileSystem_{std::move(fileSystem)}, gridAssetPool_{fileSystem_.get()},
+      imageAssetPool_{fileSystem_.get()} {}
 
 Context::~Context() {
     for (auto &entry : objects_)
@@ -112,7 +113,7 @@ void Context::collectGarbage() {
             reclaim(contextId);
     } while (!garbage.empty());
 
-    // Drop the images that the collected textures were the last to use.
+    gridAssetPool_.collectGarbage();
     imageAssetPool_.collectGarbage();
     shaderAssetPool_.collectGarbage();
 }

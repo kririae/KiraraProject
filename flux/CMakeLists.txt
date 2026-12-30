@@ -31,6 +31,7 @@ find_package(OpenImageIO CONFIG REQUIRED)
 find_package(slang CONFIG REQUIRED)
 find_package(TBB CONFIG REQUIRED)
 find_package(unofficial-miniply CONFIG REQUIRED)
+find_package(ZLIB REQUIRED)
 
 # ----------------------------------------------------------
 # Packages built from source
@@ -48,6 +49,17 @@ CPMAddPackage(
     GIT_TAG v9.1.0
     GIT_SHALLOW TRUE
     DOWNLOAD_ONLY YES)
+
+CPMAddPackage(
+    NAME nanovdb
+    URL https://codeload.github.com/AcademySoftwareFoundation/openvdb/tar.gz/refs/tags/v13.0.0
+    URL_HASH SHA256=4d6a91df5f347017496fe8d22c3dbb7c4b5d7289499d4eb4d53dd2c75bb454e1
+    DOWNLOAD_ONLY YES)
+
+add_library(flux_nanovdb_headers INTERFACE)
+target_include_directories(flux_nanovdb_headers SYSTEM INTERFACE "${nanovdb_SOURCE_DIR}/nanovdb")
+target_compile_definitions(flux_nanovdb_headers INTERFACE NANOVDB_USE_ZIP)
+target_link_libraries(flux_nanovdb_headers INTERFACE ZLIB::ZLIB)
 
 add_library(flux_optix_headers INTERFACE)
 add_library(OptiX::OptiX ALIAS flux_optix_headers)
@@ -80,6 +92,7 @@ target_include_directories(flux_oiio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(
     flux_oiio
     PRIVATE CUDA::cudart_static
+            flux_nanovdb_headers
             flux_warnings
             kira::Core
             kira::Vecteur
@@ -98,6 +111,7 @@ add_library(
     Embree/EmbreeLightSampler.cpp
     Embree/EmbreeKernel.cpp
     Integrator/PathIntegrator.cpp
+    IO/NanoVDB.cpp
     Optix/DeletionQueue.cpp
     Optix/OptixAccumulationBuffer.cu
     Optix/OptixActivePixels.cu
@@ -132,6 +146,7 @@ add_library(
     Scene/EnvMapLight.cpp
     Scene/Film.cpp
     Scene/Geometry.cpp
+    Scene/GridAsset.cpp
     Scene/Light.cpp
     Scene/LightSamplerData.cpp
     Scene/Medium.cpp
@@ -163,6 +178,7 @@ target_link_libraries(
     flux
     PUBLIC CUDA::cudart_static
            embree
+           flux_nanovdb_headers
            kira::Core
            kira::Vecteur
            OptiX::OptiX)
@@ -252,7 +268,7 @@ function(flux_add_optix_ir target source)
     add_library(${target} OBJECT ${source})
     set_target_properties(${target} PROPERTIES CUDA_OPTIX_COMPILATION ON CUDA_ARCHITECTURES OFF)
     target_include_directories(${target} PRIVATE ${KRR_ROOT_DIR})
-    target_link_libraries(${target} PRIVATE kira::Vecteur OptiX::OptiX)
+    target_link_libraries(${target} PRIVATE flux_nanovdb_headers kira::Vecteur OptiX::OptiX)
     target_compile_options(${target} PRIVATE --gpu-architecture=compute_75 --use_fast_math)
 endfunction()
 
@@ -281,6 +297,7 @@ function(flux_install_licenses component)
             DESTINATION licenses/vcpkg COMPONENT ${component}
             FILES_MATCHING PATTERN copyright)
     install(FILES "${rapidobj_SOURCE_DIR}/LICENSE" DESTINATION licenses/rapidobj COMPONENT ${component})
+    install(FILES "${nanovdb_SOURCE_DIR}/LICENSE" DESTINATION licenses/nanovdb COMPONENT ${component})
     install(FILES "${optix_SOURCE_DIR}/LICENSE.txt" "${optix_SOURCE_DIR}/license_info.txt"
             DESTINATION licenses/optix COMPONENT ${component})
     install(FILES "${CUDAToolkit_LIBRARY_ROOT}/EULA.txt" DESTINATION licenses/cuda COMPONENT ${component})

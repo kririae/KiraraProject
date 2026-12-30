@@ -21,6 +21,8 @@ bool TXContext::contains(ContextObject const &object) const {
     return iterator != objects_.end() && iterator->second.get() == &object;
 }
 
+GridAssetPool &TXContext::getGridAssetPool() const noexcept { return context_.getGridAssetPool(); }
+
 ImageAssetPool &TXContext::getImageAssetPool() const noexcept {
     return context_.getImageAssetPool();
 }

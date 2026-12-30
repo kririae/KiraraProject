@@ -18,6 +18,7 @@
 #include "flux/Core/EnumFlags.h"
 #include "flux/Core/FileSystem.h"
 #include "flux/Scene/ContextIndexMap.h"
+#include "flux/Scene/GridAsset.h"
 #include "flux/Scene/ImageAsset.h"
 #include "flux/Scene/ShaderAsset.h"
 #include "flux/Scene/TXContext.h"
@@ -159,8 +160,8 @@ public:
 public:
     // Quiet point.
 
-    /// \brief Removes every dependent that only this context references, then every image that
-    ///        no texture uses.
+    /// \brief Removes every dependent that only this context references, then every asset that
+    ///        only its pool holds.
     ///
     /// Repeats until a round removes nothing, because removing an object releases its
     /// references to others. Every round scans every dependent, which is deliberate: tracking
@@ -272,6 +273,7 @@ public:
 public:
     // Resources.
 
+    [[nodiscard]] GridAssetPool &getGridAssetPool() noexcept { return gridAssetPool_; }
     [[nodiscard]] ImageAssetPool &getImageAssetPool() noexcept { return imageAssetPool_; }
     [[nodiscard]] ShaderAssetPool &getShaderAssetPool() noexcept { return shaderAssetPool_; }
 
@@ -324,6 +326,7 @@ private:
     Ref<EnvMapLight const> activeEnvMap_;
     Ref<Medium const> worldMedium_;
     std::unique_ptr<FileSystem const> fileSystem_;
+    GridAssetPool gridAssetPool_;
     ImageAssetPool imageAssetPool_;
     ShaderAssetPool shaderAssetPool_;
     /// Next context ID. Transactions on different threads allocate IDs concurrently.
