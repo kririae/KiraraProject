@@ -205,31 +205,41 @@ KIRA_HOST_DEVICE inline std::uint32_t encodeMorton2D(std::uint32_t x, std::uint3
 }
 } // namespace
 
+KIRA_HOST_DEVICE inline IndependentSampler::Impl
+IndependentSampler::Impl::fromSeed(std::uint64_t seed) noexcept {
+    Impl sampler{.state = 0, .increment = (splitMix64(seed) << 1U) | 1ULL};
+    (void)pcg32(sampler.state, sampler.increment);
+    sampler.state += splitMix64(seed);
+    (void)pcg32(sampler.state, sampler.increment);
+    return sampler;
+}
+
 KIRA_HOST_DEVICE inline void IndependentSampler::Impl::startPixelSample(
     Vec2u const &pixel, std::uint64_t sampleIndex, Vec2u const &resolution, std::uint64_t
 ) noexcept {
     auto const pixelIndex = static_cast<std::uint64_t>(pixel.y()) * resolution.x() + pixel.x();
-    std::uint64_t seed = sampleIndex * 0x9e3779b97f4a7c15ULL + pixelIndex;
-    state = 0;
-    increment = (splitMix64(seed) << 1U) | 1ULL;
-    (void)pcg32(state, increment);
-    state += splitMix64(seed);
-    (void)pcg32(state, increment);
+    *this = fromSeed(sampleIndex * 0x9e3779b97f4a7c15ULL + pixelIndex);
 }
 
-KIRA_HOST_DEVICE inline float IndependentSampler::Impl::get1D(SampleUse, std::uint32_t) noexcept {
+KIRA_HOST_DEVICE inline float IndependentSampler::Impl::get1D() noexcept {
     return toUnitFloat(pcg32(state, increment));
 }
 
-// Braced initialization evaluates left to right, which fixes the order of the draws.
-KIRA_HOST_DEVICE inline Vec2f
-IndependentSampler::Impl::get2D(SampleUse use, std::uint32_t depth) noexcept {
-    return {get1D(use, depth), get1D(use, depth)};
+KIRA_HOST_DEVICE inline float IndependentSampler::Impl::get1D(SampleUse, std::uint32_t) noexcept {
+    return get1D();
 }
 
-KIRA_HOST_DEVICE inline Vec3f
-IndependentSampler::Impl::get3D(SampleUse use, std::uint32_t depth) noexcept {
-    return {get1D(use, depth), get1D(use, depth), get1D(use, depth)};
+// Braced initialization evaluates left to right, which fixes the order of the draws.
+KIRA_HOST_DEVICE inline Vec3f IndependentSampler::Impl::get3D() noexcept {
+    return {get1D(), get1D(), get1D()};
+}
+
+KIRA_HOST_DEVICE inline Vec2f IndependentSampler::Impl::get2D(SampleUse, std::uint32_t) noexcept {
+    return {get1D(), get1D()};
+}
+
+KIRA_HOST_DEVICE inline Vec3f IndependentSampler::Impl::get3D(SampleUse, std::uint32_t) noexcept {
+    return get3D();
 }
 
 KIRA_HOST_DEVICE inline void SobolSampler::Impl::startPixelSample(
