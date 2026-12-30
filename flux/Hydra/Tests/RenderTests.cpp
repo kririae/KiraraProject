@@ -952,15 +952,16 @@ TEST_F(RenderTests, KeepsTheTransformOfAMeshThatLosesItsPointsAndGetsThemAgain) 
 namespace {
 /// It emits toward +Z. It authors \c inputs:karma:light:renderlightgeo only if
 /// \p renderLightGeometry is true.
-HdContainerDataSourceHandle
-makeNormalizedLight(float size, double scale, bool renderLightGeometry) {
+HdContainerDataSourceHandle makeRectLight(
+    float size, double scale, bool renderLightGeometry,
+    HdTypedSampledDataSource<bool>::Handle const &normalize
+) {
     return HdRetainedContainerDataSource::New(
         HdLightSchema::GetSchemaToken(),
         HdRetainedContainerDataSource::New(
-            HdLightTokens->normalize, HdRetainedTypedSampledDataSource<bool>::New(true),
             HdLightTokens->width, HdRetainedTypedSampledDataSource<float>::New(size),
             HdLightTokens->height, HdRetainedTypedSampledDataSource<float>::New(size),
-            TfToken{"inputs:karma:light:renderlightgeo"},
+            HdLightTokens->normalize, normalize, TfToken{"inputs:karma:light:renderlightgeo"},
             renderLightGeometry ? HdRetainedTypedSampledDataSource<bool>::New(true) : nullptr
         ),
         HdXformSchema::GetSchemaToken(),
@@ -983,26 +984,37 @@ float centerChannel(HdRenderBuffer *buffer, int channel) {
 } // namespace
 
 TEST_F(RenderTests, DividesTheRadianceOfAnEditedNormalizedLightByItsNewArea) {
+    auto const normalize = std::make_shared<Editable<bool>>(true);
     scene_->AddPrims(
-        {{lightPath, HdPrimTypeTokens->rectLight, makeNormalizedLight(1.0F, 1.0, false)}}
+        {{lightPath, HdPrimTypeTokens->rectLight, makeRectLight(1.0F, 1.0, false, normalize)}}
     );
     executeToConvergence();
     EXPECT_EQ(centerChannel(buffer_, 0), 0.0F);
 
     scene_->AddPrims(
-        {{lightPath, HdPrimTypeTokens->rectLight, makeNormalizedLight(1.0F, 1.0, true)}}
+        {{lightPath, HdPrimTypeTokens->rectLight, makeRectLight(1.0F, 1.0, true, normalize)}}
     );
     scene_->DirtyPrims({{lightPath, HdLightSchema::GetDefaultLocator()}});
     executeToConvergence();
     EXPECT_EQ(centerChannel(buffer_, 0), 1.0F);
 
     scene_->AddPrims(
-        {{lightPath, HdPrimTypeTokens->rectLight, makeNormalizedLight(2.0F, 2.0, true)}}
+        {{lightPath, HdPrimTypeTokens->rectLight, makeRectLight(2.0F, 2.0, true, normalize)}}
     );
     scene_->DirtyPrims(
         {{lightPath, HdLightSchema::GetDefaultLocator()},
          {lightPath, HdXformSchema::GetDefaultLocator()}}
     );
+    executeToConvergence();
+    EXPECT_EQ(centerChannel(buffer_, 0), 0.0625F);
+
+    normalize->set(false);
+    scene_->DirtyPrims({{lightPath, HdLightSchema::GetDefaultLocator()}});
+    executeToConvergence();
+    EXPECT_EQ(centerChannel(buffer_, 0), 1.0F);
+
+    normalize->set(true);
+    scene_->DirtyPrims({{lightPath, HdLightSchema::GetDefaultLocator()}});
     executeToConvergence();
     EXPECT_EQ(centerChannel(buffer_, 0), 0.0625F);
 
@@ -1014,7 +1026,7 @@ TEST_F(RenderTests, DividesTheRadianceOfAnEditedNormalizedLightByItsNewArea) {
     scene_->AddPrims(
         {{meshPath, HdPrimTypeTokens->mesh, makeMesh(receiver)},
          {lightPath, HdPrimTypeTokens->rectLight,
-          translateAlongX(makeNormalizedLight(1.0F, 1.0, false), 0.0)}}
+          translateAlongX(makeRectLight(1.0F, 1.0, false, normalize), 0.0)}}
     );
     scene_->DirtyPrims(
         {{lightPath, HdLightSchema::GetDefaultLocator()},
