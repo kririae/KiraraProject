@@ -114,6 +114,15 @@ struct IndependentSampler::Impl {
     std::uint64_t increment;
 
 public:
+    /// \brief Starts the stream that \p seed names.
+    [[nodiscard]] KIRA_HOST_DEVICE static inline Impl fromSeed(std::uint64_t seed) noexcept;
+
+    /// \brief Returns the next value of the stream, uniform in \f$[0,1)\f$.
+    [[nodiscard]] KIRA_HOST_DEVICE inline float get1D() noexcept;
+
+    /// \brief Returns the next three values of the stream.
+    [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D() noexcept;
+
     /// \brief Starts the sequence for one pixel sample.
     ///
     /// \param pixel Pixel coordinate within \p resolution.
@@ -134,11 +143,11 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE inline float get1D(SampleUse use, std::uint32_t depth) noexcept;
 
     /// \brief Returns a uniformly distributed point in \f$[0,1)^2\f$.
-    /// \copydetails get1D
+    /// \copydetails get1D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec2f get2D(SampleUse use, std::uint32_t depth) noexcept;
 
     /// \brief Returns a uniformly distributed point in \f$[0,1)^3\f$.
-    /// \copydetails get1D
+    /// \copydetails get1D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D(SampleUse use, std::uint32_t depth) noexcept;
 };
 
@@ -181,13 +190,13 @@ public:
         std::uint64_t targetSamples = 0
     ) noexcept;
 
-    /// \copydoc IndependentSampler::Impl::get1D
+    /// \copydoc IndependentSampler::Impl::get1D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline float get1D(SampleUse use, std::uint32_t depth) noexcept;
 
     /// \copydoc IndependentSampler::Impl::get2D
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec2f get2D(SampleUse use, std::uint32_t depth) noexcept;
 
-    /// \copydoc IndependentSampler::Impl::get3D
+    /// \copydoc IndependentSampler::Impl::get3D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D(SampleUse use, std::uint32_t depth) noexcept;
 };
 
@@ -226,13 +235,13 @@ public:
         std::uint64_t targetSamples = 0
     ) noexcept;
 
-    /// \copydoc IndependentSampler::Impl::get1D
+    /// \copydoc IndependentSampler::Impl::get1D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline float get1D(SampleUse use, std::uint32_t depth) noexcept;
 
     /// \copydoc IndependentSampler::Impl::get2D
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec2f get2D(SampleUse use, std::uint32_t depth) noexcept;
 
-    /// \copydoc IndependentSampler::Impl::get3D
+    /// \copydoc IndependentSampler::Impl::get3D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D(SampleUse use, std::uint32_t depth) noexcept;
 };
 
@@ -272,13 +281,13 @@ public:
         std::uint64_t targetSamples = 0
     ) noexcept;
 
-    /// \copydoc IndependentSampler::Impl::get1D
+    /// \copydoc IndependentSampler::Impl::get1D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline float get1D(SampleUse use, std::uint32_t depth) noexcept;
 
     /// \copydoc IndependentSampler::Impl::get2D
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec2f get2D(SampleUse use, std::uint32_t depth) noexcept;
 
-    /// \copydoc IndependentSampler::Impl::get3D
+    /// \copydoc IndependentSampler::Impl::get3D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D(SampleUse use, std::uint32_t depth) noexcept;
 };
 ///
@@ -307,13 +316,13 @@ public:
         std::uint64_t targetSamples = 0
     ) noexcept;
 
-    /// \copydoc IndependentSampler::Impl::get1D
+    /// \copydoc IndependentSampler::Impl::get1D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline float get1D(SampleUse use, std::uint32_t depth) noexcept;
 
     /// \copydoc IndependentSampler::Impl::get2D
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec2f get2D(SampleUse use, std::uint32_t depth) noexcept;
 
-    /// \copydoc IndependentSampler::Impl::get3D
+    /// \copydoc IndependentSampler::Impl::get3D(SampleUse,std::uint32_t)
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D(SampleUse use, std::uint32_t depth) noexcept;
 
 private:
