@@ -286,7 +286,7 @@ void HdFLuxMesh::Sync(
         }
 
         auto const count = geometry_ ? instanceTransforms_.size() : 0;
-        HdFLuxTruncatePrimitives(*context, primitives_, count);
+        truncatePrimitives(*context, count);
         primitives_.reserve(count);
 
         auto const *const material = findMaterial(*sceneDelegate, GetMaterialId());
@@ -313,9 +313,14 @@ void HdFLuxMesh::Sync(
 }
 
 void HdFLuxMesh::Finalize(HdRenderParam *renderParam) {
-    HdFLuxTruncatePrimitives(
-        *static_cast<HdFLuxRenderParam *>(renderParam)->GetContext(), primitives_, 0
-    );
+    truncatePrimitives(*static_cast<HdFLuxRenderParam *>(renderParam)->GetContext(), 0);
+}
+
+void HdFLuxMesh::truncatePrimitives(flux::Context &context, std::size_t count) {
+    while (primitives_.size() > count) {
+        context.remove(primitives_.back()->getContextId());
+        primitives_.pop_back();
+    }
 }
 
 void HdFLuxMesh::_InitRepr(TfToken const &reprToken, HdDirtyBits *) {

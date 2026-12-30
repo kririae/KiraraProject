@@ -215,25 +215,25 @@ void HdFLuxAreaLight::Sync(
         auto const radiance = HdFLuxComputeLightEmission(*sceneDelegate, id);
         auto const normalize = getLightParam(*sceneDelegate, id, HdLightTokens->normalize, false);
 
-        HdFLuxTruncatePrimitives(*context, primitives_, instanceTransforms_.size());
-        edfs_.resize(primitives_.size());
-        primitives_.reserve(instanceTransforms_.size());
-        edfs_.reserve(instanceTransforms_.size());
-        for (std::size_t i = 0; i < instanceTransforms_.size(); ++i) {
-            if (i == primitives_.size()) {
-                auto edf = context->create<flux::ConstantEDF>(kira::Properties{});
-                primitives_.push_back(context->create<flux::Primitive>(geometry_));
-                edfs_.push_back(std::move(edf));
+        auto const count = instanceTransforms_.size();
+        truncateInstances(*context, count);
+        instances_.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (i == instances_.size()) {
+                instances_.push_back({
+                    .edf = context->create<flux::ConstantEDF>(kira::Properties{}),
+                    .primitive = context->create<flux::Primitive>(geometry_),
+                });
             }
 
-            auto &primitive = *primitives_[i];
-            primitive.setGeometry(geometry_);
-            primitive.setEDF(edfs_[i]);
-            primitive.setRayVisibility(visible ? rayVisibility : flux::RayVisibility::None);
-            primitive.setTransform(HdFLuxToTransform(transform * instanceTransforms_[i]));
+            auto const &[edf, primitive] = instances_[i];
+            primitive->setGeometry(geometry_);
+            primitive->setEDF(edf);
+            primitive->setRayVisibility(visible ? rayVisibility : flux::RayVisibility::None);
+            primitive->setTransform(HdFLuxToTransform(transform * instanceTransforms_[i]));
 
-            auto const area = worldArea(*geometry_, primitive.getTransform());
-            edfs_[i]->setRadiance(normalize && area > 0.0F ? radiance / area : radiance);
+            auto const area = worldArea(*geometry_, primitive->getTransform());
+            edf->setRadiance(normalize && area > 0.0F ? radiance / area : radiance);
         }
     } catch (std::exception const &error) { TF_WARN("%s: %s", id.GetText(), error.what()); }
 
@@ -243,9 +243,14 @@ void HdFLuxAreaLight::Sync(
 HdDirtyBits HdFLuxAreaLight::GetInitialDirtyBitsMask() const { return AllDirty; }
 
 void HdFLuxAreaLight::Finalize(HdRenderParam *renderParam) {
-    HdFLuxTruncatePrimitives(
-        *static_cast<HdFLuxRenderParam *>(renderParam)->GetContext(), primitives_, 0
-    );
+    truncateInstances(*static_cast<HdFLuxRenderParam *>(renderParam)->GetContext(), 0);
+}
+
+void HdFLuxAreaLight::truncateInstances(flux::Context &context, std::size_t count) {
+    while (instances_.size() > count) {
+        context.remove(instances_.back().primitive->getContextId());
+        instances_.pop_back();
+    }
 }
 
 HdFLuxAreaLight::ShapeSpec HdFLuxAreaLight::getShapeSpec(HdSceneDelegate &sceneDelegate) const {

@@ -5,6 +5,7 @@
 #include <pxr/base/vt/types.h>
 #include <pxr/imaging/hd/light.h>
 
+#include <cstddef>
 #include <variant>
 #include <vector>
 
@@ -17,13 +18,10 @@ class Primitive;
 class TriangleMesh;
 } // namespace flux
 
-/// \brief A Hydra rect, disk, sphere, or cylinder light that renders as an emissive mesh, once per
-/// instance.
+/// \brief A Hydra area light with one emissive primitive per instance.
 ///
-/// \c edfs_ holds the EDF of each primitive of \c primitives_. After a sync that throws nothing,
-/// \c primitives_ holds one primitive per element of \c instanceTransforms_. Primitive \c i has the
-/// geometry \c geometry_, the transform of the light followed by \c instanceTransforms_[i], and an
-/// EDF whose radiance \c normalize divides by the world area of that primitive.
+/// Instances share the shape mesh. With \c normalize, each instance divides its radiance by
+/// its own world area when that area is positive.
 class HdFLuxAreaLight final : public pxr::HdLight {
 public:
     /// \pre \p type is \c rectLight, \c diskLight, \c sphereLight, or \c cylinderLight.
@@ -40,6 +38,11 @@ public:
     void Finalize(pxr::HdRenderParam *renderParam) override;
 
 private:
+    struct Instance {
+        flux::Ref<flux::ConstantEDF> edf;
+        flux::Ref<flux::Primitive> primitive;
+    };
+
     struct RectSpec {
         float width{};
         float height{};
@@ -68,6 +71,8 @@ private:
     [[nodiscard]] static flux::Ref<flux::TriangleMesh>
     createShapeMesh(flux::Context &context, ShapeSpec const &shapeSpec);
 
+    void truncateInstances(flux::Context &context, std::size_t count);
+
     /// Null until a sync builds the shape.
     flux::Ref<flux::TriangleMesh const> geometry_;
 
@@ -76,6 +81,5 @@ private:
 
     pxr::VtMatrix4dArray instanceTransforms_;
 
-    std::vector<flux::Ref<flux::Primitive>> primitives_;
-    std::vector<flux::Ref<flux::ConstantEDF>> edfs_;
+    std::vector<Instance> instances_;
 };

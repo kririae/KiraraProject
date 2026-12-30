@@ -4,16 +4,6 @@
 #include <pxr/imaging/hd/instancer.h>
 #include <pxr/imaging/hd/renderIndex.h>
 
-#include <cstddef>
-#include <vector>
-
-#include "flux/Core/Object.h"
-
-namespace flux {
-class Context;
-class Primitive;
-} // namespace flux
-
 /// \brief A Hydra instancer that gives each of its prototypes the transforms of its instances.
 ///
 /// Each member array holds its builtin instance primvar as of the last sync, or is empty when
@@ -49,9 +39,4 @@ private:
 [[nodiscard]] pxr::VtMatrix4dArray HdFLuxComputeInstanceTransforms(
     pxr::HdRenderIndex &renderIndex, pxr::SdfPath const &instancerId,
     pxr::SdfPath const &prototypeId
-);
-
-/// \brief Removes from \p context the primitives of \p primitives past the first \p count.
-void HdFLuxTruncatePrimitives(
-    flux::Context &context, std::vector<flux::Ref<flux::Primitive>> &primitives, std::size_t count
 );

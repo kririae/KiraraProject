@@ -13,10 +13,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <vector>
-
-#include "flux/Scene/Context.h"
-#include "flux/Scene/Primitive.h"
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -154,13 +150,4 @@ VtMatrix4dArray HdFLuxComputeInstanceTransforms(
     if (!TF_VERIFY(instancer))
         return {};
     return static_cast<HdFLuxInstancer const *>(instancer)->ComputeInstanceTransforms(prototypeId);
-}
-
-void HdFLuxTruncatePrimitives(
-    flux::Context &context, std::vector<flux::Ref<flux::Primitive>> &primitives, std::size_t count
-) {
-    while (primitives.size() > count) {
-        context.remove(primitives.back()->getContextId());
-        primitives.pop_back();
-    }
 }
