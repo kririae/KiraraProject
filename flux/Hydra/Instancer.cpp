@@ -69,6 +69,8 @@ void HdFLuxInstancer::Sync(
     auto const &id = GetId();
 
     _UpdateInstancer(sceneDelegate, dirtyBits);
+    if (HdChangeTracker::IsVisibilityDirty(*dirtyBits, id))
+        visible_ = sceneDelegate->GetVisible(id);
 
     if (!HdChangeTracker::IsAnyPrimvarDirty(*dirtyBits, id))
         return;
@@ -92,6 +94,9 @@ void HdFLuxInstancer::Sync(
 }
 
 VtMatrix4dArray HdFLuxInstancer::ComputeInstanceTransforms(SdfPath const &prototypeId) const {
+    if (!visible_)
+        return {};
+
     auto const &id = GetId();
     auto &sceneDelegate = *GetDelegate();
 

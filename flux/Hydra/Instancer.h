@@ -21,11 +21,14 @@ public:
     /// \brief Returns the transform of each instance of \p prototypeId, with the instances of the
     /// parent instancers.
     ///
-    /// The prototype's own transform applies before each one.
+    /// The prototype's own transform applies before each one. A hidden instancer anywhere
+    /// in the chain yields no instances.
     [[nodiscard]] pxr::VtMatrix4dArray
     ComputeInstanceTransforms(pxr::SdfPath const &prototypeId) const;
 
 private:
+    bool visible_{true};
+
     pxr::VtVec3dArray translations_;
     pxr::VtQuatdArray rotations_;
     pxr::VtVec3dArray scales_;
