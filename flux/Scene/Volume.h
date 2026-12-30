@@ -4,7 +4,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "flux/Core/Math.h"
+#include "flux/Core/Bounds.h"
 #include "flux/Scene/RenderObject.h"
 #include "kira/Compiler.h"
 #include "kira/Properties.h"
@@ -43,13 +43,10 @@ private:
 struct ConstantVolume {};
 
 struct BoxVolume::Impl {
-    /// \brief Shortens an interval of distances along a ray to its part inside the unit cube.
-    ///
-    /// The interval has length zero if no part lies inside. \p direction may have any length, or be
-    /// zero.
-    KIRA_HOST_DEVICE void intersect(
-        Vec3f const &origin, Vec3f const &direction, float &minDistance, float &maxDistance
-    ) const noexcept;
+    /// \brief Returns the bounds outside which the field is zero.
+    [[nodiscard]] KIRA_HOST_DEVICE static Bounds3f getBounds() noexcept {
+        return {.lower = Vec3f{0.0F}, .upper = Vec3f{1.0F}};
+    }
 };
 
 struct Volume::Impl : cuda::std::variant<ConstantVolume, BoxVolume::Impl> {

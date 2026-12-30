@@ -129,7 +129,9 @@ public:
     ) const noexcept;
 
 private:
-    [[nodiscard]] KIRA_HOST_DEVICE Ray rayInBox(BoxVolume::Impl const &box, Ray ray) const noexcept;
+    /// \brief Shortens \p ray to its part inside \p bounds, which are in the coordinates of the
+    /// density.
+    [[nodiscard]] KIRA_HOST_DEVICE Ray clipRay(Bounds3f const &bounds, Ray ray) const noexcept;
 
     /// \brief Returns the transmittance over \p length where the density is one.
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(float length) const noexcept;

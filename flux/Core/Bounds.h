@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <limits>
 #include <type_traits>
 
@@ -41,6 +42,27 @@ public:
 
     [[nodiscard]] KIRA_HOST_DEVICE Vec3f offset(Vec3f point) const noexcept {
         return (point - lower) / (upper - lower);
+    }
+
+    /// \brief Shortens an interval of distances along a ray to its part inside the box.
+    ///
+    /// The resulting interval is valid only if the function returns true.
+    [[nodiscard]] KIRA_HOST_DEVICE bool intersect(
+        Vec3f const &origin, Vec3f const &direction, float &minDistance, float &maxDistance
+    ) const noexcept {
+        for (int axis{0}; axis < 3; ++axis) {
+            if (direction[axis] == 0.0F) {
+                if (origin[axis] < lower[axis] || origin[axis] > upper[axis])
+                    return false;
+                continue;
+            }
+
+            float const entry{direction[axis] < 0.0F ? upper[axis] : lower[axis]};
+            float const exit{direction[axis] < 0.0F ? lower[axis] : upper[axis]};
+            minDistance = std::fmax(minDistance, (entry - origin[axis]) / direction[axis]);
+            maxDistance = std::fmin(maxDistance, (exit - origin[axis]) / direction[axis]);
+        }
+        return minDistance <= maxDistance;
     }
 };
 
