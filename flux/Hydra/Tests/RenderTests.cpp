@@ -12,6 +12,8 @@
 #include <pxr/imaging/hd/cameraSchema.h>
 #include <pxr/imaging/hd/dataSource.h>
 #include <pxr/imaging/hd/engine.h>
+#include <pxr/imaging/hd/instancedBySchema.h>
+#include <pxr/imaging/hd/instancerTopologySchema.h>
 #include <pxr/imaging/hd/light.h>
 #include <pxr/imaging/hd/lightSchema.h>
 #include <pxr/imaging/hd/materialBindingSchema.h>
@@ -1034,6 +1036,67 @@ TEST_F(RenderTests, DividesTheRadianceOfAnEditedNormalizedLightByItsNewArea) {
     );
     executeToConvergence();
     EXPECT_GT(centerChannel(buffer_, 0), 0.0F);
+}
+
+TEST_F(RenderTests, HidesAndRestoresAreaLightsWithTheirInstancer) {
+    SdfPath const instancerPath{"/instancer"};
+    auto const visible = std::make_shared<Editable<bool>>(true);
+    HdDataSourceBaseHandle const indices =
+        HdRetainedTypedSampledDataSource<VtIntArray>::New(VtIntArray{0, 1});
+    using Paths = HdRetainedTypedSampledDataSource<VtArray<SdfPath>>;
+    auto const topology = HdInstancerTopologySchema::Builder()
+                              .SetPrototypes(Paths::New(VtArray<SdfPath>{lightPath}))
+                              .SetInstanceIndices(HdRetainedSmallVectorDataSource::New(1, &indices))
+                              .Build();
+
+    VtMatrix4dArray const transforms{
+        GfMatrix4d{}.SetTranslate(GfVec3d{-0.75, 0.0, 0.0}),
+        GfMatrix4d{}.SetScale(0.5).SetTranslateOnly(GfVec3d{0.75, 0.0, 0.0}),
+    };
+    auto const instanceTransforms =
+        HdPrimvarSchema::Builder()
+            .SetInterpolation(
+                HdPrimvarSchema::BuildInterpolationDataSource(HdPrimvarSchemaTokens->instance)
+            )
+            .SetPrimvarValue(HdRetainedTypedSampledDataSource<VtMatrix4dArray>::New(transforms))
+            .Build();
+    auto const instancer = HdRetainedContainerDataSource::New(
+        HdInstancerTopologySchema::GetSchemaToken(), topology, HdVisibilitySchema::GetSchemaToken(),
+        HdVisibilitySchema::Builder().SetVisibility(visible).Build(),
+        HdPrimvarsSchema::GetSchemaToken(),
+        HdRetainedContainerDataSource::New(
+            HdInstancerTokens->instanceTransforms, instanceTransforms
+        )
+    );
+    auto const light = HdOverlayContainerDataSource::New(
+        HdRetainedContainerDataSource::New(
+            HdInstancedBySchema::GetSchemaToken(),
+            HdInstancedBySchema::Builder()
+                .SetPaths(Paths::New(VtArray<SdfPath>{instancerPath}))
+                .Build()
+        ),
+        makeRectLight(1.0F, 1.0, true, HdRetainedTypedSampledDataSource<bool>::New(true))
+    );
+    scene_->AddPrims(
+        {{instancerPath, HdPrimTypeTokens->instancer, instancer},
+         {lightPath, HdPrimTypeTokens->rectLight, light}}
+    );
+
+    auto const expectRadiance = [&](float left, float right) {
+        executeToConvergence();
+        auto const *const pixels = static_cast<float const *>(buffer_->Map());
+        auto const row = (height / 2) * width;
+        EXPECT_EQ(pixels[4 * (row + width / 4)], left);
+        EXPECT_EQ(pixels[4 * (row + 3 * width / 4)], right);
+        buffer_->Unmap();
+    };
+    expectRadiance(1.0F, 4.0F);
+    visible->set(false);
+    scene_->DirtyPrims({{instancerPath, HdVisibilitySchema::GetDefaultLocator()}});
+    expectRadiance(0.0F, 0.0F);
+    visible->set(true);
+    scene_->DirtyPrims({{instancerPath, HdVisibilitySchema::GetDefaultLocator()}});
+    expectRadiance(1.0F, 4.0F);
 }
 
 namespace {
