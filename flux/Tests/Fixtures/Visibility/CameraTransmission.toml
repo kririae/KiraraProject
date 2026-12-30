@@ -24,6 +24,14 @@ transform = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]
 visibility = "camera"
 bsdf = { type = "principled", base_color = 1.0, spec_trans = 1.0, eta = 1.0 }
 
+# A hidden sheet between the camera and the receiver must neither appear nor block the sun.
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/CheckerPlane.ply"
+transform = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5]
+visibility = "none"
+light = { type = "area", emission = [0.0, 0.0, 1.0] }
+
 # The camera sees red emission and the unit diffuse response to the green sun.
 [[primitive]]
 type = "trimesh"

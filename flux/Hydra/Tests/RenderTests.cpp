@@ -1420,18 +1420,20 @@ TEST_F(RenderTests, LightsAQuadWithADistantLightWhileItIsVisible) {
 }
 
 namespace {
-/// Returns \p prim with the constant primvar \c karma:object:rendervisibility of \p value.
 HdContainerDataSourceHandle withRenderVisibility(
     HdContainerDataSourceHandle const &prim,
-    HdTypedSampledDataSource<std::string>::Handle const &value
+    HdTypedSampledDataSource<std::string>::Handle const &rayVisibility,
+    HdTypedSampledDataSource<bool>::Handle const &visible
 ) {
     return HdOverlayContainerDataSource::New(
         HdRetainedContainerDataSource::New(
+            HdVisibilitySchema::GetSchemaToken(),
+            HdVisibilitySchema::Builder().SetVisibility(visible).Build(),
             HdPrimvarsSchema::GetSchemaToken(),
             HdRetainedContainerDataSource::New(
                 TfToken{"karma:object:rendervisibility"},
                 HdPrimvarSchema::Builder()
-                    .SetPrimvarValue(value)
+                    .SetPrimvarValue(rayVisibility)
                     .SetInterpolation(
                         HdPrimvarSchema::BuildInterpolationDataSource(
                             HdPrimvarSchemaTokens->constant
@@ -1447,14 +1449,16 @@ HdContainerDataSourceHandle withRenderVisibility(
 
 TEST_F(RenderTests, FollowsEditsOfTheRayVisibilityPrimvarOfAMesh) {
     SdfPath const receiverPath{"/receiver"};
-    auto const visibility = std::make_shared<Editable<std::string>>("*");
+    auto const rayVisibility = std::make_shared<Editable<std::string>>("*");
+    auto const visible = std::make_shared<Editable<bool>>(true);
     auto points = makeQuad(0.0F);
     for (auto &point : points)
         point[2] = 2.0F;
 
     // The mesh at z = 2 shadows the receiver at z = 0 from a light that travels along -Z.
     scene_->AddPrims(
-        {{meshPath, HdPrimTypeTokens->mesh, withRenderVisibility(makeMesh(points), visibility)},
+        {{meshPath, HdPrimTypeTokens->mesh,
+          withRenderVisibility(makeMesh(points), rayVisibility, visible)},
          {receiverPath, HdPrimTypeTokens->mesh, makeMesh(makeQuad(0.0F))},
          {lightPath, HdPrimTypeTokens->distantLight, makeDistantLight(0.0F, 1.0F, true)}}
     );
@@ -1463,7 +1467,7 @@ TEST_F(RenderTests, FollowsEditsOfTheRayVisibilityPrimvarOfAMesh) {
     // sees only the receiver.
     auto const expectSeen = [&](std::string const &value, bool litFromAbove, bool litBetween) {
         SCOPED_TRACE(value);
-        visibility->set(value);
+        rayVisibility->set(value);
         scene_->DirtyPrims(
             {{meshPath, HdPrimvarsSchema::GetDefaultLocator().Append(
                             TfToken{"karma:object:rendervisibility"}
@@ -1481,6 +1485,15 @@ TEST_F(RenderTests, FollowsEditsOfTheRayVisibilityPrimvarOfAMesh) {
 
     expectSeen("*", true, false);
     expectSeen("-primary", false, false);
+
+    // Hiding the shadow caster lights the receiver. Showing it restores its secondary mask.
+    for (bool enabled : {false, true}) {
+        visible->set(enabled);
+        scene_->DirtyPrims({{meshPath, HdVisibilitySchema::GetDefaultLocator()}});
+        executeToConvergence();
+        EXPECT_EQ(centerChannel(buffer_, 0) > 0.0F, !enabled);
+    }
+
     expectSeen("primary", true, true);
     expectSeen("unknown", true, false);
 }
