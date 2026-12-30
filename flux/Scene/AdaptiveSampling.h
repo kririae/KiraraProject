@@ -62,8 +62,8 @@ inline void checkAdaptiveSamplingSpec(AdaptiveSamplingSpec const &spec) {
 ///
 /// Every aligned block of 4 indices contains 2 Class A samples.
 ///
-/// Matches Cycles \c sample_is_class_A (Christensen et al., "Progressive Multi-Jittered Sample
-/// Sequences", Section 10.2.1).
+/// Matches Cycles \c sample_is_class_A, from Christensen, Kensler, and Kilpatrick, "Progressive
+/// Multi-Jittered Sample Sequences", Computer Graphics Forum (EGSR 2018).
 [[nodiscard]] KIRA_HOST_DEVICE inline bool
 isAdaptiveClassASample(std::uint64_t sampleIndex) noexcept {
     std::uint64_t const masked{sampleIndex & 0xaaaaaaaaaaaaaaaaULL};
@@ -125,8 +125,9 @@ isAdaptiveClassASample(std::uint64_t sampleIndex) noexcept {
 /// of samples, each divided by the pixel's total sample count. Their sum is the full mean, and
 /// \p classBColor minus \p classAColor equals the full mean minus the Class A mean.
 ///
-/// Matches the Dammertz et al. (2010) stopping criterion as implemented in Cycles, with an
-/// unscaled \p noiseThreshold.
+/// Matches the stopping criterion of Dammertz, Hanika, Keller, and Lensch, "A Hierarchical
+/// Automatic Stopping Condition for Monte Carlo Global Illumination", WSCG 2010, as implemented
+/// in Cycles, with an unscaled \p noiseThreshold.
 ///
 /// \pre \p noiseThreshold is positive.
 [[nodiscard]] KIRA_HOST_DEVICE inline bool isPixelConverged(
