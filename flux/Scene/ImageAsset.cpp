@@ -211,9 +211,7 @@ private:
 
 [[nodiscard]] bool
 opensInFileSystem(FileSystem const *fileSystem, ResolvedPath const &resolvedPath) {
-    auto error = std::error_code{};
-    return fileSystem && !resolvedPath.isEmpty() &&
-           !std::filesystem::is_regular_file(u8path(resolvedPath.getPathString()), error);
+    return fileSystem && !resolvedPath.isEmpty() && !isRegularFile(resolvedPath);
 }
 
 [[nodiscard]] std::string_view chooseColorSpaceOfHeader(OIIO::ImageSpec const &spec) {

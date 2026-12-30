@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace flux {
@@ -28,6 +29,12 @@ public:
 private:
     std::string pathString_;
 };
+
+/// \brief Returns whether \p path names a file on disk, which comes before any \c FileSystem.
+[[nodiscard]] inline bool isRegularFile(ResolvedPath const &path) {
+    std::error_code error;
+    return std::filesystem::is_regular_file(u8path(path.getPathString()), error);
+}
 
 [[nodiscard]] inline std::string
 createIdentifier(std::string const &assetPath, ResolvedPath const &anchor) {

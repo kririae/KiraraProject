@@ -2,11 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ios>
 #include <memory>
 #include <optional>
 #include <span>
+#include <streambuf>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "flux/Core/ResolvedPath.h"
@@ -73,6 +76,56 @@ public:
     /// The count is less than the size of the buffer only at the end of the file or on a failure.
     [[nodiscard]] virtual std::size_t
     read(std::span<std::byte> buffer, std::uint64_t offset) const noexcept = 0;
+};
+
+/// \brief A \c std::filebuf for reading a \c RandomAccessFile.
+class RandomAccessFileBuffer final : public std::streambuf {
+public:
+    explicit RandomAccessFileBuffer(std::unique_ptr<RandomAccessFile> file)
+        : file_(std::move(file)) {}
+
+protected:
+    std::streamsize xsgetn(char *dst, std::streamsize count) override {
+        std::span const bytes{dst, static_cast<std::size_t>(count)};
+        auto const size = file_->read(std::as_writable_bytes(bytes), position_);
+        position_ += size;
+        return static_cast<std::streamsize>(size);
+    }
+
+    int_type underflow() override {
+        char next{};
+        auto const size = file_->read(std::as_writable_bytes(std::span{&next, 1}), position_);
+        return size == 1 ? traits_type::to_int_type(next) : traits_type::eof();
+    }
+
+    int_type uflow() override {
+        auto const next = underflow();
+        if (next != traits_type::eof())
+            ++position_;
+        return next;
+    }
+
+    pos_type
+    seekoff(off_type offset, std::ios_base::seekdir origin, std::ios_base::openmode) override {
+        auto const size = static_cast<off_type>(file_->getSize());
+        off_type base{};
+        if (origin == std::ios_base::cur)
+            base = static_cast<off_type>(position_);
+        else if (origin == std::ios_base::end)
+            base = size;
+        if (offset < -base || offset > size - base)
+            return pos_type{off_type{-1}};
+        position_ = static_cast<std::uint64_t>(base + offset);
+        return pos_type{base + offset};
+    }
+
+    pos_type seekpos(pos_type position, std::ios_base::openmode mode) override {
+        return seekoff(off_type{position}, std::ios_base::beg, mode);
+    }
+
+private:
+    std::unique_ptr<RandomAccessFile> file_;
+    std::uint64_t position_{};
 };
 
 /// \brief Opens resolved paths, from several threads at once.
