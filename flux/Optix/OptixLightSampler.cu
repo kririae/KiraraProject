@@ -176,7 +176,7 @@ float OptixLightSampler::uploadEnvMap(
                       std::max(luminance(texture.storage.constant.value * envMap.getScale()), 0.0F);
     }
 
-    auto const impl = envMap.getImpl(view);
+    auto const impl = envMap.makeImpl(view);
     envMap_.copyFromHost({&impl, 1}, deletionQueue_);
     return lumIntegral;
 }

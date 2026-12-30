@@ -92,7 +92,7 @@ TEST(LightTests, MapsEnvironmentFootprintsToImageGradients) {
 
 TEST(LightTests, UsesFLuxWorldAxesForEnvironmentMaps) {
     auto context = flux::Context::create();
-    auto light = context->create<flux::EnvMapLight>(kira::Properties{})->getImpl({});
+    auto light = context->create<flux::EnvMapLight>(kira::Properties{})->makeImpl({});
     auto const ctx = flux::LightSamplingContext{};
 
     auto const atZero = light.sampleDirect<UVTextureEvaluator>(ctx, {0.0F, 0.5F});
@@ -110,7 +110,7 @@ TEST(LightTests, AppliesEnvironmentMapRotationInDegreesAndXYZOrder) {
     auto context = flux::Context::create();
     kira::Properties props;
     props.set("rotation", flux::Vec3f{90.0F, 90.0F, 90.0F});
-    auto light = context->create<flux::EnvMapLight>(props)->getImpl({});
+    auto light = context->create<flux::EnvMapLight>(props)->makeImpl({});
 
     auto const sample = light.sampleDirect<UVTextureEvaluator>({}, {0.25F, 0.5F});
     EXPECT_NEAR(sample.wi.x(), 0.0F, 1.0e-6F);
@@ -123,7 +123,7 @@ TEST(LightTests, RotationMapsTheEnvironmentFrameToWorld) {
     auto map = context->create<flux::EnvMapLight>(kira::Properties{});
     map->setRotation({0.0F, -1.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F});
 
-    auto const sample = map->getImpl({}).sampleDirect<UVTextureEvaluator>({}, {0.25F, 0.5F});
+    auto const sample = map->makeImpl({}).sampleDirect<UVTextureEvaluator>({}, {0.25F, 0.5F});
 
     EXPECT_NEAR(sample.wi.x(), 0.0F, 1.0e-6F);
     EXPECT_NEAR(sample.wi.y(), -1.0F, 1.0e-6F);
