@@ -124,9 +124,6 @@ public:
     ) const noexcept;
 
 private:
-    /// Most collisions along one ray. The rest of the ray counts as empty.
-    static constexpr int maxCollisions{4096};
-
     /// \brief Transforms \p worldRay, and keeps its distances in world units.
     [[nodiscard]] KIRA_HOST_DEVICE Ray toVolumeSpace(Ray const &worldRay) const noexcept;
 
@@ -139,7 +136,7 @@ private:
     template <typename VolumeImpl>
     [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleFreeFlight(
         VolumeImpl const &volume, //
-        Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
+        Ray const &worldRay, Spectrum const &throughput, Vec2f u
     ) const noexcept;
 };
 

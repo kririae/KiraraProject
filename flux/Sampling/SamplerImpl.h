@@ -242,12 +242,16 @@ KIRA_HOST_DEVICE inline float IndependentSampler::Impl::get1D(SampleUse, std::ui
 }
 
 // Braced initialization evaluates left to right, which fixes the order of the draws.
+KIRA_HOST_DEVICE inline Vec2f IndependentSampler::Impl::get2D() noexcept {
+    return {get1D(), get1D()};
+}
+
 KIRA_HOST_DEVICE inline Vec3f IndependentSampler::Impl::get3D() noexcept {
     return {get1D(), get1D(), get1D()};
 }
 
 KIRA_HOST_DEVICE inline Vec2f IndependentSampler::Impl::get2D(SampleUse, std::uint32_t) noexcept {
-    return {get1D(), get1D()};
+    return get2D();
 }
 
 KIRA_HOST_DEVICE inline Vec3f IndependentSampler::Impl::get3D(SampleUse, std::uint32_t) noexcept {
