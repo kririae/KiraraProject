@@ -145,12 +145,12 @@ TEST(PrimitiveTests, BuildsItsTableEntryFromContextIndices) {
     full->setEDF(edf);
 
     auto const plainImpl = plain->getImpl();
-    EXPECT_EQ(plainImpl.getGeometryIndex(), geometryIndex);
+    EXPECT_EQ(plainImpl.geometryIndex, geometryIndex);
     EXPECT_FALSE(plainImpl.hasBSDF());
     EXPECT_FALSE(plainImpl.hasEDF());
     full->setRayVisibility(flux::RayVisibility::None);
     auto const fullImpl = full->getImpl();
-    EXPECT_EQ(fullImpl.getGeometryIndex(), geometryIndex);
-    EXPECT_EQ(fullImpl.getBSDFIndex(), bsdfIndex);
-    EXPECT_EQ(fullImpl.getEDFIndex(), edfIndex);
+    EXPECT_EQ(fullImpl.geometryIndex, geometryIndex);
+    EXPECT_EQ(fullImpl.bsdfIndex, bsdfIndex);
+    EXPECT_EQ(fullImpl.edfIndex, edfIndex);
 }

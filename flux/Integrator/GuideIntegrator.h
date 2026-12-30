@@ -73,15 +73,15 @@ public:
             );
             auto const u = state.sampler.get3D(SampleUse::Bsdf, state.depth);
             result = bsdfDispatcher.sampleGuide<Evaluator>(
-                table.getBSDF(primitive.getBSDFIndex()), ctx, frame.toLocal(-state.ray.direction),
-                u.x(), {u.y(), u.z()}
+                table.getBSDF(primitive.bsdfIndex), ctx, frame.toLocal(-state.ray.direction), u.x(),
+                {u.y(), u.z()}
             );
         }
 
         if (result.guide.diffuseAlbedo.hmax() == 0.0F &&
             result.guide.specularAlbedo.hmax() == 0.0F) {
             if (primitive.hasEDF()) {
-                auto const &edf = table.getEDF(primitive.getEDFIndex());
+                auto const &edf = table.getEDF(primitive.edfIndex);
                 addEmission(
                     state, edfDispatcher.evaluate<Evaluator>(edf, intr, -state.ray.direction)
                 );

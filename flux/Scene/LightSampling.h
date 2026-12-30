@@ -62,7 +62,7 @@ template <typename Evaluator, typename Scene>
     std::uint32_t primIndex, Vec2f const &u
 ) noexcept {
     auto const &prim = scene.table.getPrimitive(primIndex);
-    auto const &geometry = scene.table.getGeometry(prim.getGeometryIndex());
+    auto const &geometry = scene.table.getGeometry(prim.geometryIndex);
     auto const geomSample = geometry.sample(u);
     if (geomSample.pdf <= 0.0F)
         return {};
@@ -89,8 +89,7 @@ template <typename Evaluator, typename Scene>
 
     // Convert the geometry-space area density to world-space solid angle.
     return {
-        .radiance =
-            edfDispatcher.evaluate<Evaluator>(scene.table.getEDF(prim.getEDFIndex()), intr, -wi),
+        .radiance = edfDispatcher.evaluate<Evaluator>(scene.table.getEDF(prim.edfIndex), intr, -wi),
         .wi = wi,
         .position = p,
         .normal = n,
@@ -146,7 +145,7 @@ template <typename Scene>
 
     // Convert the geometry-space area density to world-space solid angle.
     auto const &prim = scene.table.getPrimitive(primIndex);
-    auto const condPdf = scene.table.getGeometry(prim.getGeometryIndex()).pdf(intr.elementIndex) /
+    auto const condPdf = scene.table.getGeometry(prim.geometryIndex).pdf(intr.elementIndex) /
                          areaScale * dist2 / cosLight;
     return selectPmf * condPdf;
 }

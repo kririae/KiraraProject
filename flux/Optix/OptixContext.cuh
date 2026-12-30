@@ -66,7 +66,7 @@ KIRA_DEVICE inline bool OptixContext::Impl::intersect(
         if (hasHit) {
             auto const &primitive = table.getPrimitive(primitiveIndex);
             if (primitive.hasBSDF())
-                hint = getShaderBSDFSlot(primitive.getBSDFIndex());
+                hint = getShaderBSDFSlot(primitive.bsdfIndex);
         }
         optixReorder(hint, shaderBSDFSlotBits);
     }
@@ -89,7 +89,7 @@ KIRA_DEVICE inline bool OptixContext::Impl::intersect(
 [[nodiscard]] inline KIRA_DEVICE SurfaceInteraction
 OptixContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept {
     auto const &prim = table.getPrimitive(hit.primitiveIndex);
-    auto const &geom = table.getGeometry(prim.getGeometryIndex());
+    auto const &geom = table.getGeometry(prim.geometryIndex);
     auto const *worldToObject = optixGetInstanceInverseTransformFromHandle(
         optixGetInstanceTraversableFromIAS(traversable, instanceIndices[hit.primitiveIndex])
     );

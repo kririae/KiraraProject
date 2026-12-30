@@ -91,12 +91,10 @@ private:
     /// Current top-level instance scene.
     RTCScene scene_{};
 
-    /// Entries indexed by the geometry indices assigned by Context. An index that
-    /// no visible primitive references keeps a default entry without a scene.
+    /// Every live mesh has a child scene at its geometry index.
     std::vector<GeometryEntry> geometries_;
 
-    /// Geometry-space views of the entry arrays, indexed like \c geometries_. An
-    /// unreferenced index holds a default value.
+    /// Geometry-space views indexed like \c geometries_.
     std::vector<Geometry::Impl> geometryImpls_;
 
     /// World-space normal transforms by primitive index.

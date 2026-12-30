@@ -225,7 +225,7 @@ void EmbreeContext::rebuild() try {
         EmbreeGeometryHandle instance(rtcNewGeometry(device_, RTC_GEOMETRY_TYPE_INSTANCE));
         embreeCheck(device_);
         rtcSetGeometryInstancedScene(
-            instance.get(), geometries_[table_.primitives[index].getGeometryIndex()].scene
+            instance.get(), geometries_[table_.primitives[index].geometryIndex].scene
         );
         embreeCheck(device_);
         rtcSetGeometryMask(instance.get(), static_cast<unsigned int>(visibility));
@@ -328,7 +328,7 @@ bool EmbreeContext::Impl::isVisible(Ray const &ray) const noexcept {
 SurfaceInteraction
 EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept {
     auto const &primitive = table.getPrimitive(hit.primitiveIndex);
-    auto const &geometry = table.getGeometry(primitive.getGeometryIndex());
+    auto const &geometry = table.getGeometry(primitive.geometryIndex);
     auto const geomIntr = geometry.computeInteraction(hit.preliminary);
     auto const shadingNormal =
         geometry.interpolateShadingNormal(hit.preliminary, hit.geometricNormal);

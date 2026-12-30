@@ -21,14 +21,14 @@ shouldSuspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &
     if (!params.integrator.canScatter(path, primitive))
         return false;
 
-    auto const type{table.getBSDF(primitive.getBSDFIndex()).type};
+    auto const type{table.getBSDF(primitive.bsdfIndex).type};
     return (flux::bsdfTypeBit(type) & flux::OptixLaunchParams::suspendableBSDFTypes) != 0;
 }
 
 [[nodiscard]] KIRA_DEVICE std::uint32_t
 getSortKey(flux::OptixContext::Impl::Hit const &hit) noexcept {
     auto const &scene{optixLaunchParams.scene};
-    auto const bsdfIndex{scene.table.getPrimitive(hit.primitiveIndex).getBSDFIndex()};
+    auto const bsdfIndex{scene.table.getPrimitive(hit.primitiveIndex).bsdfIndex};
     return scene.getShaderBSDFSlot(bsdfIndex);
 }
 
