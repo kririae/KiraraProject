@@ -232,8 +232,12 @@ void HdFLuxAreaLight::Sync(
             primitive->setRayVisibility(visible ? rayVisibility : flux::RayVisibility::None);
             primitive->setTransform(HdFLuxToTransform(transform * instanceTransforms_[i]));
 
-            auto const area = worldArea(*geometry_, primitive->getTransform());
-            edf->setRadiance(normalize && area > 0.0F ? radiance / area : radiance);
+            if (!normalize) {
+                edf->setRadiance(radiance);
+                continue;
+            }
+            float const area{worldArea(*geometry_, primitive->getTransform())};
+            edf->setRadiance(area > 0.0F ? radiance / area : radiance);
         }
     } catch (std::exception const &error) { TF_WARN("%s: %s", id.GetText(), error.what()); }
 
