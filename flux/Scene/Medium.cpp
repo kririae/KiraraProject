@@ -2,6 +2,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 
 #include "flux/Core/Logging.h"
@@ -10,13 +11,22 @@
 
 namespace flux {
 namespace {
-[[nodiscard]] Spectrum boundCoefficient(char const *name, Spectrum coefficient) {
-    for (auto &component : coefficient)
-        if (component < 0.0F) {
-            LogWarn("Medium: {} component {} is negative, using 0", name, component);
-            component = 0.0F;
-        }
-    return coefficient;
+[[nodiscard]] Spectrum boundSpectrum(char const *name, Spectrum value, float max) {
+    for (auto &component : value) {
+        float const bounded{std::clamp(component, 0.0F, max)};
+        if (bounded != component)
+            LogWarn("Medium: {} component {} is out of range, using {}", name, component, bounded);
+        component = bounded;
+    }
+    return value;
+}
+
+[[nodiscard]] Spectrum boundSigmaT(Spectrum const &sigmaT) {
+    return boundSpectrum("sigma_t", sigmaT, std::numeric_limits<float>::max());
+}
+
+[[nodiscard]] Spectrum boundAlbedo(Spectrum const &albedo) {
+    return boundSpectrum("albedo", albedo, 1.0F);
 }
 
 [[nodiscard]] float boundG(float g) {
@@ -28,9 +38,8 @@ namespace {
 } // namespace
 
 Medium::Medium(TXContext &tx, kira::Properties const &props)
-    : RenderObject(tx),
-      sigmaA_(boundCoefficient("sigma_a", props.use_or<Spectrum>("sigma_a", Spectrum{}))),
-      sigmaS_(boundCoefficient("sigma_s", props.use_or<Spectrum>("sigma_s", Spectrum{}))),
+    : RenderObject(tx), sigmaT_(boundSigmaT(props.use_or<Spectrum>("sigma_t", Spectrum{1.0F}))),
+      albedo_(boundAlbedo(props.use_or<Spectrum>("albedo", Spectrum{0.75F}))),
       g_(boundG(props.use_or<float>("g", 0.0F))) {
     if (props.contains("density"))
         density_ = tx.create<Volume>(props.use_view("density"));
@@ -44,12 +53,12 @@ Medium::Medium(TXContext &tx, kira::Properties const &props)
     }
 }
 
-void Medium::setSigmaA(Spectrum const &sigmaA) {
-    setIfDifferent(sigmaA_, boundCoefficient("sigma_a", sigmaA), DirtyBits::SigmaA);
+void Medium::setSigmaT(Spectrum const &sigmaT) {
+    setIfDifferent(sigmaT_, boundSigmaT(sigmaT), DirtyBits::SigmaT);
 }
 
-void Medium::setSigmaS(Spectrum const &sigmaS) {
-    setIfDifferent(sigmaS_, boundCoefficient("sigma_s", sigmaS), DirtyBits::SigmaS);
+void Medium::setAlbedo(Spectrum const &albedo) {
+    setIfDifferent(albedo_, boundAlbedo(albedo), DirtyBits::Albedo);
 }
 
 void Medium::setG(float g) { setIfDifferent(g_, boundG(g), DirtyBits::G); }
@@ -61,7 +70,7 @@ void Medium::setDensity(Ref<Volume const> density) {
 }
 
 Medium::Impl Medium::getImpl() const noexcept {
-    Impl impl{.sigmaA = sigmaA_, .sigmaS = sigmaS_, .phase = {.g = g_}};
+    Impl impl{.sigmaT = sigmaT_, .albedo = albedo_, .phase = {.g = g_}};
     if (!density_)
         return impl;
     impl.density = density_->getImpl();
