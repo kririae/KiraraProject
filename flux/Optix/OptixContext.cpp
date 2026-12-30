@@ -472,10 +472,11 @@ void OptixContext::pImpl::buildIas() {
     instanceDescs.reserve(table.primitives.size());
     std::vector<std::uint32_t> instanceIndexByPrimitive(table.primitives.size());
     for (std::size_t index = 0; index < table.primitives.size(); ++index) {
-        auto const &primitive = table.primitives[index];
-        if (primitive.isHole())
+        auto const visibility{table.primitiveVisibility[index]};
+        if (!any(visibility))
             continue;
 
+        auto const &primitive = table.primitives[index];
         instanceIndexByPrimitive[index] = static_cast<std::uint32_t>(instanceDescs.size());
         auto const bsdfType =
             primitive.hasBSDF() ? table.bsdfs[primitive.getBSDFIndex()].type : BSDFType::Diffuse;
@@ -486,7 +487,7 @@ void OptixContext::pImpl::buildIas() {
             .gas = gases.at(primitive.getGeometryIndex()),
             .sbtOffset = OptixSbt::getInstanceOffset(bsdfType, GeometryType::TriangleMesh),
             .transform = table.transforms[index],
-            .visibility = primitive.visibility,
+            .visibility = visibility,
         });
     }
 

@@ -99,7 +99,7 @@ private:
     /// unreferenced index holds a default value.
     std::vector<Geometry::Impl> geometryImpls_;
 
-    /// World-space normal transforms indexed by primitive index. A hole holds zeros.
+    /// World-space normal transforms by primitive index.
     std::vector<std::array<float, 9>> normalTransforms_;
 
     /// Image textures used by BSDFs.

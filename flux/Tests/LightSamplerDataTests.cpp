@@ -81,7 +81,7 @@ void expectConsistentSlots(flux::SceneTableData const &scene, flux::LightSampler
     // A primitive with a slot has an EDF, and its handle names it.
     for (std::uint32_t index = 0; index < scene.primitives.size(); ++index) {
         auto const slot = table.slots.primSlots[index];
-        if (scene.primitives[index].isHole())
+        if (!flux::any(scene.primitiveVisibility[index]))
             EXPECT_EQ(slot, flux::LightSamplerData::invalidSlot);
         if (slot == flux::LightSamplerData::invalidSlot)
             continue;
@@ -140,13 +140,13 @@ TEST(LightSamplerDataTests, GivesASlotToAShaderEDFUnlessItIsKnownToEmitNothing) 
     EXPECT_FALSE(scene.primitives[2].hasEDF());
 }
 
-TEST(LightSamplerDataTests, IndexesEmittersByPrimitiveIndexAroundAHole) {
+TEST(LightSamplerDataTests, KeepsEmitterIndicesWhenAnEmitterIsHidden) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     auto const edf = makeEDF(*context, {1.0F, 1.0F, 1.0F});
     (void)makePrimitive(*context, mesh, edf);
     makePrimitive(*context, mesh)->setTransform(scaled(flux::Vec3f{3.0F}));
-    makePrimitive(*context, mesh, edf)->setVisible(false);
+    makePrimitive(*context, mesh, edf)->setRayVisibility(flux::RayVisibility::None);
     makePrimitive(*context, mesh, edf)->setTransform(scaled(flux::Vec3f{2.0F}));
 
     auto scene = flux::SceneTableData{};
@@ -154,16 +154,14 @@ TEST(LightSamplerDataTests, IndexesEmittersByPrimitiveIndexAroundAHole) {
     auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F);
 
-    // The hidden emitter at index 2 is a hole and gets no slot.
     ASSERT_EQ(scene.primitives.size(), 4);
-    ASSERT_TRUE(scene.primitives[2].isHole());
+    ASSERT_EQ(scene.primitiveVisibility[2], flux::RayVisibility::None);
     expectConsistentSlots(scene, table);
     EXPECT_NE(table.slots.primSlots[0], flux::LightSamplerData::invalidSlot);
     EXPECT_EQ(table.slots.primSlots[1], flux::LightSamplerData::invalidSlot);
     EXPECT_EQ(table.slots.primSlots[2], flux::LightSamplerData::invalidSlot);
     EXPECT_NE(table.slots.primSlots[3], flux::LightSamplerData::invalidSlot);
 
-    // The emitter after the hole is selected by its own index.
     EXPECT_GT(getPmf(table, table.slots.primSlots[3]), 0.0F);
 
     EXPECT_FLOAT_EQ(table.lights.primVolumeScales[0], 1.0F);
@@ -184,7 +182,7 @@ TEST(LightSamplerDataTests, RebuildingMatchesABuildFromScratch) {
     auto table = flux::LightSamplerData{};
     table.build(*context, 1.0F, 1.0F);
 
-    hidden->setVisible(false);
+    hidden->setRayVisibility(flux::RayVisibility::None);
     table.build(*context, 1.0F, std::nullopt);
     auto scene = flux::SceneTableData{};
     scene.build(*context);

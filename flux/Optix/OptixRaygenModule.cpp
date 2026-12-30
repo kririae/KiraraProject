@@ -47,21 +47,16 @@ OptixRaygenModuleSpec OptixRaygenModule::makeSpec(Context const &context) {
     if (!sampler)
         throw kira::Anyhow("OptixRaygenModule: context has no active sampler");
     auto bsdfTypes = BSDFTypeMask{};
-    for (auto const &primitive : context.getObjects<Primitive>()) {
-        if (!primitive->isVisible())
-            continue;
-
-        auto const bsdf = primitive->getBSDF();
-        if (!bsdf)
-            continue;
-
-        bsdfTypes |= bsdfTypeBit(bsdf->getType());
-    }
-
     auto edfTypes = EDFTypeMask{};
-    for (auto const &primitive : context.getObjects<Primitive>())
-        if (primitive->isLight())
-            edfTypes |= edfTypeBit(primitive->getEDF()->getType());
+    for (auto const &primitive : context.getObjects<Primitive>()) {
+        if (!any(primitive->getRayVisibility()))
+            continue;
+
+        if (auto const bsdf = primitive->getBSDF())
+            bsdfTypes |= bsdfTypeBit(bsdf->getType());
+        if (auto const edf = primitive->getEDF(); edf && edf->mayEmit())
+            edfTypes |= edfTypeBit(edf->getType());
+    }
 
     return {
         .samplerType = sampler->getType(),

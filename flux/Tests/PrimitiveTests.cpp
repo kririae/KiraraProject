@@ -144,9 +144,7 @@ TEST(PrimitiveTests, BuildsItsTableEntryFromContextIndices) {
     full->setBSDF(bsdf);
     full->setEDF(edf);
 
-    // A visible primitive resolves the indices it binds.
     auto const plainImpl = plain->getImpl();
-    EXPECT_FALSE(plainImpl.isHole());
     EXPECT_EQ(plainImpl.getGeometryIndex(), geometryIndex);
     EXPECT_FALSE(plainImpl.hasBSDF());
     EXPECT_FALSE(plainImpl.hasEDF());
@@ -154,11 +152,4 @@ TEST(PrimitiveTests, BuildsItsTableEntryFromContextIndices) {
     EXPECT_EQ(fullImpl.getGeometryIndex(), geometryIndex);
     EXPECT_EQ(fullImpl.getBSDFIndex(), bsdfIndex);
     EXPECT_EQ(fullImpl.getEDFIndex(), edfIndex);
-
-    // A hidden primitive is a hole, and only a visible primitive with an EDF is a light.
-    EXPECT_FALSE(plain->isLight());
-    EXPECT_TRUE(full->isLight());
-    full->setVisible(false);
-    EXPECT_TRUE(full->getImpl().isHole());
-    EXPECT_FALSE(full->isLight());
 }

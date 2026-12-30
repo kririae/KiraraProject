@@ -14,16 +14,13 @@ class Context;
 
 /// \brief Host scene tables built from a Context.
 ///
-/// Every array indexed by primitive uses the primitive indices assigned by
-/// Context. An index without a visible primitive is a hole, and hiding a
-/// primitive changes no index.
+/// Context assigns a shared index to each primitive, its transform and its ray
+/// visibility. An unused index has visibility None. Only read the primitive and
+/// transform when the mask is nonzero.
 struct SceneTableData final : private Noncopyable {
-    /// Entry of each primitive by primitive index. A hole is a default entry.
     std::vector<Primitive::Impl> primitives;
-
-    /// Row-major object-to-world transforms by primitive index. A hole holds
-    /// zeros, which no consumer reads.
     std::vector<std::array<float, 12>> transforms;
+    std::vector<RayVisibility> primitiveVisibility;
 
     /// BSDFs indexed by the indices assigned by Context. An unused index holds the
     /// empty BSDF.

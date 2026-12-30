@@ -67,7 +67,7 @@ struct LightSamplerData final : private Noncopyable {
         /// Alias table of the distribution that \c infLightCDF describes.
         std::vector<AliasBin> infLightBins;
 
-        /// Slot of each primitive by primitive index, or \c invalidSlot. A hole has none.
+        /// Slot of each primitive by primitive index, or \c invalidSlot.
         std::vector<std::uint32_t> primSlots;
 
         /// Slot of the environment map, or \c invalidSlot.
@@ -77,7 +77,7 @@ struct LightSamplerData final : private Noncopyable {
 public:
     /// \brief Rebuilds the light data from \p context.
     ///
-    /// Camera-only emitters keep their EDF without entering the sampler. At most \p maxSlots
+    /// Only emitters visible to secondary rays enter the sampler. At most \p maxSlots
     /// lights get a slot, and emitting primitives lose theirs first. \p maxSlots is bounded by
     /// \c LightDistribution::maxLightCount. \p envMapLumIntegral integrates luminance over
     /// solid angle and is empty when no environment map is active.

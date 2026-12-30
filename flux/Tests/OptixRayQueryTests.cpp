@@ -58,13 +58,15 @@ public:
 
         std::vector<flux::OptixIas::InstanceDesc> instances;
         for (std::size_t index = 0; index < tableData.primitives.size(); ++index) {
-            auto const &primitive = tableData.primitives[index];
-            if (primitive.isHole())
+            auto const visibility{tableData.primitiveVisibility[index]};
+            if (!flux::any(visibility))
                 continue;
+            auto const &primitive = tableData.primitives[index];
             instances.push_back({
                 .primitiveIndex = static_cast<std::uint32_t>(index),
                 .gas = gases.at(primitive.getGeometryIndex()),
                 .transform = tableData.transforms[index],
+                .visibility = visibility,
             });
         }
         ias_.build(session.get(), instances);
@@ -145,9 +147,9 @@ TEST(OptixRayQueryTests, IntersectReconstructsTransformedInteractionAndVisibilit
         .texCoordIndices = flux::test::sharedBuffer(flux::Vec3u{3, 3, 3}, flux::Vec3u{0, 1, 2}),
     });
 
-    // Hidden primitive 0 leaves a hole so the tested primitive has primitiveIndex == 1.
+    // The only instance has primitive index 1.
     auto hidden = createPrimitive(*context, *mesh);
-    hidden->setVisible(false);
+    hidden->setRayVisibility(flux::RayVisibility::None);
     auto primitive = createPrimitive(*context, *mesh);
     // Non-uniform scale (2, 4, 8), 90-degree Z rotation, and translation (10, 20, 30).
     primitive->setTransform({
@@ -272,14 +274,9 @@ TEST(OptixRayQueryTests, HandlesNonOpaqueCandidateCommitRejectAndAbort) {
         .triangles = flux::test::sharedBuffer(flux::Vec3u{0, 1, 2}),
     });
 
-    // Reserve indices 0..9 as holes and 11..19 as holes so the stacked triangles carry IDs 10 and
-    // 20 (front at z = 1, back at z = 0).
-    std::vector<flux::Ref<flux::Primitive>> holes;
-    for (int i = 0; i < 10; ++i) {
-        auto hole = createPrimitive(*context, *mesh);
-        hole->setVisible(false);
-        holes.push_back(hole);
-    }
+    // The front and back triangles have primitive indices 10 and 20.
+    for (int i = 0; i < 10; ++i)
+        createPrimitive(*context, *mesh)->setRayVisibility(flux::RayVisibility::None);
     auto front = createPrimitive(*context, *mesh);
     front->setTransform({
         1.0F,
@@ -295,11 +292,8 @@ TEST(OptixRayQueryTests, HandlesNonOpaqueCandidateCommitRejectAndAbort) {
         1.0F,
         1.0F, //
     });
-    for (int i = 11; i < 20; ++i) {
-        auto hole = createPrimitive(*context, *mesh);
-        hole->setVisible(false);
-        holes.push_back(hole);
-    }
+    for (int i = 11; i < 20; ++i)
+        createPrimitive(*context, *mesh)->setRayVisibility(flux::RayVisibility::None);
     auto back = createPrimitive(*context, *mesh);
 
     RayQueryTestScene const scene{session, *context};

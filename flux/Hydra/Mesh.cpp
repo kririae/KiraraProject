@@ -301,8 +301,7 @@ void HdFLuxMesh::Sync(
             auto &primitive = *primitives_[i];
             primitive.setGeometry(geometry_);
             primitive.setTransform(HdFLuxToTransform(transform_ * instanceTransforms_[i]));
-            primitive.setVisible(IsVisible());
-            primitive.setVisibility(rayVisibility_);
+            primitive.setRayVisibility(IsVisible() ? rayVisibility_ : flux::RayVisibility::None);
             primitive.setBSDF(bsdf);
             primitive.setEDF(edf);
             primitive.setObjectId(GetPrimId());

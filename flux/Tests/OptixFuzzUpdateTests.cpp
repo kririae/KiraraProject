@@ -352,7 +352,7 @@ createEDF(flux::Context &context, Spectrum const &radiance) {
         props.set("edf_ctx_id", static_cast<std::int64_t>(*edf));
     auto primitive = context.create<flux::Primitive>(props);
     primitive->setTransform(transform);
-    primitive->setVisible(visible);
+    primitive->setRayVisibility(visible ? flux::RayVisibility::All : flux::RayVisibility::None);
     return primitive;
 }
 
@@ -624,7 +624,7 @@ public:
 
     void setVisible(int key, bool visible) {
         note("{} prim {}", visible ? "show" : "hide", key);
-        prim(key)->setVisible(visible);
+        prim(key)->setRayVisibility(visible ? flux::RayVisibility::All : flux::RayVisibility::None);
         model.prim(key).visible = visible;
     }
 

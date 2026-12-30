@@ -1,18 +1,53 @@
 #include "flux/Scene/LightSamplerData.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <numeric>
 
 #include "flux/Core/Logging.h"
 #include "flux/Scene/Context.h"
+#include "flux/Scene/Geometry.h"
 #include "flux/Scene/LightSampler.h"
 #include "flux/Shading/EDF.h"
 
 namespace flux {
 namespace {
 [[nodiscard]] bool canSample(Primitive const &primitive) {
-    return primitive.isLight() && primitive.getVisibility() != RayVisibility::Camera;
+    if (!any(primitive.getRayVisibility() & RayVisibility::Secondary))
+        return false;
+    auto const edf{primitive.getEDF()};
+    return edf && edf->mayEmit();
+}
+
+[[nodiscard]] float computeVolumeScale(std::array<float, 12> const &t) noexcept {
+    auto const rowX = Vec3f{t[0], t[1], t[2]};
+    auto const rowY = Vec3f{t[4], t[5], t[6]};
+    auto const rowZ = Vec3f{t[8], t[9], t[10]};
+    return std::abs(rowX.dot(cross(rowY, rowZ)));
+}
+
+[[nodiscard]] float estimateEmittedPower(Primitive const &primitive, EDF const &edf) noexcept {
+    auto const &t = primitive.getTransform();
+    auto const x = Vec3f{t[0], t[4], t[8]}.norm();
+    auto const y = Vec3f{t[1], t[5], t[9]}.norm();
+    auto const z = Vec3f{t[2], t[6], t[10]}.norm();
+    auto const areaScale = (x * y + x * z + y * z) / 3.0F;
+    auto const numSides = edf.isTwoSided() ? 2.0F : 1.0F;
+    return numSides * std::numbers::pi_v<float> * primitive.getGeometry()->getSurfaceArea() *
+           areaScale * edf.estimateLuminance();
+}
+
+[[nodiscard]] LightBounds makeLightBounds(Primitive const &primitive) noexcept {
+    auto const edf{primitive.getEDF()};
+    return {
+        .bounds = primitive.getWorldBounds(),
+        .normalBounds = primitive.getWorldNormalBounds(),
+        .power = estimateEmittedPower(primitive, *edf),
+        .twoSided = edf->isTwoSided(),
+    };
 }
 } // namespace
 
@@ -106,15 +141,9 @@ void LightSamplerData::build(
             continue;
 
         auto const index = context.getIndex<Primitive>(primitive->getContextId());
-        lights.primVolumeScales[index] = primitive->getVolumeScale();
+        lights.primVolumeScales[index] = computeVolumeScale(primitive->getTransform());
         slots.primSlots[index] = addBoundedSlot(
-            {.type = LightType::Primitive, .index = index},
-            {
-                .bounds = primitive->getWorldBounds(),
-                .normalBounds = primitive->getWorldNormalBounds(),
-                .power = primitive->estimatePower(),
-                .twoSided = primitive->getEDF()->isTwoSided(),
-            }
+            {.type = LightType::Primitive, .index = index}, makeLightBounds(*primitive)
         );
     }
 

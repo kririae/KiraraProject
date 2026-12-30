@@ -51,11 +51,11 @@ public:
     }
 
     [[nodiscard]] virtual Impl getImpl() const = 0;
-    /// \brief Estimates emitted luminance for light selection.
-    ///
-    /// Returns 0 only if the EDF emits nothing, because a primitive with such an EDF is no light
-    /// and never reaches a device.
+
+    /// \brief Estimates emitted luminance for light selection. Zero rules out emission.
     [[nodiscard]] virtual float estimateLuminance() const noexcept = 0;
+
+    [[nodiscard]] bool mayEmit() const noexcept { return estimateLuminance() > 0.0F; }
 
     [[nodiscard]] virtual bool isTwoSided() const noexcept = 0;
 

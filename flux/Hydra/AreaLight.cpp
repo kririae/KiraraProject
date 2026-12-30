@@ -229,8 +229,7 @@ void HdFLuxAreaLight::Sync(
             auto &primitive = *primitives_[i];
             primitive.setGeometry(geometry_);
             primitive.setEDF(edfs_[i]);
-            primitive.setVisible(visible);
-            primitive.setVisibility(rayVisibility);
+            primitive.setRayVisibility(visible ? rayVisibility : flux::RayVisibility::None);
             primitive.setTransform(HdFLuxToTransform(transform * instanceTransforms_[i]));
 
             auto const area = worldArea(*geometry_, primitive.getTransform());

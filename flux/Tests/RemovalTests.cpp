@@ -51,7 +51,7 @@ TEST(RemovalTests, RemovesARootAtOnce) {
     auto second = context->create<flux::Primitive>(primitiveProperties(*mesh, nullptr, nullptr));
     auto const index = context->getIndex<flux::Primitive>(first->getContextId());
     context->clearDirty();
-    first->setVisible(false);
+    first->setRayVisibility(flux::RayVisibility::None);
 
     context->remove(first->getContextId());
 
@@ -69,7 +69,7 @@ TEST(RemovalTests, RemovesARootAtOnce) {
     EXPECT_TRUE(context->getRemovedIds().empty());
 
     // The host's reference keeps the object alive, and its setters record nothing.
-    first->setVisible(true);
+    first->setRayVisibility(flux::RayVisibility::All);
     EXPECT_EQ(flux::getDirtyBits(*first), flux::Primitive::DirtyBits::None);
     EXPECT_TRUE(context->getDirtiedIds().empty());
 }
@@ -82,7 +82,7 @@ TEST(RemovalTests, RemovedIdsLeaveTheAddedAndDirtiedSets) {
     context->clearDirty();
     auto fresh = context->create<flux::Primitive>(primitiveProperties(*mesh, nullptr, nullptr));
     dirtied->setIntensity({2.0F, 2.0F, 2.0F});
-    fresh->setVisible(false);
+    fresh->setRayVisibility(flux::RayVisibility::None);
 
     context->remove(fresh->getContextId());
     context->remove(dirtied->getContextId());
@@ -98,7 +98,7 @@ TEST(RemovalTests, RejectsDependentsAndUnknownIds) {
     auto mesh = context->create<flux::TriangleMesh>(triangleData());
     auto primitive = context->create<flux::Primitive>(primitiveProperties(*mesh, nullptr, nullptr));
     context->clearDirty();
-    primitive->setVisible(false);
+    primitive->setRayVisibility(flux::RayVisibility::None);
     auto const count = context->getNumContextObjects();
 
     EXPECT_THROW(context->remove(mesh->getContextId()), std::invalid_argument);
