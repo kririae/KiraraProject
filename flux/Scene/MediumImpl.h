@@ -9,6 +9,38 @@
 #include "flux/Scene/VolumeImpl.h"
 
 namespace flux {
+/// \brief Iterates over the tentative collisions along a ray.
+class CollisionIterator {
+public:
+    /// \param sigmaMaj Majorant of the extinction along the ray.
+    KIRA_HOST_DEVICE CollisionIterator(Ray const &ray, float sigmaMaj) noexcept
+        : sigmaMaj_(sigmaMaj), distance_(ray.minDistance), maxDistance_(ray.maxDistance) {}
+
+    /// \brief Moves to the next collision, or returns false if there is none.
+    ///
+    /// \pre \p u is uniform in \f$[0,1)\f$.
+    [[nodiscard]] KIRA_HOST_DEVICE bool advance(float u) noexcept {
+        float const tau{-std::log1p(-u)};
+        if (count_ == maxCount || tau >= sigmaMaj_ * (maxDistance_ - distance_))
+            return false;
+        distance_ += tau / sigmaMaj_;
+        ++count_;
+        return true;
+    }
+
+    /// \pre The last \c advance returned true.
+    [[nodiscard]] KIRA_HOST_DEVICE float getDistance() const noexcept { return distance_; }
+
+private:
+    /// Most collisions along one ray. The rest of the ray counts as empty.
+    static constexpr int maxCount{4096};
+
+    float sigmaMaj_;
+    float distance_;
+    float maxDistance_;
+    int count_{0};
+};
+
 KIRA_HOST_DEVICE inline Ray Medium::Impl::toVolumeSpace(Ray const &worldRay) const noexcept {
     Ray volumeRay{worldRay};
     volumeRay.origin = transformPoint(worldToVolume.data(), worldRay.origin);
@@ -41,26 +73,22 @@ Medium::Impl::transmittance(VolumeImpl const &volume, Ray const &worldRay) const
         return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
     } else {
         auto const accessor = volume.getAccessor();
-        float const majorant{sigmaT.hmax() * volume.maxValue};
+        float const sigmaMaj{sigmaT.hmax() * volume.maxValue};
+        CollisionIterator collisionIter{volumeRay, sigmaMaj};
         auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(
             worldRay.origin.x(), worldRay.origin.y(), worldRay.origin.z(), //
             worldRay.direction.x(), worldRay.direction.y(), worldRay.direction.z()
         ));
 
-        // Ratio tracking keeps the fraction of light that survives each tentative collision.
+        // Ratio tracking from Novák, Selle, and Jarosz, "Residual Ratio Tracking for Estimating
+        // Attenuation in Participating Media", ACM TOG (SIGGRAPH Asia 2014).
         Spectrum Tr{1.0F};
-        float distance{volumeRay.minDistance};
-        for (int i{0}; i < maxCollisions; ++i) {
-            float const opticalDepth{-std::log1p(-sampler.get1D())};
-            if (opticalDepth >= majorant * (volumeRay.maxDistance - distance))
-                break;
-            distance += opticalDepth / majorant;
-
-            float const sampledDensity{
-                volume.sample(accessor, volumeRay(distance), sampler.get3D())
-            };
-            Tr = Tr * (Spectrum{1.0F} - sigmaT * sampledDensity / majorant);
+        while (collisionIter.advance(sampler.get1D())) {
+            float const t{collisionIter.getDistance()};
+            float const d{volume.sample(accessor, volumeRay(t), sampler.get3D())};
+            Tr = Tr * (1.0F - sigmaT * d / sigmaMaj);
         }
+
         return Tr;
     }
 }
@@ -68,69 +96,59 @@ Medium::Impl::transmittance(VolumeImpl const &volume, Ray const &worldRay) const
 template <typename VolumeImpl>
 KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::sampleFreeFlight(
     VolumeImpl const &volume, //
-    Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
+    Ray const &worldRay, Spectrum const &throughput, Vec2f u
 ) const noexcept {
     Ray const volumeRay{volume.clipRay(toVolumeSpace(worldRay))};
-    Spectrum const channelWeights{throughput.abs()};
-    Spectrum const channelProbs{channelWeights / channelWeights.hsum()};
+    Spectrum const pRgb{throughput.abs() / throughput.abs().hsum()};
 
     if constexpr (VolumeImpl::isConstant) {
-        float const rayLength{volumeRay.maxDistance - volumeRay.minDistance};
-        std::uint32_t const channel{sampleDiscrete(channelWeights, u.x())};
+        std::uint32_t const c{sampleDiscrete(pRgb, u.x())};
+        float const tau{-std::log1p(-u.y())};
 
-        // The flight scatters where it has crossed this optical depth.
-        float const opticalDepth{-std::log1p(-u.y())};
-        if (opticalDepth < sigmaT[channel] * rayLength) {
-            float const flightLength{opticalDepth / sigmaT[channel]};
-            Spectrum const Tr{transmittance(flightLength)};
-            float const pdf{channelProbs.dot(sigmaT * Tr)};
-            float const distance{volumeRay.minDistance + flightLength};
-            return {
-                .scatters = true,
-                .weight = albedo * sigmaT * Tr / pdf,
-                .intr = {.position = worldRay(distance), .distance = distance, .phase = phase},
-            };
+        float const sMax{volumeRay.maxDistance - volumeRay.minDistance};
+        if (tau >= sigmaT[c] * sMax) {
+            Spectrum const Tr{transmittance(sMax)};
+            float const p{pRgb.dot(Tr)};
+            return {.scatters = false, .weight = Tr / p};
         }
 
-        Spectrum const Tr{transmittance(rayLength)};
-        float const prob{channelProbs.dot(Tr)};
-        return {.scatters = false, .weight = Tr / prob};
+        float const s{tau / sigmaT[c]};
+        float const t{volumeRay.minDistance + s};
+        Spectrum const Tr{transmittance(s)};
+        float const pdf{pRgb.dot(sigmaT * Tr)};
+        return {
+            .scatters = true,
+            .weight = albedo * sigmaT * Tr / pdf,
+            .intr = {.position = worldRay(t), .distance = t, .phase = phase},
+        };
     } else {
         auto const accessor = volume.getAccessor();
-        float const majorant{sigmaT.hmax() * volume.maxValue};
+        float const sigmaMaj{sigmaT.hmax() * volume.maxValue};
+        CollisionIterator collisionIter{volumeRay, sigmaMaj};
         auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(u.x(), u.y()));
 
-        // Spectral tracking with history-aware probabilities (Kutz et al., 2017, Eq. 30-33).
-        float uCollision{u.x()};
-        float uDistance{u.y()};
-        Spectrum weight{1.0F};
-        float distance{volumeRay.minDistance};
-        for (int i{0}; i < maxCollisions; ++i) {
-            float const opticalDepth{-std::log1p(-uDistance)};
-            if (opticalDepth >= majorant * (volumeRay.maxDistance - distance))
-                break;
-            distance += opticalDepth / majorant;
+        // Spectral tracking with history-aware probabilities from Kutz, Habel, Li, and Novák,
+        // "Spectral and Decomposition Tracking for Rendering Heterogeneous Volumes", ACM TOG
+        // (SIGGRAPH 2017).
+        Spectrum w{1.0F};
+        while (collisionIter.advance(u.y())) {
+            float const t{collisionIter.getDistance()};
+            float const d{volume.sample(accessor, volumeRay(t), sampler.get3D())};
 
-            float const sampledDensity{
-                volume.sample(accessor, volumeRay(distance), sampler.get3D())
-            };
-            Spectrum const realWeight{weight * (sigmaT * sampledDensity / majorant)};
-            float const realProb{channelProbs.dot(realWeight) / channelProbs.dot(weight)};
-
-            // A real collision absorbs or scatters. The albedo keeps the scattered part.
-            if (uCollision < realProb)
+            Spectrum const wT{w * (sigmaT * d / sigmaMaj)};
+            float const pT{pRgb.dot(wT) / pRgb.dot(w)};
+            if (u.x() < pT)
                 return {
                     .scatters = true,
-                    .weight = albedo * realWeight / realProb,
-                    .intr = {.position = worldRay(distance), .distance = distance, .phase = phase},
+                    .weight = albedo * wT / pT,
+                    .intr = {.position = worldRay(t), .distance = t, .phase = phase},
                 };
 
-            // A null collision continues with the light that did not collide.
-            weight = (weight - realWeight) / (1.0F - realProb);
-            uCollision = sampler.get1D();
-            uDistance = sampler.get1D();
+            w = (w - wT) / (1.0F - pT);
+            u = sampler.get2D();
         }
-        return {.scatters = false, .weight = weight};
+
+        return {.scatters = false, .weight = w};
     }
 }
 } // namespace flux

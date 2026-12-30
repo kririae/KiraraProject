@@ -117,10 +117,8 @@ public:
     /// \brief Starts the stream that \p seed names.
     [[nodiscard]] KIRA_HOST_DEVICE static inline Impl fromSeed(std::uint64_t seed) noexcept;
 
-    /// \brief Returns the next value of the stream, uniform in \f$[0,1)\f$.
     [[nodiscard]] KIRA_HOST_DEVICE inline float get1D() noexcept;
-
-    /// \brief Returns the next three values of the stream.
+    [[nodiscard]] KIRA_HOST_DEVICE inline Vec2f get2D() noexcept;
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f get3D() noexcept;
 
     /// \brief Starts the sequence for one pixel sample.
