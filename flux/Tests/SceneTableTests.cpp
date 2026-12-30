@@ -66,6 +66,7 @@ TEST(SceneTableTests, BuildsEmptyTablesFromAnEmptyContext) {
 
     EXPECT_TRUE(table.primitives.empty());
     EXPECT_TRUE(table.transforms.empty());
+    EXPECT_TRUE(table.primitiveVisibility.empty());
     EXPECT_TRUE(table.bsdfs.empty());
     EXPECT_TRUE(table.edfs.empty());
 }
@@ -86,6 +87,7 @@ TEST(SceneTableTests, KeepsEveryPrimitiveIndexWhenOneIsHidden) {
     auto const limit = context->getIndexLimit<flux::Primitive>();
     ASSERT_EQ(table.primitives.size(), limit);
     ASSERT_EQ(table.transforms.size(), limit);
+    ASSERT_EQ(table.primitiveVisibility.size(), limit);
     auto const firstIndex = context->getIndex<flux::Primitive>(first->getContextId());
     auto const hiddenIndex = context->getIndex<flux::Primitive>(hidden->getContextId());
     auto const thirdIndex = context->getIndex<flux::Primitive>(third->getContextId());
@@ -117,19 +119,22 @@ TEST(SceneTableTests, RebuildingMatchesABuildFromScratch) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     auto const otherMesh = context->create<flux::TriangleMesh>(triangle());
-    (void)makePrimitive(*context, mesh);
+    auto const first = makePrimitive(*context, mesh);
     auto const second = makePrimitive(*context, mesh);
     auto const third = makePrimitive(*context, otherMesh);
 
     auto table = flux::SceneTableData{};
     table.build(*context);
 
-    second->setRayVisibility(flux::RayVisibility::None);
+    auto const removed = context->getIndex<flux::Primitive>(first->getContextId());
+    context->remove(first->getContextId());
+    second->setRayVisibility(flux::RayVisibility::Camera);
     third->setTransform(translated(4.0F, 5.0F, 6.0F));
     table.build(*context);
 
     auto freshTable = flux::SceneTableData{};
     freshTable.build(*context);
 
+    EXPECT_EQ(table.primitiveVisibility[removed], flux::RayVisibility::None);
     expectSameTables(table, freshTable);
 }

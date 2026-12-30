@@ -148,6 +148,7 @@ TEST(PrimitiveTests, BuildsItsTableEntryFromContextIndices) {
     EXPECT_EQ(plainImpl.getGeometryIndex(), geometryIndex);
     EXPECT_FALSE(plainImpl.hasBSDF());
     EXPECT_FALSE(plainImpl.hasEDF());
+    full->setRayVisibility(flux::RayVisibility::None);
     auto const fullImpl = full->getImpl();
     EXPECT_EQ(fullImpl.getGeometryIndex(), geometryIndex);
     EXPECT_EQ(fullImpl.getBSDFIndex(), bsdfIndex);
