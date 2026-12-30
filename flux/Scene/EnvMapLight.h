@@ -6,7 +6,7 @@
 #include "flux/Core/EnumFlags.h"
 #include "flux/Sampling/Distribution2D.h"
 #include "flux/Scene/Light.h"
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 
 namespace flux {
 /// \brief Environment-map light.

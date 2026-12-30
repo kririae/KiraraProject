@@ -3,7 +3,7 @@
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Sampling/Sampler.h"
 #include "flux/Scene/EnvMapLight.h"
-#include "flux/Shading/Medium.h"
+#include "flux/Scene/Medium.h"
 
 namespace flux {
 Ref<Context> Context::create(std::unique_ptr<FileSystem const> fileSystem) {

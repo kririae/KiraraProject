@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 
 namespace flux {
 /// \brief Throws unless each texture of a shader is set, and \p belongs holds for it.

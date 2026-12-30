@@ -4,8 +4,8 @@
 
 #include "flux/Core/MathUtils.h"
 #include "flux/Sampling/Warp.h"
+#include "flux/Scene/Medium.h"
 #include "flux/Scene/VolumeImpl.h"
-#include "flux/Shading/Medium.h"
 
 namespace flux {
 KIRA_HOST_DEVICE inline Ray

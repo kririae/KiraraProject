@@ -11,8 +11,8 @@
 #include "flux/Core/Math.h"
 #include "flux/Scene/RenderObject.h"
 #include "flux/Scene/ShaderAsset.h"
+#include "flux/Scene/Texture.h"
 #include "flux/Shading/Interaction.h"
-#include "flux/Shading/Texture.h"
 #include "kira/Compiler.h"
 
 namespace flux {

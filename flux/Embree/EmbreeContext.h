@@ -12,12 +12,12 @@
 #include "flux/Embree/EmbreeImageTexturePool.h"
 #include "flux/Embree/EmbreeLightSampler.h"
 #include "flux/Scene/GeometryImpl.h"
+#include "flux/Scene/Medium.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTable.h"
 #include "flux/Scene/SceneTableData.h"
 #include "flux/Scene/TriangleMesh.h"
 #include "flux/Shading/Interaction.h"
-#include "flux/Shading/Medium.h"
 #include "kira/SmallVector.h"
 
 namespace flux {

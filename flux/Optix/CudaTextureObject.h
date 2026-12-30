@@ -7,7 +7,7 @@
 #include "flux/Core/Object.h"
 #include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/OptixImagePool.h"
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 
 namespace flux {
 /// \brief Owns one CUDA texture object.

@@ -9,9 +9,9 @@
 #include "flux/Core/Ray.h"
 #include "flux/Core/RayFootprint.h"
 #include "flux/Scene/Light.h"
+#include "flux/Scene/Texture.h"
 #include "flux/Shading/Frame.h"
 #include "flux/Shading/PhaseFunction.h"
-#include "flux/Shading/Texture.h"
 #include "kira/Compiler.h"
 
 namespace flux {

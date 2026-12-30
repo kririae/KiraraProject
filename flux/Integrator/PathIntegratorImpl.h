@@ -3,10 +3,10 @@
 #include "flux/Integrator/PathIntegrator.h"
 #include "flux/Scene/EnvMapLightImpl.h"
 #include "flux/Scene/LightSampling.h"
+#include "flux/Scene/MediumImpl.h"
 #include "flux/Shading/BSDFImpl.h"
 #include "flux/Shading/Frame.h"
 #include "flux/Shading/Interaction.h"
-#include "flux/Shading/MediumImpl.h"
 
 namespace flux {
 template <typename Evaluator, typename Scene>

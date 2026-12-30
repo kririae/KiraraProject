@@ -10,7 +10,7 @@
 #include "flux/Core/MathUtils.h"
 #include "flux/Sampling/Distribution2D.h"
 #include "flux/Scene/Context.h"
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 #include "kira/Anyhow.h"
 
 namespace flux {

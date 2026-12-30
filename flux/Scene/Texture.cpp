@@ -1,4 +1,4 @@
-#include "flux/Shading/Texture.h"
+#include "flux/Scene/Texture.h"
 
 #include <string>
 #include <string_view>

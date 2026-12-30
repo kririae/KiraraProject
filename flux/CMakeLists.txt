@@ -134,17 +134,17 @@ add_library(
     Scene/Geometry.cpp
     Scene/Light.cpp
     Scene/LightSamplerData.cpp
+    Scene/Medium.cpp
     Scene/Primitive.cpp
     Scene/RenderObject.cpp
     Scene/SceneTableData.cpp
     Scene/ShaderAsset.cpp
+    Scene/Texture.cpp
     Scene/TriangleMesh.cpp
     Scene/TXContext.cpp
     Scene/Volume.cpp
     Shading/BSDF.cpp
-    Shading/EDF.cpp
-    Shading/Medium.cpp
-    Shading/Texture.cpp)
+    Shading/EDF.cpp)
 
 krr_embed(
     flux flux::slangModules

@@ -10,9 +10,9 @@
 #include "flux/Core/ResolvedPath.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/ShaderAsset.h"
+#include "flux/Scene/Texture.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
-#include "flux/Shading/Texture.h"
 #include "kira/Properties.h"
 
 TEST(ShaderAssetTests, SharesOneAssetForEachSource) {
