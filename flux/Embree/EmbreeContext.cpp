@@ -26,7 +26,7 @@ namespace {
 [[nodiscard]] bool hasVisibleShaderBSDF(Context const &context) {
     return std::ranges::any_of(context.getObjects<Primitive>(), [](auto const &primitive) {
         auto const bsdf = primitive->getBSDF();
-        return primitive->isVisible() && bsdf && bsdf->getType() == BSDFType::Shader;
+        return any(primitive->getRayVisibility()) && bsdf && bsdf->getType() == BSDFType::Shader;
     });
 }
 
@@ -34,7 +34,7 @@ namespace {
 [[nodiscard]] bool hasVisibleShaderEDF(Context const &context) {
     return std::ranges::any_of(context.getObjects<Primitive>(), [](auto const &primitive) {
         auto const edf = primitive->getEDF();
-        return primitive->isVisible() && edf && edf->getType() == EDFType::Shader;
+        return any(primitive->getRayVisibility()) && edf && edf->getType() == EDFType::Shader;
     });
 }
 
@@ -161,12 +161,6 @@ void EmbreeContext::rebuild() try {
         geometryImpls_[index] = impl;
     }
 
-    // Skip holes, whose transforms are unused.
-    normalTransforms_.resize(table_.primitives.size());
-    for (std::size_t index = 0; index < table_.primitives.size(); ++index)
-        if (!table_.primitives[index].isHole())
-            normalTransforms_[index] = makeNormalTransform(table_.transforms[index]);
-
     for (std::size_t index = 0; index < geometries_.size(); ++index) {
         auto &entry = geometries_[index];
         if (!entry.data.vertices)
@@ -214,27 +208,27 @@ void EmbreeContext::rebuild() try {
         embreeCheck(device_);
     }
 
-    // Instance each mesh scene into the top-level scene. Explicit geometry IDs
-    // make Embree hit IDs identical to primitive indices, and a hole has no ID.
+    // Explicit geometry IDs make Embree hit IDs identical to primitive indices.
+    normalTransforms_.resize(table_.primitives.size());
     scene_ = rtcNewScene(device_);
     embreeCheck(device_);
     rtcSetSceneBuildQuality(scene_, RTC_BUILD_QUALITY_HIGH);
     embreeCheck(device_);
     std::size_t numVisible = 0;
     for (std::size_t index = 0; index < table_.primitives.size(); ++index) {
-        if (table_.primitives[index].isHole())
+        auto const visibility{table_.primitiveVisibility[index]};
+        if (!any(visibility))
             continue;
 
         ++numVisible;
+        normalTransforms_[index] = makeNormalTransform(table_.transforms[index]);
         EmbreeGeometryHandle instance(rtcNewGeometry(device_, RTC_GEOMETRY_TYPE_INSTANCE));
         embreeCheck(device_);
         rtcSetGeometryInstancedScene(
             instance.get(), geometries_[table_.primitives[index].getGeometryIndex()].scene
         );
         embreeCheck(device_);
-        rtcSetGeometryMask(
-            instance.get(), static_cast<unsigned int>(table_.primitives[index].visibility)
-        );
+        rtcSetGeometryMask(instance.get(), static_cast<unsigned int>(visibility));
         embreeCheck(device_);
         rtcSetGeometryTransform(
             instance.get(), 0, RTC_FORMAT_FLOAT3X4_ROW_MAJOR, table_.transforms[index].data()

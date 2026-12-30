@@ -72,7 +72,7 @@ TEST(DirtyTests, PrimitiveSettersRecordTheirBits) {
     EXPECT_EQ(flux::getDirtyBits(*primitive), Bits::Transform);
     context->clearDirty();
 
-    primitive->setVisible(false);
+    primitive->setRayVisibility(flux::RayVisibility::None);
     EXPECT_EQ(flux::getDirtyBits(*primitive), Bits::Visibility);
 }
 
@@ -171,9 +171,9 @@ TEST(DirtyTests, ListsAnObjectOnceAfterSeveralSetters) {
     auto second = createPrimitive(*context, mesh);
     context->clearDirty();
 
-    second->setVisible(false);
+    second->setRayVisibility(flux::RayVisibility::None);
     first->setTransform(moved);
-    first->setVisible(false);
+    first->setRayVisibility(flux::RayVisibility::None);
     second->setTransform(moved);
 
     EXPECT_EQ(flux::getDirtyBits(*first), Bits::Transform | Bits::Visibility);
@@ -196,7 +196,7 @@ TEST(DirtyTests, AssigningTheCurrentValueRecordsNothing) {
     primitive->setBSDF(nullptr);
     primitive->setEDF(nullptr);
     primitive->setTransform(primitive->getTransform());
-    primitive->setVisible(true);
+    primitive->setRayVisibility(flux::RayVisibility::All);
     point->setPosition(point->getPosition());
     point->setIntensity(point->getIntensity());
     env->setTexture(env->getTexture());
@@ -234,7 +234,7 @@ TEST(DirtyTests, ObjectOutlivingItsContextRecordsNothing) {
     auto primitive = createPrimitive(*context, mesh);
     context.reset();
 
-    primitive->setVisible(false);
+    primitive->setRayVisibility(flux::RayVisibility::None);
     primitive->setTransform(moved);
 
     EXPECT_EQ(flux::getDirtyBits(*primitive), flux::Primitive::DirtyBits::None);

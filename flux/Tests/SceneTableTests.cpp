@@ -44,12 +44,15 @@ makePrimitive(flux::Context &context, flux::Ref<flux::TriangleMesh const> const 
 /// Compares the tables two builds produce.
 void expectSameTables(flux::SceneTableData const &actual, flux::SceneTableData const &expected) {
     ASSERT_EQ(actual.primitives.size(), expected.primitives.size());
+    ASSERT_EQ(actual.primitiveVisibility, expected.primitiveVisibility);
     for (std::size_t index = 0; index < actual.primitives.size(); ++index) {
+        if (!flux::any(actual.primitiveVisibility[index]))
+            continue;
+        EXPECT_EQ(actual.transforms[index], expected.transforms[index]);
         EXPECT_EQ(actual.primitives[index].geometryIndex, expected.primitives[index].geometryIndex);
         EXPECT_EQ(actual.primitives[index].bsdfIndex, expected.primitives[index].bsdfIndex);
         EXPECT_EQ(actual.primitives[index].edfIndex, expected.primitives[index].edfIndex);
     }
-    EXPECT_EQ(actual.transforms, expected.transforms);
     EXPECT_EQ(actual.bsdfs.size(), expected.bsdfs.size());
     EXPECT_EQ(actual.edfs.size(), expected.edfs.size());
 }
@@ -75,21 +78,20 @@ TEST(SceneTableTests, KeepsEveryPrimitiveIndexWhenOneIsHidden) {
     auto const third = makePrimitive(*context, mesh);
     first->setTransform(identity);
     third->setTransform(translated(1.0F, 2.0F, 3.0F));
-    hidden->setVisible(false);
+    hidden->setRayVisibility(flux::RayVisibility::None);
 
     auto table = flux::SceneTableData{};
     table.build(*context);
 
-    // The hidden primitive keeps its index as a hole.
     auto const limit = context->getIndexLimit<flux::Primitive>();
     ASSERT_EQ(table.primitives.size(), limit);
     ASSERT_EQ(table.transforms.size(), limit);
     auto const firstIndex = context->getIndex<flux::Primitive>(first->getContextId());
     auto const hiddenIndex = context->getIndex<flux::Primitive>(hidden->getContextId());
     auto const thirdIndex = context->getIndex<flux::Primitive>(third->getContextId());
-    EXPECT_FALSE(table.primitives[firstIndex].isHole());
-    EXPECT_TRUE(table.primitives[hiddenIndex].isHole());
-    EXPECT_FALSE(table.primitives[thirdIndex].isHole());
+    EXPECT_EQ(table.primitiveVisibility[firstIndex], flux::RayVisibility::All);
+    EXPECT_EQ(table.primitiveVisibility[hiddenIndex], flux::RayVisibility::None);
+    EXPECT_EQ(table.primitiveVisibility[thirdIndex], flux::RayVisibility::All);
     EXPECT_EQ(table.transforms[firstIndex], identity);
     EXPECT_EQ(table.transforms[thirdIndex], translated(1.0F, 2.0F, 3.0F));
 }
@@ -122,7 +124,7 @@ TEST(SceneTableTests, RebuildingMatchesABuildFromScratch) {
     auto table = flux::SceneTableData{};
     table.build(*context);
 
-    second->setVisible(false);
+    second->setRayVisibility(flux::RayVisibility::None);
     third->setTransform(translated(4.0F, 5.0F, 6.0F));
     table.build(*context);
 

@@ -362,7 +362,7 @@ TEST(EmbreePipelineTests, RejectsAVisibleShaderEDF) {
 
     EXPECT_THROW((void)flux::EmbreeHandler(context), kira::Anyhow);
 
-    primitive->setVisible(false);
+    primitive->setRayVisibility(flux::RayVisibility::None);
     EXPECT_NO_THROW((void)flux::EmbreeHandler(context));
 }
 
@@ -518,7 +518,8 @@ TEST(EmbreePipelineTests, RendersWithIndicesThatFollowUnusedObjectsAndAfterAResy
 
         // Create a hidden primitive first, so the visible primitive has index 1.
         if (withHiddenPrimitive)
-            context->create<flux::Primitive>(primitiveProperties(*mesh, *bsdf))->setVisible(false);
+            context->create<flux::Primitive>(primitiveProperties(*mesh, *bsdf))
+                ->setRayVisibility(flux::RayVisibility::None);
         auto primitive = context->create<flux::Primitive>(primitiveProperties(*mesh, *bsdf));
         EXPECT_EQ(
             context->getIndex<flux::Primitive>(primitive->getContextId()),
@@ -540,7 +541,7 @@ TEST(EmbreePipelineTests, RendersWithIndicesThatFollowUnusedObjectsAndAfterAResy
         extra->setTransform(
             {1.0F, 0.0F, 0.0F, 0.5F, 0.0F, -1.0F, 0.0F, 0.0F, 0.0F, 0.0F, -1.0F, 1.0F}
         );
-        extra->setVisible(withResync);
+        extra->setRayVisibility(withResync ? flux::RayVisibility::All : flux::RayVisibility::None);
 
         kira::Properties cameraProperties;
         cameraProperties.set("position", flux::Vec3f{0.25F, 0.25F, 1.0F});
@@ -555,7 +556,7 @@ TEST(EmbreePipelineTests, RendersWithIndicesThatFollowUnusedObjectsAndAfterAResy
 
         // Render with the second emitter, then hide it and sync the same handler.
         auto const lit = color();
-        extra->setVisible(false);
+        extra->setRayVisibility(flux::RayVisibility::None);
         handler.sync();
         auto const dimmed = color();
         EXPECT_NE(dimmed, lit);

@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <cstddef>
-#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -18,16 +17,6 @@
 
 namespace flux {
 namespace {
-[[nodiscard]] Vec3f getScale(std::array<float, 12> const &transform) noexcept {
-    auto const length = [&](std::size_t column) {
-        return std::sqrt(
-            transform[column] * transform[column] + transform[column + 4] * transform[column + 4] +
-            transform[column + 8] * transform[column + 8]
-        );
-    };
-    return {length(0), length(1), length(2)};
-}
-
 [[nodiscard]] bool isSimilarity(std::array<float, 12> const &transform) noexcept {
     constexpr auto tolerance = 1.0e-4F;
     auto const column = [&](std::size_t index) {
@@ -48,10 +37,12 @@ namespace {
 
 Primitive::Primitive(TXContext &tx, kira::Properties const &props) : RenderObject(tx) {
     auto const visibility{props.use_or<std::string>("visibility", "all")};
-    if (visibility == "camera")
-        visibility_ = RayVisibility::Camera;
+    if (visibility == "none")
+        rayVisibility_ = RayVisibility::None;
+    else if (visibility == "camera")
+        rayVisibility_ = RayVisibility::Camera;
     else if (visibility == "secondary")
-        visibility_ = RayVisibility::Secondary;
+        rayVisibility_ = RayVisibility::Secondary;
     else if (visibility != "all")
         LogWarn("Primitive: unknown visibility '{}', using all", visibility);
 
@@ -123,20 +114,13 @@ void Primitive::setEDF(Ref<EDF const> edf) {
     setIfDifferent(edf_, edf, DirtyBits::EDF);
 }
 
-bool Primitive::isLight() const noexcept {
-    return visible_ && edf_ && edf_->estimateLuminance() > 0.0F;
-}
-
 Primitive::Impl Primitive::getImpl() const {
-    if (!visible_)
-        return {};
-
     auto const &context = *getContext();
     return {
         .geometryIndex = context.getIndex<Geometry>(geometry_->getContextId()),
-        .visibility = visibility_,
         .bsdfIndex = bsdf_ ? context.getIndex<BSDF>(bsdf_->getContextId()) : Impl::invalidBSDFIndex,
-        .edfIndex = isLight() ? context.getIndex<EDF>(edf_->getContextId()) : Impl::invalidEDFIndex,
+        .edfIndex = edf_ && edf_->mayEmit() ? context.getIndex<EDF>(edf_->getContextId())
+                                            : Impl::invalidEDFIndex,
         .objectId = objectId_,
         .instanceId = instanceId_,
     };
@@ -168,26 +152,5 @@ DirectionCone Primitive::getWorldNormalBounds() const noexcept {
         t[8] * cone.axis.x() + t[9] * cone.axis.y() + t[10] * cone.axis.z(),
     };
     return {.axis = axis.normalize(), .cosTheta = cone.cosTheta};
-}
-
-float Primitive::getVolumeScale() const noexcept {
-    auto const &t = transform_;
-    auto const rowX = Vec3f{t[0], t[1], t[2]};
-    auto const rowY = Vec3f{t[4], t[5], t[6]};
-    auto const rowZ = Vec3f{t[8], t[9], t[10]};
-    return std::abs(rowX.dot(cross(rowY, rowZ)));
-}
-
-float Primitive::estimateAreaScale() const noexcept {
-    auto const scale = getScale(transform_);
-    return (scale.x() * scale.y() + scale.x() * scale.z() + scale.y() * scale.z()) / 3.0F;
-}
-
-float Primitive::estimatePower() const noexcept {
-    if (!edf_)
-        return 0.0F;
-    auto const numSides = edf_->isTwoSided() ? 2.0F : 1.0F;
-    return numSides * std::numbers::pi_v<float> * geometry_->getSurfaceArea() *
-           estimateAreaScale() * edf_->estimateLuminance();
 }
 } // namespace flux

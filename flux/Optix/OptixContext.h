@@ -84,8 +84,7 @@ struct OptixContext::Impl {
     /// (https://forums.developer.nvidia.com/t/how-to-use-optix-trace-a-child-instance/272378).
     OptixTraversableHandle traversable{};
 
-    /// Instance index in the IAS of each primitive, by primitive index. A hole has
-    /// no instance, and its entry is unused.
+    /// IAS instance index of each visible primitive, by primitive index.
     std::uint32_t const *instanceIndices{};
 
     /// Scene tables in device memory.

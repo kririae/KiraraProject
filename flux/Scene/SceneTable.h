@@ -19,8 +19,7 @@ struct SceneTable {
     /// Geometries indexed by geometry index.
     Geometry::Impl const *geometries{};
 
-    /// Primitives indexed by the indices assigned by Context. An index without a
-    /// visible primitive holds a hole.
+    /// Primitives indexed by the indices assigned by Context.
     Primitive::Impl const *primitives{};
 
     /// BSDFs indexed by the indices assigned by Context.
