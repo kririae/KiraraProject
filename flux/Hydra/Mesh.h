@@ -6,6 +6,7 @@
 #include <pxr/imaging/hd/mesh.h>
 #include <pxr/imaging/hd/meshTopology.h>
 
+#include <cstddef>
 #include <vector>
 
 #include "flux/Core/HostBuffer.h"
@@ -14,6 +15,7 @@
 #include "flux/Core/Ray.h"
 
 namespace flux {
+class Context;
 class Primitive;
 class TriangleMesh;
 } // namespace flux
@@ -44,6 +46,8 @@ protected:
     pxr::HdDirtyBits _PropagateDirtyBits(pxr::HdDirtyBits bits) const override;
 
 private:
+    void truncatePrimitives(flux::Context &context, std::size_t count);
+
     /// Null when empty. The buffer has spare capacity.
     flux::Shared<flux::HostBuffer<flux::Vec3f>> points_;
     pxr::HdMeshTopology topology_;
