@@ -1,17 +1,69 @@
 #include "flux/Scene/Volume.h"
 
+#include <algorithm>
 #include <string>
 
+#include "flux/Core/Logging.h"
+#include "flux/Core/ResolvedPath.h"
+#include "flux/Scene/GridAsset.h"
 #include "flux/Scene/TXContext.h"
 #include "kira/Anyhow.h"
 
 namespace flux {
+Volume::~Volume() = default;
+
+std::array<float, 12> Volume::getTransform() const noexcept {
+    return {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F};
+}
+
 Ref<Volume> Volume::create(TXContext &tx, kira::Properties const &props) {
     auto const type = props.use<std::string>("type");
     if (type == "box")
         return tx.create<BoxVolume>();
+    if (type == "grid")
+        return tx.create<GridVolume>(props);
     throw kira::Anyhow("Volume: unsupported type '{}'", type);
 }
 
-Volume::Impl BoxVolume::getImpl() const noexcept { return BoxVolume::Impl{}; }
+Volume::Impl BoxVolume::getImpl() const noexcept {
+    return {.type = VolumeType::Box, .storage = {.box = {}}};
+}
+
+GridVolume::GridVolume(TXContext &tx, kira::Properties const &props) : Volume(tx) {
+    GridAssetSpec const spec{
+        .resolvedPath =
+            ResolvedPath{createIdentifier(props.use<std::string>("path"), tx.getAnchor())},
+        .gridName = props.use_or<std::string>("grid", "density"),
+    };
+    gridAsset_ = tx.getGridAssetPool().getOrCreate(spec);
+    if (gridAsset_->getGrid().tree().root().minimum() < 0.0F)
+        LogWarn(
+            "GridVolume: grid '{}' of '{}' has negative densities, using 0", spec.gridName,
+            spec.resolvedPath.getPathString()
+        );
+}
+
+GridVolume::~GridVolume() = default;
+
+Volume::Impl GridVolume::getImpl() const noexcept {
+    auto const &grid = gridAsset_->getGrid();
+    // The filter reaches one voxel past the active ones.
+    auto const bounds = grid.indexBBox().expandBy(1);
+    nanovdb::Vec3f const lower{bounds.min()};
+    nanovdb::Vec3f const upper{bounds.max()};
+    GridVolume::Impl const impl{
+        .grid = &grid,
+        .bounds =
+            {.lower = {lower[0], lower[1], lower[2]}, .upper = {upper[0], upper[1], upper[2]}},
+        .maxValue = std::max(grid.tree().root().maximum(), 0.0F),
+    };
+    return {.type = VolumeType::Grid, .storage = {.grid = impl}};
+}
+
+std::array<float, 12> GridVolume::getTransform() const noexcept {
+    auto const &map = gridAsset_->getGrid().map();
+    auto const &m = map.mMatF;
+    auto const &t = map.mVecF;
+    return {m[0], m[1], m[2], t[0], m[3], m[4], m[5], t[1], m[6], m[7], m[8], t[2]};
+}
 } // namespace flux

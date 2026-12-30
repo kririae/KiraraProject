@@ -113,6 +113,8 @@ void EmbreeContext::reset() noexcept {
             rtcReleaseScene(geometry.scene);
     geometries_.clear();
     geometryImpls_.clear();
+    worldMedium_ = {};
+    worldGrid_.reset();
     table_.clear();
     normalTransforms_.clear();
     imageTexturePool_.clear();
@@ -132,8 +134,12 @@ void EmbreeContext::rebuild() try {
 
     table_.build(context_);
     imageTexturePool_.build(context_);
-    auto const medium = context_.getWorldMedium();
-    worldMedium_ = medium ? medium->getImpl() : Medium::Impl{};
+
+    if (auto const medium = context_.getWorldMedium()) {
+        worldMedium_ = medium->getImpl();
+        if (auto const volume = medium->getDensity().dynamicCast<GridVolume const>())
+            worldGrid_ = volume->getGridAsset();
+    }
 
     // Size both arrays once, so no later step moves an entry. Every live mesh
     // gets an entry, whether or not a visible primitive references it. Holes keep

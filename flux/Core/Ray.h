@@ -29,7 +29,8 @@ inline constexpr float shadowEpsilon = 1.0e-6F;
 struct Ray {
     Vec3f origin;
 
-    /// Unit direction, or zero for an empty ray.
+    /// Unit in world space, or zero for an empty ray. In another space it may have any length, and
+    /// distances along the ray stay in world units.
     Vec3f direction;
 
     float minDistance{0.0F};

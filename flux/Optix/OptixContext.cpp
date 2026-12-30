@@ -20,6 +20,7 @@
 #include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
 #include "flux/Optix/OptixGeometryPool.h"
+#include "flux/Optix/OptixGridPool.h"
 #include "flux/Optix/OptixIas.h"
 #include "flux/Optix/OptixImageTexturePool.h"
 #include "flux/Optix/OptixLightSampler.h"
@@ -32,6 +33,7 @@
 #include "flux/Optix/OptixUtils.h"
 #include "flux/Scene/Context.h"
 #include "flux/Scene/Geometry.h"
+#include "flux/Scene/GridAsset.h"
 #include "flux/Scene/Medium.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTableData.h"
@@ -205,6 +207,11 @@ public:
 
 public:
     // World medium.
+
+    /// Makes the pool hold exactly the live grids, then builds the medium that reads one.
+    void syncMedium();
+
+    OptixGridPool gridPool{getStream(), memoryPool};
     Medium::Impl worldMedium{};
 };
 
@@ -261,11 +268,25 @@ void OptixContext::pImpl::sync() {
     buildIas();
     lightSampler.sync(context, imageTexturePool.getImpl(), ias.getSceneRadius());
 
-    auto const medium = context.getWorldMedium();
-    worldMedium = medium ? medium->getImpl() : Medium::Impl{};
+    syncMedium();
 
     if (compileStats.linkTime)
         compileStats.log();
+}
+
+void OptixContext::pImpl::syncMedium() {
+    gridPool.sync(context);
+
+    worldMedium = {};
+    auto const medium = context.getWorldMedium();
+    if (!medium)
+        return;
+
+    worldMedium = medium->getImpl();
+    if (worldMedium.density.type == VolumeType::Grid) {
+        auto const volume = medium->getDensity().dynamicCast<GridVolume const>();
+        worldMedium.density.storage.grid.grid = gridPool.getGrid(volume->getGridAsset()->getId());
+    }
 }
 
 void OptixContext::pImpl::syncGeometry() {
