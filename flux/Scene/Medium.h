@@ -30,10 +30,10 @@ struct FreeFlightSample {
 /// The extinction at a point is \c sigma_t times the density.
 ///
 /// \par Properties
-/// - \c sigma_t: optional RGB extinction coefficient in inverse world units, defaults to 1.
+/// - \c sigma_t: optional number or RGB extinction in inverse world units, defaults to 1.
 /// - \c albedo: optional RGB fraction of the extinction that scatters, defaults to 0.75.
 /// - \c g: optional asymmetry of the phase function, between -1 and 1, defaults to 0.
-/// - \c density: optional inline Volume. Without it, the density is one everywhere.
+/// - \c density: optional Volume, defaults to 1.
 /// - \c transform: optional row-major 3x4 matrix from the coordinates of the medium to the world.
 class Medium final : public RenderObject {
     friend class TXContext;
@@ -62,10 +62,8 @@ public:
     [[nodiscard]] float getG() const noexcept { return g_; }
     void setG(float g);
 
-    /// \brief Returns the density, or an empty reference if it is one everywhere.
-    [[nodiscard]] Ref<Volume const> getDensity() const noexcept { return density_; }
-
-    /// \pre \p density is empty or belongs to the same Context.
+    [[nodiscard]] Ref<Volume const> const &getDensity() const noexcept { return density_; }
+    /// \pre The volume is not null and belongs to the same Context.
     void setDensity(Ref<Volume const> density);
 
     /// \brief Returns the row-major transform from the coordinates of the medium to the world.
@@ -79,7 +77,7 @@ public:
 private:
     Medium(TXContext &tx, kira::Properties const &props);
 
-    Spectrum sigmaT_{};
+    Spectrum sigmaT_{1.0F};
     Spectrum albedo_{};
     float g_{};
     Ref<Volume const> density_;
@@ -98,7 +96,7 @@ struct Medium::Impl {
 
     HGPhaseFunction phase{};
 
-    /// One everywhere by default.
+    /// A constant density is one here, with its value in \c sigmaT.
     Volume::Impl density{};
 
     /// Row-major 3x4 matrix from the world to the space in which \c density is looked up.

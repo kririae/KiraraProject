@@ -49,10 +49,8 @@ EnvMapLight::EnvMapLight(TXContext &tx, kira::Properties const &props)
     if (auto const image = texture_.dynamicCast<ImageTexture const>();
         image && !image->getTiles().empty())
         throw std::invalid_argument("EnvMapLight: texture must not be a UDIM image");
-    if (props.is_type_of<float>("scale"))
-        scale_ = Spectrum{props.use<float>("scale")};
-    else
-        scale_ = props.use_or<Spectrum>("scale", scale_);
+    if (props.contains("scale"))
+        scale_ = useSpectrum(props, "scale");
     rotation_ = makeRotation(props.use_or<Vec3f>("rotation", Vec3f{}));
     clampScale(scale_);
 }

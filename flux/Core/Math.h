@@ -58,3 +58,13 @@ struct PropertyProcessor<vecteur::Vecteur<Scalar, Size, Backend>> : std::true_ty
     }
 };
 } // namespace kira
+
+namespace flux {
+/// \brief Reads a color, or one number for every channel.
+/// \throw kira::Anyhow If the property is missing or is neither.
+[[nodiscard]] inline Spectrum useSpectrum(kira::Properties const &props, std::string_view name) {
+    if (props.is_type_of<float>(name))
+        return Spectrum{props.use<float>(name)};
+    return props.use<Spectrum>(name);
+}
+} // namespace flux
