@@ -18,11 +18,11 @@ namespace flux {
 struct FreeFlightSample {
     bool scatters{};
 
-    /// Factor for the throughput, including the albedo but not the phase function.
+    /// Factor for the throughput, without the albedo and the phase function.
     Spectrum weight{};
 
-    /// Meaningful only if \c scatters.
-    MediumInteraction intr{};
+    /// Distance along the ray. Valid only if \c scatters.
+    float distance{};
 };
 
 /// \brief A participating medium, which absorbs and scatters light.
@@ -111,6 +111,9 @@ public:
     ///
     /// \pre The distances of \p worldRay are finite.
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(Ray const &worldRay) const noexcept;
+
+    [[nodiscard]] KIRA_HOST_DEVICE MediumInteraction
+    makeInteraction(Ray const &worldRay, float distance) const noexcept;
 
     /// \brief Samples where a flight along \p worldRay scatters.
     ///

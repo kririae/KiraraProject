@@ -56,6 +56,16 @@ KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay
     return density.dispatch([&](auto const &volume) { return transmittance(volume, worldRay); });
 }
 
+KIRA_HOST_DEVICE inline MediumInteraction
+Medium::Impl::makeInteraction(Ray const &worldRay, float distance) const noexcept {
+    return {
+        .position = worldRay(distance),
+        .distance = distance,
+        .phase = phase,
+        .albedo = albedo,
+    };
+}
+
 KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
     Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
 ) const noexcept {
@@ -118,8 +128,8 @@ KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::sampleFreeFlight(
         float const pdf{pRgb.dot(sigmaT * Tr)};
         return {
             .scatters = true,
-            .weight = albedo * sigmaT * Tr / pdf,
-            .intr = {.position = worldRay(t), .distance = t, .phase = phase},
+            .weight = sigmaT * Tr / pdf,
+            .distance = t,
         };
     } else {
         auto const accessor = volume.getAccessor();
@@ -140,8 +150,8 @@ KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::sampleFreeFlight(
             if (u.x() < pT)
                 return {
                     .scatters = true,
-                    .weight = albedo * wT / pT,
-                    .intr = {.position = worldRay(t), .distance = t, .phase = phase},
+                    .weight = wT / pT,
+                    .distance = t,
                 };
 
             w = (w - wT) / (1.0F - pT);

@@ -88,6 +88,7 @@ struct MediumInteraction {
     float distance{};
 
     HGPhaseFunction phase{};
+    Spectrum albedo{};
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE LightSamplingContext getLightCtx() const noexcept {

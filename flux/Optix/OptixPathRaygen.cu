@@ -186,9 +186,11 @@ extern "C" __global__ void __raygen__path() { // NOLINT
         // (4) Free flight
         if (hasHit)
             ray.maxDistance = hit.preliminary.distance;
-        flux::MediumInteraction mediumIntr;
+        float scatterDistance{};
         bool const hasScatter{
-            hasRay && params.integrator.sampleMediumScatter(path, params.scene, ray, mediumIntr)
+            hasRay && params.integrator.sampleMediumScatter(
+                          path, params.scene.worldMedium, ray, scatterDistance
+                      )
         };
 
         // (5) Miss
@@ -219,9 +221,12 @@ extern "C" __global__ void __raygen__path() { // NOLINT
         // (8) Shading
         flux::ShadowRay shadowRay{};
         if (hasScatter || hasHit) {
-            // (8.1) Surface interaction
+            // (8.1) Interaction
+            flux::MediumInteraction mediumIntr;
             flux::SurfaceInteraction surfaceIntr;
-            if (!hasScatter)
+            if (hasScatter)
+                mediumIntr = params.scene.worldMedium.makeInteraction(ray, scatterDistance);
+            else
                 surfaceIntr = params.scene.makeSurfaceInteraction(ray, hit);
 
             // (8.2) Light sampling

@@ -10,6 +10,7 @@
 #include "flux/Scene/Camera.h"
 #include "flux/Scene/Light.h"
 #include "flux/Scene/LightSampler.h"
+#include "flux/Scene/Medium.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/RenderObject.h"
 #include "flux/Shading/BSDF.h"
@@ -153,16 +154,15 @@ public:
         template <typename Evaluator, typename Scene>
         KIRA_HOST_DEVICE void onMiss(PathState &path, Scene const &scene) const noexcept;
 
-        /// \brief Samples the flight of \p path along \p ray, and returns whether it scatters.
+        /// \brief Samples the distance at which a path scatters in the medium.
         ///
-        /// Sets \p intr to the scatter if there is one. The throughput extends to the end of the
-        /// flight.
+        /// Updates the throughput of the path.
         ///
-        /// \pre \p ray is \c PathState::getRay of \p path, and ends at its hit if there is one. It
-        /// is passed only so that it is not computed again.
-        template <typename Scene>
+        /// \param ray Ray of the path, which ends at the surface hit if there is one.
+        /// \param distance Set only if the path scatters.
+        /// \return Whether the path scatters before the end of the ray.
         [[nodiscard]] KIRA_HOST_DEVICE bool sampleMediumScatter(
-            PathState &path, Scene const &scene, Ray const &ray, MediumInteraction &intr
+            PathState &path, Medium::Impl const &medium, Ray const &ray, float &distance
         ) const noexcept;
 
         /// \brief Shades the surface hit at \p intr, and continues or ends the path.

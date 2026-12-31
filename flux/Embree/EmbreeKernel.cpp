@@ -127,17 +127,20 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
             // (3) Free flight
             if (hasHit)
                 ray.maxDistance = hit.preliminary.distance;
-            MediumInteraction mediumIntr;
+            float scatterDistance{};
             bool const hasScatter{
-                integrator.sampleMediumScatter(path, params.scene, ray, mediumIntr)
+                integrator.sampleMediumScatter(path, params.scene.worldMedium, ray, scatterDistance)
             };
 
             // (4) Shading
             ShadowRay shadowRay{};
             if (hasScatter || hasHit) {
-                // (4.1) Surface interaction
+                // (4.1) Interaction
+                MediumInteraction mediumIntr;
                 SurfaceInteraction surfaceIntr;
-                if (!hasScatter)
+                if (hasScatter)
+                    mediumIntr = params.scene.worldMedium.makeInteraction(ray, scatterDistance);
+                else
                     surfaceIntr = params.scene.makeSurfaceInteraction(ray, hit);
 
                 // (4.2) Light sampling

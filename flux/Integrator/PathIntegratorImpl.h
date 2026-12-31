@@ -100,20 +100,20 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
     return shadowRay;
 }
 
-template <typename Scene>
 KIRA_HOST_DEVICE KIRA_FORCEINLINE bool PathIntegrator::Impl::sampleMediumScatter(
-    PathState &path, Scene const &scene, Ray const &ray, MediumInteraction &intr
+    PathState &path, Medium::Impl const &medium, Ray const &ray, float &distance
 ) const noexcept {
     Vec2f const u{path.sampler.get2D(SampleUse::FreeFlight, path.depth)};
-    auto const flight{scene.worldMedium.sampleFreeFlight(ray, path.throughput, u)};
+    auto const flight{medium.sampleFreeFlight(ray, path.throughput, u)};
     path.throughput = path.throughput * flight.weight;
-    intr = flight.intr;
+    distance = flight.distance;
     return flight.scatters;
 }
 
 KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onMediumScatter(
     PathState &path, MediumInteraction const &intr, DirectLightSample const &light
 ) const noexcept {
+    path.throughput = path.throughput * intr.albedo;
     if (!canScatter(path) || path.throughput.hmax() == 0.0F) {
         path.active = false;
         return {};
