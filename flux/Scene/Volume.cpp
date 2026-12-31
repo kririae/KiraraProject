@@ -26,7 +26,7 @@ Ref<Volume> Volume::create(TXContext &tx, kira::Properties const &props) {
 }
 
 Volume::Impl BoxVolume::getImpl() const noexcept {
-    return {.type = VolumeType::Box, .storage = {.box = {}}};
+    return {.type = VolumeType::Box, .bounds = {.lower = Vec3f{0.0F}, .upper = Vec3f{1.0F}}};
 }
 
 GridVolume::GridVolume(TXContext &tx, kira::Properties const &props) : Volume(tx) {
@@ -51,13 +51,14 @@ Volume::Impl GridVolume::getImpl() const noexcept {
     auto const bounds = grid.indexBBox().expandBy(1);
     nanovdb::Vec3f const lower{bounds.min()};
     nanovdb::Vec3f const upper{bounds.max()};
-    GridVolume::Impl const impl{
-        .grid = &grid,
+    return {
+        .type = VolumeType::Grid,
         .bounds =
             {.lower = {lower[0], lower[1], lower[2]}, .upper = {upper[0], upper[1], upper[2]}},
-        .maxValue = std::max(grid.tree().root().maximum(), 0.0F),
+        .storage = {
+            .grid = {.grid = &grid, .maxValue = std::max(grid.tree().root().maximum(), 0.0F)}
+        },
     };
-    return {.type = VolumeType::Grid, .storage = {.grid = impl}};
 }
 
 std::array<float, 12> GridVolume::getTransform() const noexcept {
