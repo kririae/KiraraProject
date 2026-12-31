@@ -45,7 +45,7 @@ KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay
     if (sigmaT.hmax() == 0.0F)
         return Spectrum{1.0F};
 
-    Ray const volumeRay{toVolumeSpace(worldRay)};
+    Ray const volumeRay{clipToDensity(worldRay)};
     if (density.type == VolumeType::Grid)
         return ratioTracking(density.storage.grid, volumeRay);
     return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
@@ -53,11 +53,13 @@ KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay
 
 KIRA_HOST_DEVICE inline MediumInteraction
 Medium::Impl::makeInteraction(Ray const &worldRay, float distance) const noexcept {
+    Vec3f const position{worldRay(distance)};
+    Vec3f const albedoPosition{transformPoint(worldToAlbedo.data(), position)};
     return {
-        .position = worldRay(distance),
+        .position = position,
         .distance = distance,
         .phase = phase,
-        .albedo = albedo,
+        .albedo = albedo.eval3f(albedoPosition).min(1.0F),
     };
 }
 
@@ -67,7 +69,7 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
     if (sigmaT.hmax() == 0.0F)
         return {.scatters = false, .weight = Spectrum{1.0F}};
 
-    Ray const volumeRay{toVolumeSpace(worldRay)};
+    Ray const volumeRay{clipToDensity(worldRay)};
     Spectrum const pRgb{throughput.abs() / throughput.abs().hsum()};
 
     if (density.type == VolumeType::Grid)
@@ -75,13 +77,13 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
     return sampleHomogeneousFlight(volumeRay, pRgb, u);
 }
 
-KIRA_HOST_DEVICE inline Ray Medium::Impl::toVolumeSpace(Ray const &worldRay) const noexcept {
+KIRA_HOST_DEVICE inline Ray Medium::Impl::clipToDensity(Ray const &worldRay) const noexcept {
     if (density.type == VolumeType::Constant)
         return worldRay;
 
     Ray volumeRay{worldRay};
-    volumeRay.origin = transformPoint(worldToVolume.data(), worldRay.origin);
-    volumeRay.direction = transformAffineVec(worldToVolume.data(), worldRay.direction);
+    volumeRay.origin = transformPoint(worldToDensity.data(), worldRay.origin);
+    volumeRay.direction = transformAffineVec(worldToDensity.data(), worldRay.direction);
 
     if (!density.bounds.intersect(
             volumeRay.origin, volumeRay.direction, volumeRay.minDistance, volumeRay.maxDistance

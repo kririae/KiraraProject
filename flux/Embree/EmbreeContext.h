@@ -106,8 +106,8 @@ private:
 
     EmbreeLightSampler lightSampler_;
 
-    /// Keeps the grid read by \c worldMedium_ alive until the next sync.
-    Ref<GridAsset const> worldGrid_;
+    /// Keeps the grids read by \c worldMedium_ alive until the next sync.
+    std::vector<Ref<GridAsset const>> worldGrids_;
     Medium::Impl worldMedium_{};
 };
 

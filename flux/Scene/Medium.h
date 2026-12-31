@@ -31,7 +31,7 @@ struct FreeFlightSample {
 ///
 /// \par Properties
 /// - \c sigma_t: optional number or RGB extinction in inverse world units, defaults to 1.
-/// - \c albedo: optional RGB fraction of the extinction that scatters, defaults to 0.75.
+/// - \c albedo: optional Volume, the fraction of the extinction that scatters, defaults to 0.75.
 /// - \c g: optional asymmetry of the phase function, between -1 and 1, defaults to 0.
 /// - \c density: optional Volume, defaults to 1.
 /// - \c transform: optional row-major 3x4 matrix from the coordinates of the medium to the world.
@@ -56,8 +56,9 @@ public:
     [[nodiscard]] Spectrum const &getSigmaT() const noexcept { return sigmaT_; }
     void setSigmaT(Spectrum const &sigmaT);
 
-    [[nodiscard]] Spectrum const &getAlbedo() const noexcept { return albedo_; }
-    void setAlbedo(Spectrum const &albedo);
+    [[nodiscard]] Ref<Volume const> const &getAlbedo() const noexcept { return albedo_; }
+    /// \pre The volume is not null and belongs to the same Context.
+    void setAlbedo(Ref<Volume const> albedo);
 
     [[nodiscard]] float getG() const noexcept { return g_; }
     void setG(float g);
@@ -77,8 +78,10 @@ public:
 private:
     Medium(TXContext &tx, kira::Properties const &props);
 
+    void replaceVolume(Ref<Volume const> &property, Ref<Volume const> volume, DirtyBits bits);
+
     Spectrum sigmaT_{1.0F};
-    Spectrum albedo_{};
+    Ref<Volume const> albedo_;
     float g_{};
     Ref<Volume const> density_;
     std::array<float, 12> transform_{
@@ -91,16 +94,17 @@ struct Medium::Impl {
     /// RGB extinction in inverse world units, for a density of one.
     Spectrum sigmaT{};
 
-    /// Fraction of the extinction that scatters.
-    Spectrum albedo{};
-
     HGPhaseFunction phase{};
 
     /// A constant density is one here, with its value in \c sigmaT.
     Volume::Impl density{};
 
-    /// Row-major 3x4 matrix from the world to the space in which \c density is looked up.
-    std::array<float, 12> worldToVolume{};
+    /// Values above one count as one.
+    Volume::Impl albedo{};
+
+    /// Row-major 3x4 matrices from the world to the space of each volume.
+    std::array<float, 12> worldToDensity{};
+    std::array<float, 12> worldToAlbedo{};
 
 public:
     /// \brief Returns the fraction of light that crosses the medium along \p worldRay.
@@ -128,7 +132,7 @@ private:
     /// \brief Transforms a ray to the space of the density, and clips it to the bounds.
     ///
     /// Distances stay in world units. A constant density does not change the ray.
-    [[nodiscard]] KIRA_HOST_DEVICE Ray toVolumeSpace(Ray const &worldRay) const noexcept;
+    [[nodiscard]] KIRA_HOST_DEVICE Ray clipToDensity(Ray const &worldRay) const noexcept;
 
     /// \brief Returns the transmittance where the density is one.
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(float length) const noexcept;

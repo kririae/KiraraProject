@@ -208,7 +208,7 @@ public:
 public:
     // World medium.
 
-    /// Makes the pool hold exactly the live grids, then builds the medium that reads one.
+    /// Makes the pool hold exactly the live grids, then builds the medium that reads them.
     void syncMedium();
 
     OptixGridPool gridPool{getStream(), memoryPool};
@@ -282,11 +282,15 @@ void OptixContext::pImpl::syncMedium() {
     if (!medium)
         return;
 
+    auto const bindGrid = [&](Volume::Impl &impl, Ref<Volume const> const &volume) {
+        if (impl.type != VolumeType::Grid)
+            return;
+        auto const gridVolume = volume.dynamicCast<GridVolume const>();
+        impl.storage.grid.grid = gridPool.getGrid(gridVolume->getGridAsset()->getId());
+    };
     worldMedium = medium->getImpl();
-    if (worldMedium.density.type == VolumeType::Grid) {
-        auto const volume = medium->getDensity().dynamicCast<GridVolume const>();
-        worldMedium.density.storage.grid.grid = gridPool.getGrid(volume->getGridAsset()->getId());
-    }
+    bindGrid(worldMedium.density, medium->getDensity());
+    bindGrid(worldMedium.albedo, medium->getAlbedo());
 }
 
 void OptixContext::pImpl::syncGeometry() {
