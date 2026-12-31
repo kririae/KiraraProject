@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 
 #include "flux/Core/Bounds.h"
@@ -21,7 +22,7 @@ enum class VolumeType : std::uint8_t {
     Grid,
 };
 
-/// \brief A scalar field in local coordinates.
+/// \brief A nonnegative field in local coordinates.
 class Volume : public RenderObject {
     friend class TXContext;
 
@@ -33,6 +34,16 @@ public:
 
     ~Volume() override;
 
+    /// \brief Creates a volume from a property.
+    ///
+    /// A number or a color gives a ConstantVolume. A table selects a volume by its \c type.
+    ///
+    /// \param defaultValue Constant value if the property is missing.
+    [[nodiscard]] static Ref<Volume const> resolve(
+        TXContext &tx, kira::Properties const &parent, std::string_view name,
+        Spectrum const &defaultValue
+    );
+
     [[nodiscard]] virtual Impl getImpl() const noexcept = 0;
 
     /// \brief Returns the row-major 3x4 transform from volume space to the medium, by default the
@@ -41,6 +52,22 @@ public:
 
 private:
     [[nodiscard]] static Ref<Volume> create(TXContext &tx, kira::Properties const &props);
+};
+
+/// \brief A field with one value everywhere.
+///
+/// \par Properties
+/// - \c value: number or RGB color.
+class ConstantVolume final : public Volume {
+    friend class TXContext;
+
+public:
+    [[nodiscard]] Volume::Impl getImpl() const noexcept override;
+
+private:
+    ConstantVolume(TXContext &tx, Spectrum const &value);
+
+    Spectrum value_;
 };
 
 /// \brief A field that is one inside the unit cube and zero outside.

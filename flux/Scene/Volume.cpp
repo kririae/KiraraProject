@@ -18,11 +18,34 @@ std::array<float, 12> Volume::getTransform() const noexcept {
 
 Ref<Volume> Volume::create(TXContext &tx, kira::Properties const &props) {
     auto const type = props.use<std::string>("type");
+    if (type == "constant")
+        return tx.create<ConstantVolume>(useSpectrum(props, "value"));
     if (type == "box")
         return tx.create<BoxVolume>();
     if (type == "grid")
         return tx.create<GridVolume>(props);
     throw kira::Anyhow("Volume: unsupported type '{}'", type);
+}
+
+Ref<Volume const> Volume::resolve(
+    TXContext &tx, kira::Properties const &parent, std::string_view name,
+    Spectrum const &defaultValue
+) {
+    if (!parent.contains(name))
+        return tx.create<ConstantVolume>(defaultValue);
+    if (parent.is_type_of<kira::Properties>(name))
+        return tx.create<Volume>(parent.use_view(name));
+    return tx.create<ConstantVolume>(useSpectrum(parent, name));
+}
+
+ConstantVolume::ConstantVolume(TXContext &tx, Spectrum const &value)
+    : Volume(tx), value_(value.max(0.0F)) {
+    if (value.hmin() < 0.0F)
+        LogWarn("ConstantVolume: the value has negative channels, using 0");
+}
+
+Volume::Impl ConstantVolume::getImpl() const noexcept {
+    return {.type = VolumeType::Constant, .storage = {.constant = value_}};
 }
 
 Volume::Impl BoxVolume::getImpl() const noexcept {

@@ -129,12 +129,8 @@ Ref<Texture const> Texture::resolve(
     return resolve(tx, defaults, name);
 }
 
-ConstantTexture::ConstantTexture(TXContext &tx, kira::Properties const &props) : Texture(tx) {
-    if (props.is_type_of<float>("value"))
-        value_ = Spectrum{props.use<float>("value")};
-    else
-        value_ = props.use<Spectrum>("value");
-}
+ConstantTexture::ConstantTexture(TXContext &tx, kira::Properties const &props)
+    : Texture(tx), value_(useSpectrum(props, "value")) {}
 
 Texture::Impl ConstantTexture::getImpl() const {
     return {

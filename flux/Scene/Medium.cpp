@@ -38,11 +38,11 @@ namespace {
 } // namespace
 
 Medium::Medium(TXContext &tx, kira::Properties const &props)
-    : RenderObject(tx), sigmaT_(boundSigmaT(props.use_or<Spectrum>("sigma_t", Spectrum{1.0F}))),
-      albedo_(boundAlbedo(props.use_or<Spectrum>("albedo", Spectrum{0.75F}))),
-      g_(boundG(props.use_or<float>("g", 0.0F))) {
-    if (props.contains("density"))
-        density_ = tx.create<Volume>(props.use_view("density"));
+    : RenderObject(tx), albedo_(boundAlbedo(props.use_or<Spectrum>("albedo", Spectrum{0.75F}))),
+      g_(boundG(props.use_or<float>("g", 0.0F))),
+      density_(Volume::resolve(tx, props, "density", Spectrum{1.0F})) {
+    if (props.contains("sigma_t"))
+        sigmaT_ = boundSigmaT(useSpectrum(props, "sigma_t"));
 
     if (props.contains("transform")) {
         auto const values = props.use_array_view("transform");
@@ -64,23 +64,31 @@ void Medium::setAlbedo(Spectrum const &albedo) {
 void Medium::setG(float g) { setIfDifferent(g_, boundG(g), DirtyBits::G); }
 
 void Medium::setDensity(Ref<Volume const> density) {
-    if (density && (!getContext() || density->getContext() != getContext()))
+    if (!density)
+        throw std::invalid_argument("Medium: density must not be null");
+    if (!getContext() || density->getContext() != getContext())
         throw std::invalid_argument("Medium: density belongs to another context");
     setIfDifferent(density_, density, DirtyBits::Density);
 }
 
 Medium::Impl Medium::getImpl() const noexcept {
-    Impl impl{.sigmaT = sigmaT_, .albedo = albedo_, .phase = {.g = g_}};
-    if (!density_)
-        return impl;
-    impl.density = density_->getImpl();
+    Impl impl{
+        .sigmaT = sigmaT_,
+        .albedo = albedo_,
+        .phase = {.g = g_},
+        .density = density_->getImpl(),
+    };
+    if (impl.density.type == VolumeType::Constant) {
+        impl.sigmaT = impl.sigmaT * impl.density.storage.constant;
+        impl.density.storage.constant = Spectrum{1.0F};
+    }
 
     using Affine = Eigen::Transform<float, 3, Eigen::AffineCompact, Eigen::RowMajor>;
     auto const toAffine = [](std::array<float, 12> const &transform) {
         return Affine{Eigen::Map<Affine::MatrixType const>{transform.data()}};
     };
     Affine const volumeToWorld{toAffine(transform_) * toAffine(density_->getTransform())};
-    // A density that the transform flattens fills no space.
+    // A medium that the transform flattens fills no space.
     if (volumeToWorld.linear().determinant() == 0.0F)
         return {};
     Eigen::Map<Affine::MatrixType>{impl.worldToVolume.data()} = volumeToWorld.inverse().matrix();
