@@ -156,6 +156,14 @@ krr_add_test(
     HARD_DEPENDENCIES flux)
 
 krr_add_test(
+    flux Core BoundsTests
+    SOURCES BoundsTests.cpp
+    HARD_DEPENDENCIES flux)
+# The flags with which flux compiles the same header.
+target_compile_options(flux.Core.BoundsTests
+                       PRIVATE $<IF:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>,/fp:fast,-ffast-math>)
+
+krr_add_test(
     flux Core RayFootprintTests
     SOURCES RayFootprintTests.cpp
     HARD_DEPENDENCIES flux)
