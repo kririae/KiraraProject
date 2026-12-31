@@ -6,12 +6,17 @@
 #include "flux/Scene/Volume.h"
 
 namespace flux {
-KIRA_HOST_DEVICE inline float GridVolume::Impl::sample(
+template <typename T>
+KIRA_HOST_DEVICE inline auto GridVolume::Impl<T>::sample(
     Accessor const &accessor, Vec3f const &volumePosition, Vec3f const &u
-) const noexcept {
+) const noexcept -> Value {
     // Stochastic filtering picks one of the eight neighbors with its trilinear weight.
     auto const voxel = nanovdb::Coord::Floor(volumePosition + u);
-    return std::clamp(accessor.getValue(voxel), 0.0F, maxValue);
+    T const value{accessor.getValue(voxel)};
+    if constexpr (std::is_same_v<T, float>)
+        return std::clamp(value, 0.0F, maxValue);
+    else
+        return Spectrum{value[0], value[1], value[2]}.max(0.0F).min(maxValue);
 }
 
 KIRA_HOST_DEVICE inline Vec3f Volume::Impl::eval3f(Vec3f const &volumePosition) const noexcept {
@@ -25,7 +30,9 @@ KIRA_HOST_DEVICE inline Vec3f Volume::Impl::eval3f(Vec3f const &volumePosition) 
     auto sampler = IndependentSampler::Impl::fromSeed(
         hashFloats(volumePosition.x(), volumePosition.y(), volumePosition.z())
     );
-    GridVolume::Impl const &grid{storage.grid};
-    return Vec3f{grid.sample(grid.getAccessor(), volumePosition, sampler.get3D())};
+    auto const lookUp = [&](auto const &grid) {
+        return Vec3f{grid.sample(grid.getAccessor(), volumePosition, sampler.get3D())};
+    };
+    return type == VolumeType::FloatGrid ? lookUp(storage.floatGrid) : lookUp(storage.vec3fGrid);
 }
 } // namespace flux

@@ -283,10 +283,15 @@ void OptixContext::pImpl::syncMedium() {
         return;
 
     auto const bindGrid = [&](Volume::Impl &impl, Ref<Volume const> const &volume) {
-        if (impl.type != VolumeType::Grid)
-            return;
         auto const gridVolume = volume.dynamicCast<GridVolume const>();
-        impl.storage.grid.grid = gridPool.getGrid(gridVolume->getGridAsset()->getId());
+        if (!gridVolume)
+            return;
+
+        auto const *grid = gridPool.getGridData(gridVolume->getGridAsset()->getId());
+        if (impl.type == VolumeType::FloatGrid)
+            impl.storage.floatGrid.grid = static_cast<nanovdb::FloatGrid const *>(grid);
+        if (impl.type == VolumeType::Vec3fGrid)
+            impl.storage.vec3fGrid.grid = static_cast<nanovdb::Vec3fGrid const *>(grid);
     };
     worldMedium = medium->getImpl();
     bindGrid(worldMedium.density, medium->getDensity());

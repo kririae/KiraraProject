@@ -10,6 +10,10 @@
 #include "kira/Anyhow.h"
 
 namespace flux {
+namespace {
+[[nodiscard]] Vec3f toVec3f(nanovdb::Vec3f const &value) { return {value[0], value[1], value[2]}; }
+} // namespace
+
 Volume::~Volume() = default;
 
 std::array<float, 12> Volume::getTransform() const noexcept {
@@ -21,7 +25,8 @@ float Volume::Impl::getMaxValue() const noexcept {
         return storage.constant.hmax();
     if (type == VolumeType::Box)
         return 1.0F;
-    return storage.grid.maxValue;
+    return type == VolumeType::FloatGrid ? storage.floatGrid.maxValue
+                                         : storage.vec3fGrid.maxValue.hmax();
 }
 
 Ref<Volume> Volume::create(TXContext &tx, kira::Properties const &props) {
@@ -67,7 +72,10 @@ GridVolume::GridVolume(TXContext &tx, kira::Properties const &props) : Volume(tx
         .gridName = props.use_or<std::string>("grid", "density"),
     };
     gridAsset_ = tx.getGridAssetPool().getOrCreate(spec);
-    if (gridAsset_->getGrid().tree().root().minimum() < 0.0F)
+    auto const minValue = gridAsset_->dispatch([](auto const &grid) {
+        return nanovdb::Vec3f{grid.tree().root().minimum()}.min();
+    });
+    if (minValue < 0.0F)
         LogWarn(
             "GridVolume: grid '{}' of '{}' has negative values, using 0", spec.gridName,
             spec.resolvedPath.getPathString()
@@ -77,25 +85,37 @@ GridVolume::GridVolume(TXContext &tx, kira::Properties const &props) : Volume(tx
 GridVolume::~GridVolume() = default;
 
 Volume::Impl GridVolume::getImpl() const noexcept {
-    auto const &grid = gridAsset_->getGrid();
-    // The filter reaches one voxel past the active ones.
-    auto const bounds = grid.indexBBox().expandBy(1);
-    nanovdb::Vec3f const lower{bounds.min()};
-    nanovdb::Vec3f const upper{bounds.max()};
-    return {
-        .type = VolumeType::Grid,
-        .bounds =
-            {.lower = {lower[0], lower[1], lower[2]}, .upper = {upper[0], upper[1], upper[2]}},
-        .storage = {
-            .grid = {.grid = &grid, .maxValue = std::max(grid.tree().root().maximum(), 0.0F)}
-        },
-    };
+    return gridAsset_->dispatch([]<typename T>(nanovdb::NanoGrid<T> const &grid) -> Volume::Impl {
+        // The filter reaches one voxel past the active ones.
+        auto const indexBounds = grid.indexBBox().expandBy(1);
+        Bounds3f const bounds{
+            .lower = toVec3f(nanovdb::Vec3f{indexBounds.min()}),
+            .upper = toVec3f(nanovdb::Vec3f{indexBounds.max()}),
+        };
+
+        auto const maxValue = grid.tree().root().maximum();
+        if constexpr (std::is_same_v<T, float>)
+            return {
+                .type = VolumeType::FloatGrid,
+                .bounds = bounds,
+                .storage = {.floatGrid = {.grid = &grid, .maxValue = std::max(maxValue, 0.0F)}},
+            };
+        else
+            return {
+                .type = VolumeType::Vec3fGrid,
+                .bounds = bounds,
+                .storage = {.vec3fGrid = {.grid = &grid, .maxValue = toVec3f(maxValue).max(0.0F)}},
+            };
+    });
 }
 
 std::array<float, 12> GridVolume::getTransform() const noexcept {
-    auto const &map = gridAsset_->getGrid().map();
-    auto const &m = map.mMatF;
-    auto const &t = map.mVecF;
-    return {m[0], m[1], m[2], t[0], m[3], m[4], m[5], t[1], m[6], m[7], m[8], t[2]};
+    auto const &matF = gridAsset_->getMap().mMatF;
+    auto const &vecF = gridAsset_->getMap().mVecF;
+    return {
+        matF[0], matF[1], matF[2], vecF[0], //
+        matF[3], matF[4], matF[5], vecF[1], //
+        matF[6], matF[7], matF[8], vecF[2],
+    };
 }
 } // namespace flux

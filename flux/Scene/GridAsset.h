@@ -22,7 +22,9 @@ struct GridAssetSpec {
     [[nodiscard]] friend bool operator==(GridAssetSpec const &, GridAssetSpec const &) = default;
 };
 
-/// \brief An immutable grid with bounds and extrema over the active values.
+/// \brief An immutable float or Vec3f grid.
+///
+/// Each node with active values stores their bounds, and the minimum and maximum of each channel.
 class GridAsset final : public RefCountedBase<GridAsset> {
     friend class GridAssetPool;
 
@@ -30,12 +32,18 @@ public:
     /// \brief Returns the ID of this asset. IDs never repeat.
     [[nodiscard]] std::size_t getId() const noexcept { return id_; }
 
-    [[nodiscard]] nanovdb::FloatGrid const &getGrid() const noexcept {
-        return *buffer_.data<nanovdb::FloatGrid>();
+    [[nodiscard]] nanovdb::Map const &getMap() const noexcept {
+        return buffer_.data<nanovdb::GridData const>()->mMap;
     }
-
     [[nodiscard]] std::span<std::byte const> getBytes() const noexcept {
         return {buffer_.data<std::byte>(), buffer_.size()};
+    }
+
+    /// \brief Calls a function with the typed grid.
+    template <typename Function> auto dispatch(Function const &function) const {
+        if (buffer_.data<nanovdb::GridData const>()->mGridType == nanovdb::GridType::Float)
+            return function(*buffer_.data<nanovdb::FloatGrid const>());
+        return function(*buffer_.data<nanovdb::Vec3fGrid const>());
     }
 
 private:
