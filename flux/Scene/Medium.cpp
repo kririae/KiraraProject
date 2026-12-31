@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "flux/Core/Logging.h"
 #include "flux/Scene/TXContext.h"
@@ -11,22 +12,34 @@
 
 namespace flux {
 namespace {
-[[nodiscard]] Spectrum boundSpectrum(char const *name, Spectrum value, float max) {
-    for (auto &component : value) {
-        float const bounded{std::clamp(component, 0.0F, max)};
+using Affine = Eigen::Transform<float, 3, Eigen::AffineCompact, Eigen::RowMajor>;
+
+[[nodiscard]] Affine toAffine(std::array<float, 12> const &transform) {
+    return Affine{Eigen::Map<Affine::MatrixType const>{transform.data()}};
+}
+
+[[nodiscard]] std::array<float, 12>
+makeWorldToVolume(Affine const &mediumToWorld, std::array<float, 12> const &volumeToMedium) {
+    Affine const volumeToWorld{mediumToWorld * toAffine(volumeToMedium)};
+    std::array<float, 12> worldToVolume{};
+    Eigen::Map<Affine::MatrixType>{worldToVolume.data()} = volumeToWorld.inverse().matrix();
+    return worldToVolume;
+}
+
+[[nodiscard]] Spectrum boundSigmaT(Spectrum sigmaT) {
+    for (auto &component : sigmaT) {
+        float const bounded{std::clamp(component, 0.0F, std::numeric_limits<float>::max())};
         if (bounded != component)
-            LogWarn("Medium: {} component {} is out of range, using {}", name, component, bounded);
+            LogWarn("Medium: sigma_t component {} is out of range, using {}", component, bounded);
         component = bounded;
     }
-    return value;
+    return sigmaT;
 }
 
-[[nodiscard]] Spectrum boundSigmaT(Spectrum const &sigmaT) {
-    return boundSpectrum("sigma_t", sigmaT, std::numeric_limits<float>::max());
-}
-
-[[nodiscard]] Spectrum boundAlbedo(Spectrum const &albedo) {
-    return boundSpectrum("albedo", albedo, 1.0F);
+void warnAlbedo(Volume const &albedo) {
+    float const maxValue{albedo.getImpl().getMaxValue()};
+    if (maxValue > 1.0F)
+        LogWarn("Medium: albedo reaches {}, using 1 where it is larger", maxValue);
 }
 
 [[nodiscard]] float boundG(float g) {
@@ -38,11 +51,12 @@ namespace {
 } // namespace
 
 Medium::Medium(TXContext &tx, kira::Properties const &props)
-    : RenderObject(tx), albedo_(boundAlbedo(props.use_or<Spectrum>("albedo", Spectrum{0.75F}))),
+    : RenderObject(tx), albedo_(Volume::resolve(tx, props, "albedo", Spectrum{0.75F})),
       g_(boundG(props.use_or<float>("g", 0.0F))),
       density_(Volume::resolve(tx, props, "density", Spectrum{1.0F})) {
     if (props.contains("sigma_t"))
         sigmaT_ = boundSigmaT(useSpectrum(props, "sigma_t"));
+    warnAlbedo(*albedo_);
 
     if (props.contains("transform")) {
         auto const values = props.use_array_view("transform");
@@ -57,41 +71,46 @@ void Medium::setSigmaT(Spectrum const &sigmaT) {
     setIfDifferent(sigmaT_, boundSigmaT(sigmaT), DirtyBits::SigmaT);
 }
 
-void Medium::setAlbedo(Spectrum const &albedo) {
-    setIfDifferent(albedo_, boundAlbedo(albedo), DirtyBits::Albedo);
+void Medium::setAlbedo(Ref<Volume const> albedo) {
+    bool const changes{albedo != albedo_};
+    replaceVolume(albedo_, std::move(albedo), DirtyBits::Albedo);
+    if (changes)
+        warnAlbedo(*albedo_);
 }
 
 void Medium::setG(float g) { setIfDifferent(g_, boundG(g), DirtyBits::G); }
 
 void Medium::setDensity(Ref<Volume const> density) {
-    if (!density)
-        throw std::invalid_argument("Medium: density must not be null");
-    if (!getContext() || density->getContext() != getContext())
-        throw std::invalid_argument("Medium: density belongs to another context");
-    setIfDifferent(density_, density, DirtyBits::Density);
+    replaceVolume(density_, std::move(density), DirtyBits::Density);
+}
+
+void Medium::replaceVolume(Ref<Volume const> &property, Ref<Volume const> volume, DirtyBits bits) {
+    if (!volume)
+        throw std::invalid_argument("Medium: volume must not be null");
+    if (!getContext() || volume->getContext() != getContext())
+        throw std::invalid_argument("Medium: volume belongs to another context");
+    setIfDifferent(property, volume, bits);
 }
 
 Medium::Impl Medium::getImpl() const noexcept {
+    Affine const mediumToWorld{toAffine(transform_)};
+    // A medium that the transform flattens fills no space.
+    if (mediumToWorld.linear().determinant() == 0.0F)
+        return {};
+
     Impl impl{
         .sigmaT = sigmaT_,
-        .albedo = albedo_,
         .phase = {.g = g_},
         .density = density_->getImpl(),
+        .albedo = albedo_->getImpl(),
+        .worldToDensity = makeWorldToVolume(mediumToWorld, density_->getTransform()),
+        .worldToAlbedo = makeWorldToVolume(mediumToWorld, albedo_->getTransform()),
     };
+
     if (impl.density.type == VolumeType::Constant) {
         impl.sigmaT = impl.sigmaT * impl.density.storage.constant;
         impl.density.storage.constant = Spectrum{1.0F};
     }
-
-    using Affine = Eigen::Transform<float, 3, Eigen::AffineCompact, Eigen::RowMajor>;
-    auto const toAffine = [](std::array<float, 12> const &transform) {
-        return Affine{Eigen::Map<Affine::MatrixType const>{transform.data()}};
-    };
-    Affine const volumeToWorld{toAffine(transform_) * toAffine(density_->getTransform())};
-    // A medium that the transform flattens fills no space.
-    if (volumeToWorld.linear().determinant() == 0.0F)
-        return {};
-    Eigen::Map<Affine::MatrixType>{impl.worldToVolume.data()} = volumeToWorld.inverse().matrix();
     return impl;
 }
 } // namespace flux

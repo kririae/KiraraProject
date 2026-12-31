@@ -16,6 +16,14 @@ std::array<float, 12> Volume::getTransform() const noexcept {
     return {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F};
 }
 
+float Volume::Impl::getMaxValue() const noexcept {
+    if (type == VolumeType::Constant)
+        return storage.constant.hmax();
+    if (type == VolumeType::Box)
+        return 1.0F;
+    return storage.grid.maxValue;
+}
+
 Ref<Volume> Volume::create(TXContext &tx, kira::Properties const &props) {
     auto const type = props.use<std::string>("type");
     if (type == "constant")
@@ -61,7 +69,7 @@ GridVolume::GridVolume(TXContext &tx, kira::Properties const &props) : Volume(tx
     gridAsset_ = tx.getGridAssetPool().getOrCreate(spec);
     if (gridAsset_->getGrid().tree().root().minimum() < 0.0F)
         LogWarn(
-            "GridVolume: grid '{}' of '{}' has negative densities, using 0", spec.gridName,
+            "GridVolume: grid '{}' of '{}' has negative values, using 0", spec.gridName,
             spec.resolvedPath.getPathString()
         );
 }

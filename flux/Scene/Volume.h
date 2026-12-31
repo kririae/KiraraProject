@@ -142,6 +142,15 @@ struct Volume::Impl {
         Spectrum constant;
         GridVolume::Impl grid;
     } storage{.constant = Spectrum{1.0F}};
+
+public:
+    /// \brief Returns the value at a point as a color.
+    ///
+    /// For a grid, it is a random estimate that depends only on the position.
+    [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f eval3f(Vec3f const &volumePosition) const noexcept;
+
+    /// \brief Returns the maximum over all points and channels.
+    [[nodiscard]] float getMaxValue() const noexcept;
 };
 
 static_assert(std::is_standard_layout_v<Volume::Impl>);

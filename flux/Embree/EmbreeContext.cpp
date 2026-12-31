@@ -114,7 +114,7 @@ void EmbreeContext::reset() noexcept {
     geometries_.clear();
     geometryImpls_.clear();
     worldMedium_ = {};
-    worldGrid_.reset();
+    worldGrids_.clear();
     table_.clear();
     normalTransforms_.clear();
     imageTexturePool_.clear();
@@ -137,8 +137,9 @@ void EmbreeContext::rebuild() try {
 
     if (auto const medium = context_.getWorldMedium()) {
         worldMedium_ = medium->getImpl();
-        if (auto const volume = medium->getDensity().dynamicCast<GridVolume const>())
-            worldGrid_ = volume->getGridAsset();
+        for (auto const &volume : {medium->getDensity(), medium->getAlbedo()})
+            if (auto const gridVolume = volume.dynamicCast<GridVolume const>())
+                worldGrids_.push_back(gridVolume->getGridAsset());
     }
 
     // Size both arrays once, so no later step moves an entry. Every live mesh

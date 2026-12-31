@@ -44,6 +44,10 @@ public:
         return (point - lower) / (upper - lower);
     }
 
+    [[nodiscard]] KIRA_HOST_DEVICE bool contains(Vec3f const &point) const noexcept {
+        return (point - lower).hmin() >= 0.0F && (upper - point).hmin() >= 0.0F;
+    }
+
     /// \brief Shortens an interval of distances along a ray to its part inside the box.
     ///
     /// The resulting interval is valid only if the function returns true.
