@@ -18,7 +18,7 @@ void OptixGridPool::sync(Context const &context) {
     }
 }
 
-nanovdb::FloatGrid const *OptixGridPool::getGrid(std::size_t id) const {
-    return reinterpret_cast<nanovdb::FloatGrid const *>(entries_.at(id).data());
+nanovdb::GridData const *OptixGridPool::getGridData(std::size_t id) const {
+    return reinterpret_cast<nanovdb::GridData const *>(entries_.at(id).data());
 }
 } // namespace flux

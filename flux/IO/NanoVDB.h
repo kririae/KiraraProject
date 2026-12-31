@@ -8,7 +8,7 @@ namespace flux {
 class FileSystem;
 class ResolvedPath;
 
-/// \brief Reads one named float grid.
+/// \brief Reads one named float or Vec3f grid.
 /// \throw kira::Anyhow If it cannot be read.
 [[nodiscard]] nanovdb::GridHandle<>
 readNanoVDB(ResolvedPath const &path, std::string const &gridName, FileSystem const *fileSystem);

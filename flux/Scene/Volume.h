@@ -19,7 +19,8 @@ class GridAsset;
 enum class VolumeType : std::uint8_t {
     Constant,
     Box,
-    Grid,
+    FloatGrid,
+    Vec3fGrid,
 };
 
 /// \brief A nonnegative field in local coordinates.
@@ -88,12 +89,12 @@ private:
 ///
 /// \par Properties
 /// - \c path: NanoVDB file.
-/// - \c grid: optional name of a float grid in the file, defaults to \c density.
+/// - \c grid: optional name of a float or Vec3f grid in the file, defaults to \c density.
 class GridVolume final : public Volume {
     friend class TXContext;
 
 public:
-    struct Impl;
+    template <typename T> struct Impl;
 
     ~GridVolume() override;
 
@@ -110,14 +111,17 @@ private:
     Ref<GridAsset const> gridAsset_;
 };
 
-struct GridVolume::Impl {
+/// \tparam T Type of a voxel, \c float or \c nanovdb::Vec3f.
+template <typename T> struct GridVolume::Impl {
+    using Value = std::conditional_t<std::is_same_v<T, float>, float, Spectrum>;
+
     /// Remembers the upper internal node of the last lookup.
-    using Accessor = nanovdb::ReadAccessor<float, 2>;
+    using Accessor = nanovdb::ReadAccessor<T, 2>;
 
-    nanovdb::FloatGrid const *grid{};
+    nanovdb::NanoGrid<T> const *grid{};
 
-    /// Largest active value, or zero if all are negative.
-    float maxValue{};
+    /// Largest active value of each channel, or zero if all are negative.
+    Value maxValue{};
 
 public:
     [[nodiscard]] KIRA_HOST_DEVICE Accessor getAccessor() const noexcept { return Accessor{*grid}; }
@@ -128,7 +132,7 @@ public:
     /// clamped voxels at \p volumePosition.
     ///
     /// \pre \p volumePosition is inside the bounds of the volume.
-    [[nodiscard]] KIRA_HOST_DEVICE inline float
+    [[nodiscard]] KIRA_HOST_DEVICE inline Value
     sample(Accessor const &accessor, Vec3f const &volumePosition, Vec3f const &u) const noexcept;
 };
 
@@ -140,7 +144,8 @@ struct Volume::Impl {
 
     union Storage {
         Spectrum constant;
-        GridVolume::Impl grid;
+        GridVolume::Impl<float> floatGrid;
+        GridVolume::Impl<nanovdb::Vec3f> vec3fGrid;
     } storage{.constant = Spectrum{1.0F}};
 
 public:

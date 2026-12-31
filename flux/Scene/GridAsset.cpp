@@ -3,6 +3,7 @@
 #include <nanovdb/tools/GridStats.h>
 
 #include <atomic>
+#include <cstdint>
 #include <utility>
 
 #include "flux/IO/NanoVDB.h"
@@ -10,6 +11,20 @@
 namespace flux {
 namespace {
 std::atomic_size_t nextGridAssetId{};
+
+/// \brief The minimum and maximum of each channel, not of the vector length.
+class ChannelExtrema final : public nanovdb::tools::Extrema<nanovdb::Vec3f> {
+public:
+    void add(nanovdb::Vec3f const &value, std::uint64_t /*count*/ = 1) {
+        mMin.vector.minComponent(value);
+        mMax.vector.maxComponent(value);
+    }
+
+    void add(ChannelExtrema const &other) {
+        mMin.vector.minComponent(other.min());
+        mMax.vector.maxComponent(other.max());
+    }
+};
 } // namespace
 
 GridAsset::GridAsset(nanovdb::HostBuffer buffer)
@@ -18,7 +33,12 @@ GridAsset::GridAsset(nanovdb::HostBuffer buffer)
 Ref<GridAsset const> GridAssetPool::getOrCreate(GridAssetSpec const &spec) {
     return assets_.acquire(spec, [&] {
         auto handle = readNanoVDB(spec.resolvedPath, spec.gridName, fileSystem_);
-        nanovdb::tools::updateGridStats(handle.grid<float>(), nanovdb::tools::StatsMode::MinMax);
+        if (auto *const floatGrid = handle.grid<float>())
+            nanovdb::tools::updateGridStats(floatGrid, nanovdb::tools::StatsMode::MinMax);
+        else
+            nanovdb::tools::GridStats<nanovdb::Vec3fGrid, ChannelExtrema>{}.update(
+                *handle.grid<nanovdb::Vec3f>()
+            );
         return Ref<GridAsset const>{new GridAsset(std::move(handle.buffer()))};
     });
 }

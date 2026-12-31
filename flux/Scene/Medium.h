@@ -144,11 +144,13 @@ private:
         Ray const &volumeRay, Spectrum const &pRgb, Vec2f const &u
     ) const noexcept;
 
+    template <typename Grid>
     [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample spectralTracking(
-        GridVolume::Impl const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u
+        Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u
     ) const noexcept;
+    template <typename Grid>
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum
-    ratioTracking(GridVolume::Impl const &grid, Ray const &volumeRay) const noexcept;
+    ratioTracking(Grid const &grid, Ray const &volumeRay) const noexcept;
 };
 
 template <> inline constexpr bool isEnumFlags<Medium::DirtyBits> = true;

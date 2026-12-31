@@ -46,8 +46,10 @@ KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay
         return Spectrum{1.0F};
 
     Ray const volumeRay{clipToDensity(worldRay)};
-    if (density.type == VolumeType::Grid)
-        return ratioTracking(density.storage.grid, volumeRay);
+    if (density.type == VolumeType::FloatGrid)
+        return ratioTracking(density.storage.floatGrid, volumeRay);
+    if (density.type == VolumeType::Vec3fGrid)
+        return ratioTracking(density.storage.vec3fGrid, volumeRay);
     return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
 }
 
@@ -72,8 +74,10 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
     Ray const volumeRay{clipToDensity(worldRay)};
     Spectrum const pRgb{throughput.abs() / throughput.abs().hsum()};
 
-    if (density.type == VolumeType::Grid)
-        return spectralTracking(density.storage.grid, volumeRay, pRgb, u);
+    if (density.type == VolumeType::FloatGrid)
+        return spectralTracking(density.storage.floatGrid, volumeRay, pRgb, u);
+    if (density.type == VolumeType::Vec3fGrid)
+        return spectralTracking(density.storage.vec3fGrid, volumeRay, pRgb, u);
     return sampleHomogeneousFlight(volumeRay, pRgb, u);
 }
 
@@ -119,10 +123,11 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleHomogeneousFlight(
     };
 }
 
-KIRA_HOST_DEVICE inline Spectrum
-Medium::Impl::ratioTracking(GridVolume::Impl const &grid, Ray const &volumeRay) const noexcept {
+template <typename Grid>
+KIRA_HOST_DEVICE Spectrum
+Medium::Impl::ratioTracking(Grid const &grid, Ray const &volumeRay) const noexcept {
     auto const accessor = grid.getAccessor();
-    float const sigmaMaj{sigmaT.hmax() * grid.maxValue};
+    float const sigmaMaj{(sigmaT * grid.maxValue).hmax()};
     CollisionIterator collisionIter{volumeRay, sigmaMaj};
     auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(
         volumeRay.origin.x(), volumeRay.origin.y(), volumeRay.origin.z(), //
@@ -134,18 +139,19 @@ Medium::Impl::ratioTracking(GridVolume::Impl const &grid, Ray const &volumeRay) 
     Spectrum Tr{1.0F};
     while (collisionIter.advance(sampler.get1D())) {
         float const t{collisionIter.getDistance()};
-        float const d{grid.sample(accessor, volumeRay(t), sampler.get3D())};
+        auto const d = grid.sample(accessor, volumeRay(t), sampler.get3D());
         Tr = Tr * (1.0F - sigmaT * d / sigmaMaj);
     }
 
     return Tr;
 }
 
-KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::spectralTracking(
-    GridVolume::Impl const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u
+template <typename Grid>
+KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::spectralTracking(
+    Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u
 ) const noexcept {
     auto const accessor = grid.getAccessor();
-    float const sigmaMaj{sigmaT.hmax() * grid.maxValue};
+    float const sigmaMaj{(sigmaT * grid.maxValue).hmax()};
     CollisionIterator collisionIter{volumeRay, sigmaMaj};
     auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(u.x(), u.y()));
 
@@ -155,7 +161,7 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::spectralTracking(
     Spectrum w{1.0F};
     while (collisionIter.advance(u.y())) {
         float const t{collisionIter.getDistance()};
-        float const d{grid.sample(accessor, volumeRay(t), sampler.get3D())};
+        auto const d = grid.sample(accessor, volumeRay(t), sampler.get3D());
 
         Spectrum const wT{w * (sigmaT * d / sigmaMaj)};
         float const pT{pRgb.dot(wT) / pRgb.dot(w)};

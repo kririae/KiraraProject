@@ -29,7 +29,7 @@ public:
 
     /// \brief Returns the device address of the grid for asset \p id.
     /// \throw std::out_of_range If the grid is absent.
-    [[nodiscard]] nanovdb::FloatGrid const *getGrid(std::size_t id) const;
+    [[nodiscard]] nanovdb::GridData const *getGridData(std::size_t id) const;
 
 private:
     cudaMemPool_t pool_;
