@@ -51,16 +51,13 @@ public:
         Vec3f const &origin, Vec3f const &direction, float &minDistance, float &maxDistance
     ) const noexcept {
         for (int axis{0}; axis < 3; ++axis) {
-            if (direction[axis] == 0.0F) {
-                if (origin[axis] < lower[axis] || origin[axis] > upper[axis])
-                    return false;
-                continue;
-            }
+            // As zero_fix in Embree: a tiny number stands for zero.
+            float const slope{std::fabs(direction[axis]) < 1e-18F ? 1e-18F : direction[axis]};
 
-            float const entry{direction[axis] < 0.0F ? upper[axis] : lower[axis]};
-            float const exit{direction[axis] < 0.0F ? lower[axis] : upper[axis]};
-            minDistance = std::fmax(minDistance, (entry - origin[axis]) / direction[axis]);
-            maxDistance = std::fmin(maxDistance, (exit - origin[axis]) / direction[axis]);
+            float const entry{slope < 0.0F ? upper[axis] : lower[axis]};
+            float const exit{slope < 0.0F ? lower[axis] : upper[axis]};
+            minDistance = std::fmax(minDistance, (entry - origin[axis]) / slope);
+            maxDistance = std::fmin(maxDistance, (exit - origin[axis]) / slope);
         }
         return minDistance <= maxDistance;
     }
