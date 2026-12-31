@@ -127,20 +127,26 @@ public:
     ) const noexcept;
 
 private:
-    /// \brief Transforms \p worldRay, and keeps its distances in world units.
+    /// \brief Transforms a ray to the space of the density, and clips it to the bounds.
+    ///
+    /// Distances stay in world units. A constant density does not change the ray.
     [[nodiscard]] KIRA_HOST_DEVICE Ray toVolumeSpace(Ray const &worldRay) const noexcept;
 
+    /// \brief Returns the transmittance where the density is one.
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(float length) const noexcept;
 
-    template <typename VolumeImpl>
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
-    transmittance(VolumeImpl const &volume, Ray const &worldRay) const noexcept;
-
-    template <typename VolumeImpl>
-    [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleFreeFlight(
-        VolumeImpl const &volume, //
-        Ray const &worldRay, Spectrum const &throughput, Vec2f u
+    /// \brief Samples a free flight where the density is one.
+    ///
+    /// \param pRgb Probability of sampling the distance from each channel.
+    [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleHomogeneousFlight(
+        Ray const &volumeRay, Spectrum const &pRgb, Vec2f const &u
     ) const noexcept;
+
+    [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample spectralTracking(
+        GridVolume::Impl const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u
+    ) const noexcept;
+    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
+    ratioTracking(GridVolume::Impl const &grid, Ray const &volumeRay) const noexcept;
 };
 
 template <> inline constexpr bool isEnumFlags<Medium::DirtyBits> = true;

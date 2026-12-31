@@ -41,19 +41,14 @@ private:
     int count_{0};
 };
 
-KIRA_HOST_DEVICE inline Ray Medium::Impl::toVolumeSpace(Ray const &worldRay) const noexcept {
-    Ray volumeRay{worldRay};
-    volumeRay.origin = transformPoint(worldToVolume.data(), worldRay.origin);
-    volumeRay.direction = transformAffineVec(worldToVolume.data(), worldRay.direction);
-    return volumeRay;
-}
-
-KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(float length) const noexcept {
-    return (-sigmaT * length).exp();
-}
-
 KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay) const noexcept {
-    return density.dispatch([&](auto const &volume) { return transmittance(volume, worldRay); });
+    if (sigmaT.hmax() == 0.0F)
+        return Spectrum{1.0F};
+
+    Ray const volumeRay{toVolumeSpace(worldRay)};
+    if (density.type == VolumeType::Grid)
+        return ratioTracking(density.storage.grid, volumeRay);
+    return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
 }
 
 KIRA_HOST_DEVICE inline MediumInteraction
@@ -69,96 +64,106 @@ Medium::Impl::makeInteraction(Ray const &worldRay, float distance) const noexcep
 KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
     Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
 ) const noexcept {
-    return density.dispatch([&](auto const &volume) {
-        return sampleFreeFlight(volume, worldRay, throughput, u);
-    });
-}
+    if (sigmaT.hmax() == 0.0F)
+        return {.scatters = false, .weight = Spectrum{1.0F}};
 
-template <typename VolumeImpl>
-KIRA_HOST_DEVICE Spectrum
-Medium::Impl::transmittance(VolumeImpl const &volume, Ray const &worldRay) const noexcept {
-    Ray const volumeRay{volume.clipRay(toVolumeSpace(worldRay))};
-
-    if constexpr (VolumeImpl::isConstant) {
-        return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
-    } else {
-        auto const accessor = volume.getAccessor();
-        float const sigmaMaj{sigmaT.hmax() * volume.maxValue};
-        CollisionIterator collisionIter{volumeRay, sigmaMaj};
-        auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(
-            worldRay.origin.x(), worldRay.origin.y(), worldRay.origin.z(), //
-            worldRay.direction.x(), worldRay.direction.y(), worldRay.direction.z()
-        ));
-
-        // Ratio tracking from Novák, Selle, and Jarosz, "Residual Ratio Tracking for Estimating
-        // Attenuation in Participating Media", ACM TOG (SIGGRAPH Asia 2014).
-        Spectrum Tr{1.0F};
-        while (collisionIter.advance(sampler.get1D())) {
-            float const t{collisionIter.getDistance()};
-            float const d{volume.sample(accessor, volumeRay(t), sampler.get3D())};
-            Tr = Tr * (1.0F - sigmaT * d / sigmaMaj);
-        }
-
-        return Tr;
-    }
-}
-
-template <typename VolumeImpl>
-KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::sampleFreeFlight(
-    VolumeImpl const &volume, //
-    Ray const &worldRay, Spectrum const &throughput, Vec2f u
-) const noexcept {
-    Ray const volumeRay{volume.clipRay(toVolumeSpace(worldRay))};
+    Ray const volumeRay{toVolumeSpace(worldRay)};
     Spectrum const pRgb{throughput.abs() / throughput.abs().hsum()};
 
-    if constexpr (VolumeImpl::isConstant) {
-        std::uint32_t const c{sampleDiscrete(pRgb, u.x())};
-        float const tau{-std::log1p(-u.y())};
+    if (density.type == VolumeType::Grid)
+        return spectralTracking(density.storage.grid, volumeRay, pRgb, u);
+    return sampleHomogeneousFlight(volumeRay, pRgb, u);
+}
 
-        float const sMax{volumeRay.maxDistance - volumeRay.minDistance};
-        if (tau >= sigmaT[c] * sMax) {
-            Spectrum const Tr{transmittance(sMax)};
-            float const p{pRgb.dot(Tr)};
-            return {.scatters = false, .weight = Tr / p};
-        }
+KIRA_HOST_DEVICE inline Ray Medium::Impl::toVolumeSpace(Ray const &worldRay) const noexcept {
+    if (density.type == VolumeType::Constant)
+        return worldRay;
 
-        float const s{tau / sigmaT[c]};
-        float const t{volumeRay.minDistance + s};
-        Spectrum const Tr{transmittance(s)};
-        float const pdf{pRgb.dot(sigmaT * Tr)};
-        return {
-            .scatters = true,
-            .weight = sigmaT * Tr / pdf,
-            .distance = t,
-        };
-    } else {
-        auto const accessor = volume.getAccessor();
-        float const sigmaMaj{sigmaT.hmax() * volume.maxValue};
-        CollisionIterator collisionIter{volumeRay, sigmaMaj};
-        auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(u.x(), u.y()));
+    Ray volumeRay{worldRay};
+    volumeRay.origin = transformPoint(worldToVolume.data(), worldRay.origin);
+    volumeRay.direction = transformAffineVec(worldToVolume.data(), worldRay.direction);
 
-        // Spectral tracking with history-aware probabilities from Kutz, Habel, Li, and Novák,
-        // "Spectral and Decomposition Tracking for Rendering Heterogeneous Volumes", ACM TOG
-        // (SIGGRAPH 2017).
-        Spectrum w{1.0F};
-        while (collisionIter.advance(u.y())) {
-            float const t{collisionIter.getDistance()};
-            float const d{volume.sample(accessor, volumeRay(t), sampler.get3D())};
+    if (!density.bounds.intersect(
+            volumeRay.origin, volumeRay.direction, volumeRay.minDistance, volumeRay.maxDistance
+        ))
+        volumeRay.minDistance = volumeRay.maxDistance = 0.0F;
+    return volumeRay;
+}
 
-            Spectrum const wT{w * (sigmaT * d / sigmaMaj)};
-            float const pT{pRgb.dot(wT) / pRgb.dot(w)};
-            if (u.x() < pT)
-                return {
-                    .scatters = true,
-                    .weight = wT / pT,
-                    .distance = t,
-                };
+KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(float length) const noexcept {
+    return (-sigmaT * length).exp();
+}
 
-            w = (w - wT) / (1.0F - pT);
-            u = sampler.get2D();
-        }
+KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleHomogeneousFlight(
+    Ray const &volumeRay, Spectrum const &pRgb, Vec2f const &u
+) const noexcept {
+    std::uint32_t const c{sampleDiscrete(pRgb, u.x())};
+    float const tau{-std::log1p(-u.y())};
 
-        return {.scatters = false, .weight = w};
+    float const sMax{volumeRay.maxDistance - volumeRay.minDistance};
+    if (tau >= sigmaT[c] * sMax) {
+        Spectrum const Tr{transmittance(sMax)};
+        float const p{pRgb.dot(Tr)};
+        return {.scatters = false, .weight = Tr / p};
     }
+
+    float const s{tau / sigmaT[c]};
+    Spectrum const Tr{transmittance(s)};
+    float const pdf{pRgb.dot(sigmaT * Tr)};
+    return {
+        .scatters = true,
+        .weight = sigmaT * Tr / pdf,
+        .distance = volumeRay.minDistance + s,
+    };
+}
+
+KIRA_HOST_DEVICE inline Spectrum
+Medium::Impl::ratioTracking(GridVolume::Impl const &grid, Ray const &volumeRay) const noexcept {
+    auto const accessor = grid.getAccessor();
+    float const sigmaMaj{sigmaT.hmax() * grid.maxValue};
+    CollisionIterator collisionIter{volumeRay, sigmaMaj};
+    auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(
+        volumeRay.origin.x(), volumeRay.origin.y(), volumeRay.origin.z(), //
+        volumeRay.direction.x(), volumeRay.direction.y(), volumeRay.direction.z()
+    ));
+
+    // Ratio tracking from Novák, Selle, and Jarosz, "Residual Ratio Tracking for Estimating
+    // Attenuation in Participating Media", ACM TOG (SIGGRAPH Asia 2014).
+    Spectrum Tr{1.0F};
+    while (collisionIter.advance(sampler.get1D())) {
+        float const t{collisionIter.getDistance()};
+        float const d{grid.sample(accessor, volumeRay(t), sampler.get3D())};
+        Tr = Tr * (1.0F - sigmaT * d / sigmaMaj);
+    }
+
+    return Tr;
+}
+
+KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::spectralTracking(
+    GridVolume::Impl const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u
+) const noexcept {
+    auto const accessor = grid.getAccessor();
+    float const sigmaMaj{sigmaT.hmax() * grid.maxValue};
+    CollisionIterator collisionIter{volumeRay, sigmaMaj};
+    auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(u.x(), u.y()));
+
+    // Spectral tracking with history-aware probabilities from Kutz, Habel, Li, and Novák,
+    // "Spectral and Decomposition Tracking for Rendering Heterogeneous Volumes", ACM TOG
+    // (SIGGRAPH 2017).
+    Spectrum w{1.0F};
+    while (collisionIter.advance(u.y())) {
+        float const t{collisionIter.getDistance()};
+        float const d{grid.sample(accessor, volumeRay(t), sampler.get3D())};
+
+        Spectrum const wT{w * (sigmaT * d / sigmaMaj)};
+        float const pT{pRgb.dot(wT) / pRgb.dot(w)};
+        if (u.x() < pT)
+            return {.scatters = true, .weight = wT / pT, .distance = t};
+
+        w = (w - wT) / (1.0F - pT);
+        u = sampler.get2D();
+    }
+
+    return {.scatters = false, .weight = w};
 }
 } // namespace flux

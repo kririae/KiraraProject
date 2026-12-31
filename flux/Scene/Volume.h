@@ -7,7 +7,7 @@
 #include <type_traits>
 
 #include "flux/Core/Bounds.h"
-#include "flux/Core/Ray.h"
+#include "flux/Core/Math.h"
 #include "flux/Scene/RenderObject.h"
 #include "kira/Compiler.h"
 #include "kira/Properties.h"
@@ -48,8 +48,6 @@ class BoxVolume final : public Volume {
     friend class TXContext;
 
 public:
-    struct Impl;
-
     [[nodiscard]] Volume::Impl getImpl() const noexcept override;
 
 private:
@@ -85,40 +83,16 @@ private:
     Ref<GridAsset const> gridAsset_;
 };
 
-/// \brief A field that is one everywhere.
-struct ConstantVolume {
-    /// Whether the field is one everywhere inside its bounds.
-    static constexpr bool isConstant{true};
-
-    /// \brief Shortens \p volumeRay to its part inside the bounds of the field.
-    [[nodiscard]] KIRA_HOST_DEVICE static Ray clipRay(Ray const &volumeRay) noexcept {
-        return volumeRay;
-    }
-};
-
-struct BoxVolume::Impl {
-    static constexpr bool isConstant{true};
-
-    [[nodiscard]] KIRA_HOST_DEVICE static inline Ray clipRay(Ray const &volumeRay) noexcept;
-};
-
 struct GridVolume::Impl {
-    static constexpr bool isConstant{false};
-
     /// Remembers the upper internal node of the last lookup.
     using Accessor = nanovdb::ReadAccessor<float, 2>;
 
     nanovdb::FloatGrid const *grid{};
 
-    /// Bounds outside which the field is zero.
-    Bounds3f bounds{};
-
     /// Largest active value, or zero if all are negative.
     float maxValue{};
 
 public:
-    [[nodiscard]] KIRA_HOST_DEVICE inline Ray clipRay(Ray const &volumeRay) const noexcept;
-
     [[nodiscard]] KIRA_HOST_DEVICE Accessor getAccessor() const noexcept { return Accessor{*grid}; }
 
     /// \brief Returns the value of one voxel, clamped to \f$[0,\text{maxValue}]\f$.
@@ -126,7 +100,7 @@ public:
     /// For uniform \p u in \f$[0,1)^3\f$, the expected value is the trilinear interpolation of the
     /// clamped voxels at \p volumePosition.
     ///
-    /// \pre \p volumePosition is inside \c bounds.
+    /// \pre \p volumePosition is inside the bounds of the volume.
     [[nodiscard]] KIRA_HOST_DEVICE inline float
     sample(Accessor const &accessor, Vec3f const &volumePosition, Vec3f const &u) const noexcept;
 };
@@ -134,21 +108,13 @@ public:
 struct Volume::Impl {
     VolumeType type{VolumeType::Constant};
 
-    union Storage {
-        ConstantVolume constant;
-        BoxVolume::Impl box;
-        GridVolume::Impl grid;
-    } storage{.constant = {}};
+    /// The field is zero outside. Unused for a constant.
+    Bounds3f bounds{};
 
-public:
-    template <typename Function>
-    KIRA_HOST_DEVICE auto dispatch(Function const &function) const noexcept {
-        if (type == VolumeType::Constant)
-            return function(storage.constant);
-        if (type == VolumeType::Box)
-            return function(storage.box);
-        return function(storage.grid);
-    }
+    union Storage {
+        Spectrum constant;
+        GridVolume::Impl grid;
+    } storage{.constant = Spectrum{1.0F}};
 };
 
 static_assert(std::is_standard_layout_v<Volume::Impl>);
