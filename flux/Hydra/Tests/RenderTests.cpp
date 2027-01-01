@@ -103,19 +103,17 @@ HdContainerDataSourceHandle makeCamera(double z) {
     return makeCamera(transform);
 }
 
-/// Returns a mesh with one quad of the vertices \p indices of \p points.
+/// Returns a mesh of \p points, with the topology \p indices and \p counts.
 HdContainerDataSourceHandle makeMesh(
     HdTypedSampledDataSource<VtVec3fArray>::Handle const &points,
-    VtIntArray const &indices = VtIntArray{0, 1, 2, 3}
+    VtIntArray const &indices = VtIntArray{0, 1, 2, 3}, VtIntArray const &counts = VtIntArray{4}
 ) {
     return HdRetainedContainerDataSource::New(
         HdMeshSchema::GetSchemaToken(),
         HdMeshSchema::Builder()
             .SetTopology(
                 HdMeshTopologySchema::Builder()
-                    .SetFaceVertexCounts(
-                        HdRetainedTypedSampledDataSource<VtIntArray>::New(VtIntArray{4})
-                    )
+                    .SetFaceVertexCounts(HdRetainedTypedSampledDataSource<VtIntArray>::New(counts))
                     .SetFaceVertexIndices(
                         HdRetainedTypedSampledDataSource<VtIntArray>::New(indices)
                     )
@@ -141,9 +139,11 @@ HdContainerDataSourceHandle makeMesh(
     );
 }
 
-HdContainerDataSourceHandle
-makeMesh(VtVec3fArray const &points, VtIntArray const &indices = VtIntArray{0, 1, 2, 3}) {
-    return makeMesh(HdRetainedTypedSampledDataSource<VtVec3fArray>::New(points), indices);
+HdContainerDataSourceHandle makeMesh(
+    VtVec3fArray const &points, VtIntArray const &indices = VtIntArray{0, 1, 2, 3},
+    VtIntArray const &counts = VtIntArray{4}
+) {
+    return makeMesh(HdRetainedTypedSampledDataSource<VtVec3fArray>::New(points), indices, counts);
 }
 
 HdContainerDataSourceHandle withFaceVaryingNormals(
@@ -761,9 +761,12 @@ TEST_F(RenderTests, RendersTheNewNormalsWhenOnlyTheNormalsChange) {
     auto *const normal = bindNormal();
     auto const normals =
         std::make_shared<Editable<VtVec3fArray>>(VtVec3fArray(4, GfVec3f{0.0F, 0.6F, 0.8F}));
+    // No face uses the first point, so the normals have no value at the index of the last one.
+    auto points = makeQuad(0.0F);
+    points.insert(points.cbegin(), GfVec3f{0.0F});
     scene_->AddPrims(
         {{meshPath, HdPrimTypeTokens->mesh,
-          withFaceVaryingNormals(makeMesh(makeQuad(0.0F)), normals)}}
+          withFaceVaryingNormals(makeMesh(points, VtIntArray{1, 2, 3, 4}), normals)}}
     );
     executeToConvergence();
     EXPECT_NEAR(centerNormal(normal)[1], 0.6F, 1e-4F);
@@ -920,14 +923,25 @@ TEST_F(RenderTests, KeepsTheMaterialOfAMeshThatLosesItsPointsAndGetsThemAgain) {
 }
 
 TEST_F(RenderTests, KeepsRenderingWhenTheMeshContentIsInvalid) {
+    struct Topology {
+        VtIntArray indices;
+        VtIntArray counts;
+    };
     auto *const normal = bindNormal();
-    scene_->AddPrims(
-        {{meshPath, HdPrimTypeTokens->mesh, makeMesh(makeQuad(0.0F), VtIntArray{0, 1, 2, 5})}}
-    );
 
-    executeToConvergence();
+    for (auto const &[indices, counts] : {
+             Topology{{0, 1, 2, 5}, {4}},
+             Topology{{0, 1, 2, 3}, {-1, 5}},
+             Topology{{}, {4}},
+         }) {
+        scene_->AddPrims(
+            {{meshPath, HdPrimTypeTokens->mesh, makeMesh(makeQuad(0.0F), indices, counts)}}
+        );
 
-    EXPECT_EQ(centerNormal(normal), GfVec3f{0.0F});
+        executeToConvergence();
+
+        EXPECT_EQ(centerNormal(normal), GfVec3f{0.0F}) << indices << ' ' << counts;
+    }
 }
 
 TEST_F(RenderTests, KeepsTheTransformOfAMeshThatLosesItsPointsAndGetsThemAgain) {
@@ -1358,20 +1372,17 @@ HdContainerDataSourceHandle makeUniversalUsdPreviewMaterial(
     );
 }
 
-HdContainerDataSourceHandle withQuadTexCoords(HdContainerDataSourceHandle const &prim) {
-    VtVec2fArray const uvs{
-        GfVec2f{0.0F, 0.0F},
-        GfVec2f{1.0F, 0.0F},
-        GfVec2f{1.0F, 1.0F},
-        GfVec2f{0.0F, 1.0F},
-    };
+HdContainerDataSourceHandle withVertexTexCoords(
+    HdContainerDataSourceHandle const &prim,
+    HdTypedSampledDataSource<VtVec2fArray>::Handle const &texCoords
+) {
     return HdOverlayContainerDataSource::New(
         HdRetainedContainerDataSource::New(
             HdPrimvarsSchema::GetSchemaToken(),
             HdRetainedContainerDataSource::New(
                 TfToken{"st"},
                 HdPrimvarSchema::Builder()
-                    .SetPrimvarValue(HdRetainedTypedSampledDataSource<VtVec2fArray>::New(uvs))
+                    .SetPrimvarValue(texCoords)
                     .SetInterpolation(
                         HdPrimvarSchema::BuildInterpolationDataSource(HdPrimvarSchemaTokens->vertex)
                     )
@@ -1388,6 +1399,34 @@ HdContainerDataSourceHandle withQuadTexCoords(HdContainerDataSourceHandle const 
 }
 } // namespace
 
+TEST_F(RenderTests, FollowsEditsThatBreakAMeshAndFixIt) {
+    auto *const normal = bindNormal();
+    auto const points = std::make_shared<Editable<VtVec3fArray>>(makeQuad(0.0F));
+    auto const tooFewNormals = HdRetainedTypedSampledDataSource<VtVec3fArray>::New(
+        VtVec3fArray(3, GfVec3f{0.0F, 0.6F, 0.8F})
+    );
+    scene_->AddPrims(
+        {{meshPath, HdPrimTypeTokens->mesh,
+          withFaceVaryingNormals(makeMesh(points), tooFewNormals)}}
+    );
+    executeToConvergence();
+    EXPECT_NEAR(centerNormal(normal)[2], 1.0F, 1e-4F);
+
+    auto tooFewPoints = makeQuad(1.5F);
+    tooFewPoints.pop_back();
+    points->set(tooFewPoints);
+    scene_->DirtyPrims({{meshPath, HdPrimvarsSchema::GetPointsLocator()}});
+    executeToConvergence();
+    EXPECT_EQ(centerNormal(normal), GfVec3f{0.0F});
+    EXPECT_EQ(vectorAt(normal, 48), GfVec3f{0.0F});
+
+    points->set(makeQuad(1.5F));
+    scene_->DirtyPrims({{meshPath, HdPrimvarsSchema::GetPointsLocator()}});
+    executeToConvergence();
+    EXPECT_EQ(centerNormal(normal), GfVec3f{0.0F});
+    EXPECT_NEAR(vectorAt(normal, 48)[2], 1.0F, 1e-4F);
+}
+
 TEST_F(RenderTests, RendersAUniversalUsdPreviewSurfaceWithATransformedTextureAndColorSpace) {
     // 4x1 UNorm8 image: left half (128/255, 0, 0), right half (0, 1, 0).
     auto const imagePath = std::filesystem::path{HDFLUX_TEST_OUTPUT_DIR} / "usd-preview-4x1.tif";
@@ -1395,6 +1434,13 @@ TEST_F(RenderTests, RendersAUniversalUsdPreviewSurfaceWithATransformedTextureAnd
     auto const pixels =
         std::array{mid, 0.0F, 0.0F, mid, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F};
     flux::test::writeFloatImage(imagePath, pixels, {4, 1}, {}, flux::ImageComponentType::UNorm8);
+
+    auto const texCoords = std::make_shared<Editable<VtVec2fArray>>(VtVec2fArray{
+        GfVec2f{0.0F, 0.0F},
+        GfVec2f{1.0F, 0.0F},
+        GfVec2f{1.0F, 1.0F},
+        GfVec2f{0.0F, 1.0F},
+    });
 
     // Center UV is (0.5, 0.5). Translating by (-0.25, 0) samples the left half (u = 0.25).
     // With sourceColorSpace = "raw", 128/255 stays linear rather than sRGB-decoded.
@@ -1404,7 +1450,7 @@ TEST_F(RenderTests, RendersAUniversalUsdPreviewSurfaceWithATransformedTextureAnd
               imagePath.string(), TfToken{"raw"}, GfVec2f{-0.25F, 0.0F}
           )},
          {meshPath, HdPrimTypeTokens->mesh,
-          bindMaterial(withQuadTexCoords(makeMesh(makeQuad(0.0F))))}}
+          bindMaterial(withVertexTexCoords(makeMesh(makeQuad(0.0F)), texCoords))}}
     );
     executeToConvergence();
     EXPECT_NEAR(centerChannel(buffer_, 0), mid, 1.0e-3F);
@@ -1433,6 +1479,13 @@ TEST_F(RenderTests, RendersAUniversalUsdPreviewSurfaceWithATransformedTextureAnd
     executeToConvergence();
     EXPECT_EQ(centerChannel(buffer_, 0), 0.0F);
     EXPECT_EQ(centerChannel(buffer_, 1), 1.0F);
+
+    // Every corner at u = 0 samples the left half (u = 0.25).
+    texCoords->set(VtVec2fArray(4, GfVec2f{0.0F, 0.5F}));
+    scene_->DirtyPrims({{meshPath, HdPrimvarsSchema::GetDefaultLocator().Append(TfToken{"st"})}});
+    executeToConvergence();
+    EXPECT_NEAR(centerChannel(buffer_, 0), mid, 1.0e-3F);
+    EXPECT_EQ(centerChannel(buffer_, 1), 0.0F);
 }
 
 namespace {
