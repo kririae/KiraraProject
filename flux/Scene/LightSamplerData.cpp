@@ -15,13 +15,6 @@
 
 namespace flux {
 namespace {
-[[nodiscard]] bool canSample(Primitive const &primitive) {
-    if (!any(primitive.getRayVisibility() & RayVisibility::Secondary))
-        return false;
-    auto const edf{primitive.getEDF()};
-    return edf && edf->mayEmit();
-}
-
 [[nodiscard]] float computeVolumeScale(std::array<float, 12> const &t) noexcept {
     auto const rowX = Vec3f{t[0], t[1], t[2]};
     auto const rowY = Vec3f{t[4], t[5], t[6]};
@@ -137,7 +130,7 @@ void LightSamplerData::build(
     // Assign slots to primitives that are lights, in Context ID order. An emitter past
     // the cap stays reachable by BSDF sampling, where MIS weights it one.
     for (auto const &primitive : contextPrimitives) {
-        if (!canSample(*primitive))
+        if (!primitive->isDirectLightCandidate())
             continue;
 
         auto const index = context.getIndex<Primitive>(primitive->getContextId());
@@ -198,7 +191,7 @@ LightTypeMask LightSamplerData::computeLightTypes(Context const &context) {
     if (!context.getObjects<PointLight>().empty())
         types |= lightTypeBit(LightType::Point);
     if (std::ranges::any_of(context.getObjects<Primitive>(), [](auto const &primitive) {
-        return canSample(*primitive);
+        return primitive->isDirectLightCandidate();
     }))
         types |= lightTypeBit(LightType::Primitive);
     return types;

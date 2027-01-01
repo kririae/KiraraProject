@@ -278,15 +278,13 @@ Shared<HostBuffer<Vec3f>> TriangleMesh::computeVertexNormals(
     return buffer;
 }
 
-TriangleMesh::Impl TriangleMesh::getImpl() const noexcept { return makeImpl(data_, surfaceArea_); }
-
-TriangleMesh::Impl TriangleMesh::makeImpl(Data const &data, float surfaceArea) noexcept {
-    auto const vertices = view(data.vertices);
-    auto const triangles = view(data.triangles);
-    auto const normals = view(data.normals);
-    auto const normalIndices = view(data.normalIndices);
-    auto const texCoords = view(data.texCoords);
-    auto const texCoordIndices = view(data.texCoordIndices);
+TriangleMesh::Impl TriangleMesh::getImpl() const noexcept {
+    auto const vertices = getVertices();
+    auto const triangles = getTriangles();
+    auto const normals = getNormals();
+    auto const normalIndices = getNormalIndices();
+    auto const texCoords = getTexCoords();
+    auto const texCoordIndices = getTexCoordIndices();
     return {
         .vertices = vertices.data(),
         .triangles = triangles.data(),
@@ -300,45 +298,50 @@ TriangleMesh::Impl TriangleMesh::makeImpl(Data const &data, float surfaceArea) n
                                                                         : texCoordIndices.data()),
         .numVertices = static_cast<std::uint32_t>(vertices.size()),
         .numTriangles = static_cast<std::uint32_t>(triangles.size()),
-        .surfaceArea = surfaceArea,
     };
 }
 
-TriangleMesh::SamplingDistribution TriangleMesh::computeSamplingDistribution(Impl const &mesh) {
-    SamplingDistribution result;
-    result.areaCDF.resize_for_overwrite(mesh.numTriangles);
-    result.areaPDF.resize_for_overwrite(mesh.numTriangles);
-    std::span<float> const areaCDF{result.areaCDF.data(), result.areaCDF.size()};
-    std::span<float> const areaPDF{result.areaPDF.data(), result.areaPDF.size()};
+TriangleMesh::Impl TriangleMesh::makeImpl(AreaDistribution const &distribution) const noexcept {
+    auto impl = getImpl();
+    impl.triangleAreaBins = distribution.bins.empty() ? nullptr : distribution.bins.data();
+    impl.triangleAreaPDF = distribution.pdf.empty() ? nullptr : distribution.pdf.data();
+    return impl;
+}
+
+TriangleMesh::AreaDistribution TriangleMesh::computeAreaDistribution() const {
+    auto const mesh = getImpl();
+    AreaDistribution result;
+    kira::SmallVector<float, 0> areaCDF;
+    areaCDF.resize_for_overwrite(mesh.numTriangles);
+    result.pdf.resize_for_overwrite(mesh.numTriangles);
+    auto &pdf = result.pdf;
 
     tbb::parallel_for(std::uint32_t{0}, mesh.numTriangles, [&](std::uint32_t triangle) {
-        areaPDF[triangle] = mesh.getTriangleArea(triangle);
+        pdf[triangle] = mesh.getTriangleArea(triangle);
     });
     tbb::parallel_scan(
         tbb::blocked_range<std::uint32_t>{0, mesh.numTriangles}, 0.0,
         [&](auto const &range, double area, bool const isFinalScan) {
         for (auto triangle = range.begin(); triangle != range.end(); ++triangle) {
-            area += areaPDF[triangle];
+            area += pdf[triangle];
             if (isFinalScan)
                 areaCDF[triangle] = static_cast<float>(area);
         }
         return area;
     }, std::plus<>{}
     );
-    if (areaCDF.empty() || areaCDF.back() == 0.0F) {
-        std::ranges::fill(areaPDF, 0.0F);
+    if (areaCDF.back() == 0.0F)
         return result;
-    }
 
-    result.areaBins.resize_for_overwrite(mesh.numTriangles);
-    buildAliasTable(areaCDF, {result.areaBins.data(), result.areaBins.size()});
+    result.bins.resize_for_overwrite(mesh.numTriangles);
+    buildAliasTable(areaCDF, {result.bins.data(), result.bins.size()});
 
     auto const cdfTotal = areaCDF.back();
-    tbb::parallel_for(std::size_t{0}, areaPDF.size(), [&](std::size_t index) {
+    tbb::parallel_for(std::size_t{0}, pdf.size(), [&](std::size_t index) {
         auto const previous = index == 0 ? 0.0F : areaCDF[index - 1];
         auto const interval = areaCDF[index] - previous;
-        auto const area = areaPDF[index];
-        areaPDF[index] =
+        auto const area = pdf[index];
+        pdf[index] =
             area == 0.0F
                 ? 0.0F
                 : static_cast<float>(

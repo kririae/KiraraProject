@@ -6,7 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <utility>
 
 #include "flux/Core/Logging.h"
 #include "flux/Core/MathUtils.h"
@@ -18,7 +17,6 @@
 #include "flux/Shading/EDF.h"
 #include "kira/Anyhow.h"
 #include "kira/Assertions.h"
-#include "kira/SmallVector.h"
 
 namespace flux {
 namespace {
@@ -108,10 +106,10 @@ void EmbreeContext::reset() noexcept {
     if (scene_)
         rtcReleaseScene(scene_);
     scene_ = nullptr;
-    for (auto const &geometry : geometries_)
-        if (geometry.scene)
-            rtcReleaseScene(geometry.scene);
-    geometries_.clear();
+    for (auto const &entry : geometryEntries_)
+        if (entry.scene)
+            rtcReleaseScene(entry.scene);
+    geometryEntries_.clear();
     geometryImpls_.clear();
     worldMedium_ = {};
     worldGrids_.clear();
@@ -145,31 +143,22 @@ void EmbreeContext::rebuild() try {
     // Size both arrays once, so no later step moves an entry. Every live mesh
     // gets an entry, whether or not a visible primitive references it. Holes keep
     // their default entry and Impl.
-    geometries_.resize(context_.getIndexLimit<Geometry>());
+    geometryEntries_.resize(context_.getIndexLimit<Geometry>());
     geometryImpls_.resize(context_.getIndexLimit<Geometry>());
-    for (auto const &mesh : context_.getObjects<TriangleMesh>()) {
-        auto const index = context_.getIndex<Geometry>(mesh->getContextId());
-
-        // Hold the arrays that the child scene and the Impl read.
-        auto &entry = geometries_[index];
+    auto const meshes{context_.getObjects<TriangleMesh>()};
+    for (auto const &mesh : meshes) {
+        auto const index{context_.getIndex<Geometry>(mesh->getContextId())};
+        auto &entry = geometryEntries_[index];
         entry.data = mesh->getData();
-
-        // Build the triangle selection distribution.
-        auto impl = TriangleMesh::makeImpl(entry.data, mesh->getSurfaceArea());
-        auto distribution = TriangleMesh::computeSamplingDistribution(impl);
-        entry.areaBins = std::move(distribution.areaBins);
-        entry.areaPDF = std::move(distribution.areaPDF);
-
-        // Publish the Impl with the distribution.
-        impl.triangleAreaBins = entry.areaBins.data();
-        impl.triangleAreaPDF = entry.areaPDF.data();
-        impl.surfaceArea =
-            distribution.areaCDF.empty() ? impl.surfaceArea : distribution.areaCDF.back();
-        geometryImpls_[index] = impl;
+        if (table_.geomSamplingMask[index]) {
+            entry.distribution = mesh->computeAreaDistribution();
+            geometryImpls_[index] = mesh->makeImpl(entry.distribution);
+        } else {
+            geometryImpls_[index] = mesh->getImpl();
+        }
     }
 
-    for (std::size_t index = 0; index < geometries_.size(); ++index) {
-        auto &entry = geometries_[index];
+    for (auto &entry : geometryEntries_) {
         if (!entry.data.vertices)
             continue;
 
@@ -232,7 +221,7 @@ void EmbreeContext::rebuild() try {
         EmbreeGeometryHandle instance(rtcNewGeometry(device_, RTC_GEOMETRY_TYPE_INSTANCE));
         embreeCheck(device_);
         rtcSetGeometryInstancedScene(
-            instance.get(), geometries_[table_.primitives[index].geometryIndex].scene
+            instance.get(), geometryEntries_[table_.primitives[index].geometryIndex].scene
         );
         embreeCheck(device_);
         rtcSetGeometryMask(instance.get(), static_cast<unsigned int>(visibility));
@@ -264,12 +253,9 @@ void EmbreeContext::rebuild() try {
             0.5F;
     }
     lightSampler_.build(context_, imageTexturePool_.getImpl(), sceneRadius);
+
     LogDebug(
-        "EmbreeContext: built {} geometries and {} visible primitives",
-        std::ranges::count_if(
-            geometries_, [](auto const &entry) { return entry.scene != nullptr; }
-        ),
-        numVisible
+        "EmbreeContext: built {} geometries and {} visible primitives", meshes.size(), numVisible
     );
 } catch (...) {
     reset();

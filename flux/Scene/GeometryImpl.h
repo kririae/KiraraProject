@@ -34,6 +34,10 @@ public:
         });
     }
 
+    [[nodiscard]] KIRA_HOST_DEVICE bool hasAreaDistribution() const noexcept {
+        return dispatch([](auto const &geometry) { return geometry.hasAreaDistribution(); });
+    }
+
     [[nodiscard]] KIRA_HOST_DEVICE GeometrySample sample(Vec2f const &value) const noexcept {
         return dispatch([&](auto const &geometry) { return geometry.sample(value); });
     }

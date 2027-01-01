@@ -19,8 +19,8 @@
 namespace flux {
 /// \brief Device geometry of triangle meshes by Context ID: the arrays and the GAS of each.
 ///
-/// A mesh is immutable and an ID never repeats, so an entry stays valid until its mesh is
-/// removed. The pool knows no geometry index. Its owner places each mesh in a table. Work is
+/// All meshes belong to one Context. An entry stays valid until its mesh is removed.
+/// The pool knows no geometry index. Its owner places each mesh in a table. Work is
 /// ordered on one CUDA stream. Mutation is single-threaded, so callers provide external
 /// synchronization.
 class OptixGeometryPool final : private Noncopyable, private CudaStreamMixin {
@@ -36,7 +36,7 @@ public:
     /// \throw kira::Anyhow If a mesh exceeds the device limit, or OptiX or CUDA fails.
     void add(std::span<Ref<TriangleMesh const> const> meshes);
 
-    /// \brief Drops the meshes \p ids with their arrays and GASes.
+    /// \brief Drops the meshes \p ids with their arrays, area distributions and GASes.
     /// \pre Every ID of \p ids is present.
     void remove(std::span<std::size_t const> ids);
 
@@ -56,6 +56,18 @@ public:
         return entries_.at(id).gas.handle;
     }
 
+public:
+    /// \brief Builds and uploads the area distribution for \p mesh.
+    /// \pre The mesh is present and has no area distribution.
+    /// \throw kira::Anyhow If CUDA fails during upload.
+    void addAreaDistribution(TriangleMesh const &mesh);
+
+    /// \brief Releases the area distribution without removing the mesh or its GAS.
+    /// \pre The mesh \p id has an area distribution.
+    void removeAreaDistribution(std::size_t id);
+
+    [[nodiscard]] bool hasAreaDistribution(std::size_t id) const noexcept;
+
 private:
     /// Device storage of one mesh.
     struct Entry {
@@ -72,7 +84,6 @@ private:
         DeviceBuffer<Vec3u> texCoordIndices;
         DeviceBuffer<AliasBin> triangleAreaBins;
         DeviceBuffer<float> triangleAreaPDF;
-        float surfaceArea{};
         OptixGas gas;
     };
 
