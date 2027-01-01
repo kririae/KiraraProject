@@ -86,7 +86,7 @@ target_compile_options(
 # Libraries
 # ----------------------------------------------------------
 # Compile OIIO-backed image sources as host C++.
-add_library(flux_oiio STATIC Embree/EmbreeImageTexturePool.cpp IO/ImageIO.cpp Optix/OptixImagePool.cpp
+add_library(flux_oiio OBJECT Embree/EmbreeImageTexturePool.cpp IO/ImageIO.cpp Optix/OptixImagePool.cpp
                              Scene/ImageAsset.cpp)
 target_include_directories(flux_oiio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(
