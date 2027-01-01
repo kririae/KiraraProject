@@ -45,6 +45,7 @@ public:
         Spectrum const &defaultValue
     );
 
+    /// \brief Returns the field, with any grid in host memory.
     [[nodiscard]] virtual Impl getImpl() const noexcept = 0;
 
     /// \brief Returns the row-major 3x4 transform from volume space to the medium, by default the
@@ -100,8 +101,11 @@ public:
 
     [[nodiscard]] Ref<GridAsset const> const &getGridAsset() const noexcept { return gridAsset_; }
 
-    /// \brief Returns the field over the grid in host memory.
     [[nodiscard]] Volume::Impl getImpl() const noexcept override;
+
+    /// \pre \p grid points to the grid of \p asset, or to a copy of it.
+    [[nodiscard]] static Volume::Impl
+    makeImpl(GridAsset const &asset, nanovdb::GridData const *grid) noexcept;
 
     [[nodiscard]] std::array<float, 12> getTransform() const noexcept override;
 

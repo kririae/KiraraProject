@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cuda_runtime_api.h>
-#include <nanovdb/NanoVDB.h>
 
 #include <cstddef>
 #include <unordered_map>
@@ -9,6 +8,7 @@
 #include "flux/Core/Object.h"
 #include "flux/Optix/CudaUtils.h"
 #include "flux/Optix/DeviceBuffer.h"
+#include "flux/Scene/Volume.h"
 
 namespace flux {
 class Context;
@@ -27,12 +27,19 @@ public:
     /// \throw kira::Anyhow If CUDA fails.
     void sync(Context const &context);
 
-    /// \brief Returns the device address of the grid for asset \p id.
-    /// \throw std::out_of_range If the grid is absent.
-    [[nodiscard]] nanovdb::GridData const *getGridData(std::size_t id) const;
+    /// \brief Returns the field over the grid in device memory.
+    /// \throw std::out_of_range If the asset is absent.
+    [[nodiscard]] Volume::Impl getImpl(std::size_t assetId) const {
+        return entries_.at(assetId).impl;
+    }
 
 private:
+    struct Entry {
+        DeviceBuffer<std::byte> gridData;
+        Volume::Impl impl;
+    };
+
     cudaMemPool_t pool_;
-    std::unordered_map<std::size_t, DeviceBuffer<std::byte>> entries_;
+    std::unordered_map<std::size_t, Entry> entries_;
 };
 } // namespace flux

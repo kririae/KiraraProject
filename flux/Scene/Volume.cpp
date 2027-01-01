@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string>
+#include <type_traits>
 
 #include "flux/Core/Logging.h"
 #include "flux/Core/ResolvedPath.h"
@@ -85,26 +86,33 @@ GridVolume::GridVolume(TXContext &tx, kira::Properties const &props) : Volume(tx
 GridVolume::~GridVolume() = default;
 
 Volume::Impl GridVolume::getImpl() const noexcept {
-    return gridAsset_->dispatch([]<typename T>(nanovdb::NanoGrid<T> const &grid) -> Volume::Impl {
+    return gridAsset_->dispatch([&](auto const &grid) { return makeImpl(*gridAsset_, &grid); });
+}
+
+Volume::Impl GridVolume::makeImpl(GridAsset const &asset, nanovdb::GridData const *grid) noexcept {
+    return asset.dispatch([&]<typename T>(nanovdb::NanoGrid<T> const &hostGrid) -> Volume::Impl {
         // The filter reaches one voxel past the active ones.
-        auto const indexBounds = grid.indexBBox().expandBy(1);
+        auto const indexBounds = hostGrid.indexBBox().expandBy(1);
         Bounds3f const bounds{
             .lower = toVec3f(nanovdb::Vec3f{indexBounds.min()}),
             .upper = toVec3f(nanovdb::Vec3f{indexBounds.max()}),
         };
 
-        auto const maxValue = grid.tree().root().maximum();
+        auto const maxValue = hostGrid.tree().root().maximum();
+        auto const *typedGrid = static_cast<nanovdb::NanoGrid<T> const *>(grid);
         if constexpr (std::is_same_v<T, float>)
             return {
                 .type = VolumeType::FloatGrid,
                 .bounds = bounds,
-                .storage = {.floatGrid = {.grid = &grid, .maxValue = std::max(maxValue, 0.0F)}},
+                .storage = {.floatGrid = {.grid = typedGrid, .maxValue = std::max(maxValue, 0.0F)}},
             };
         else
             return {
                 .type = VolumeType::Vec3fGrid,
                 .bounds = bounds,
-                .storage = {.vec3fGrid = {.grid = &grid, .maxValue = toVec3f(maxValue).max(0.0F)}},
+                .storage = {
+                    .vec3fGrid = {.grid = typedGrid, .maxValue = toVec3f(maxValue).max(0.0F)}
+                },
             };
     });
 }

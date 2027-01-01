@@ -1,5 +1,9 @@
 #include "flux/Optix/OptixGridPool.h"
 
+#include <nanovdb/NanoVDB.h>
+
+#include <utility>
+
 #include "flux/Scene/Context.h"
 #include "flux/Scene/GridAsset.h"
 #include "flux/Scene/Volume.h"
@@ -12,13 +16,14 @@ void OptixGridPool::sync(Context const &context) {
 
     std::erase_if(entries_, [&](auto const &entry) { return !live.contains(entry.first); });
     for (auto const &[id, asset] : live) {
-        auto const [iterator, inserted] = entries_.try_emplace(id, getStream(), pool_);
-        if (inserted)
-            iterator->second.copyFromHostAndWait(asset->getBytes());
-    }
-}
+        if (entries_.contains(id))
+            continue;
 
-nanovdb::GridData const *OptixGridPool::getGridData(std::size_t id) const {
-    return reinterpret_cast<nanovdb::GridData const *>(entries_.at(id).data());
+        DeviceBuffer<std::byte> gridData{getStream(), pool_};
+        gridData.copyFromHostAndWait(asset->getBytes());
+        auto const *grid = reinterpret_cast<nanovdb::GridData const *>(gridData.data());
+        auto const impl = GridVolume::makeImpl(*asset, grid);
+        entries_.try_emplace(id, Entry{.gridData = std::move(gridData), .impl = impl});
+    }
 }
 } // namespace flux

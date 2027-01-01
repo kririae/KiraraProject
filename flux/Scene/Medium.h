@@ -74,7 +74,11 @@ public:
         setIfDifferent(transform_, makeInvertible(transform), DirtyBits::Transform);
     }
 
-    [[nodiscard]] Impl getImpl() const noexcept;
+    /// \brief Returns an Impl that refers to the arrays of its arguments.
+    ///
+    /// \pre \p density and \p albedo are the Impls of the volumes of this medium.
+    [[nodiscard]] Impl
+    makeImpl(Volume::Impl const &density, Volume::Impl const &albedo) const noexcept;
 
 private:
     Medium(TXContext &tx, kira::Properties const &props);
