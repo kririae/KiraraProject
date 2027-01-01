@@ -86,6 +86,14 @@ mae = 0.002
 rmse = 0.003
 
 [[case]]
+id = "grid_medium_fp8"
+scene = "Medium/GridFp8.toml"
+spp = 262144
+expected = [0.13533528, 1.0, 0.13533528]
+mae = 0.002
+rmse = 0.003
+
+[[case]]
 id = "cbox"
 scene = "Cbox/Cbox.toml"
 reference = "Cbox/Cbox.xml"
