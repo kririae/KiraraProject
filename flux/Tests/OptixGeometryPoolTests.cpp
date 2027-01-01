@@ -81,6 +81,7 @@ void expectSameMesh(
     auto const &got = cuda::std::get<TriangleMesh::Impl>(device);
     auto const distribution = mesh.computeAreaDistribution();
     auto const want = mesh.makeImpl(distribution);
+    ASSERT_TRUE(device.hasAreaDistribution());
     ASSERT_EQ(got.numVertices, want.numVertices);
     ASSERT_EQ(got.numTriangles, want.numTriangles);
     expectArray("vertices", got.vertices, want.vertices, want.numVertices, stream);
@@ -105,9 +106,13 @@ TEST(OptixGeometryPoolTests, AddsAndRemovesMeshesInBatches) {
 
     Device device;
     auto context = flux::Context::create();
-    std::array<Ref<TriangleMesh const>, 2> const meshes{
+    std::array<Ref<TriangleMesh const>, 3> const meshes{
         context->create<TriangleMesh>(meshProperties("Triangle.obj")),
         context->create<TriangleMesh>(meshProperties("IndexedTriangle.obj")),
+        context->create<TriangleMesh>(TriangleMesh::Data{
+            .vertices = flux::test::sharedBuffer(flux::Vec3f{}),
+            .triangles = flux::test::sharedBuffer(flux::Vec3u{0, 0, 0}),
+        }),
     };
     auto const plain = meshes[0]->getContextId();
     auto const indexed = meshes[1]->getContextId();
@@ -119,17 +124,33 @@ TEST(OptixGeometryPoolTests, AddsAndRemovesMeshesInBatches) {
     pool.add(meshes);
     EXPECT_TRUE(pool.contains(plain));
     EXPECT_TRUE(pool.contains(indexed));
-    EXPECT_EQ(pool.getIds().size(), 2U);
+    EXPECT_EQ(pool.getIds().size(), meshes.size());
     EXPECT_NE(pool.getGas(plain), OptixTraversableHandle{});
     EXPECT_NE(pool.getGas(indexed), OptixTraversableHandle{});
+    for (auto const &mesh : meshes) {
+        EXPECT_FALSE(pool.hasAreaDistribution(mesh->getContextId()));
+        pool.addAreaDistribution(*mesh);
+        EXPECT_TRUE(pool.hasAreaDistribution(mesh->getContextId()));
+        expectSameMesh(pool.getImpl(mesh->getContextId()), *mesh, device.stream);
+    }
+
+    auto const gas = pool.getGas(plain);
+    pool.removeAreaDistribution(plain);
+    EXPECT_FALSE(pool.hasAreaDistribution(plain));
+    EXPECT_TRUE(pool.hasAreaDistribution(indexed));
+    auto const disabled = pool.getImpl(plain);
+    EXPECT_FALSE(disabled.hasAreaDistribution());
+    auto const &mesh = cuda::std::get<TriangleMesh::Impl>(disabled);
+    EXPECT_EQ(mesh.triangleAreaBins, nullptr);
+    EXPECT_EQ(mesh.triangleAreaPDF, nullptr);
     pool.addAreaDistribution(*meshes[0]);
-    pool.addAreaDistribution(*meshes[1]);
     expectSameMesh(pool.getImpl(plain), *meshes[0], device.stream);
-    expectSameMesh(pool.getImpl(indexed), *meshes[1], device.stream);
+    EXPECT_EQ(pool.getGas(plain), gas);
 
     std::array const removed{plain};
     pool.remove(removed);
     EXPECT_FALSE(pool.contains(plain));
+    EXPECT_FALSE(pool.hasAreaDistribution(plain));
     EXPECT_TRUE(pool.contains(indexed));
     EXPECT_THROW((void)pool.getImpl(plain), std::out_of_range);
     EXPECT_THROW((void)pool.getGas(plain), std::out_of_range);

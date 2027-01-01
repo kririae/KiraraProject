@@ -408,6 +408,7 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
     auto const primitiveIndex = context->getIndex<flux::Primitive>(primitive->getContextId());
     auto const &geometry =
         scene.table.getGeometry(scene.table.getPrimitive(primitiveIndex).geometryIndex);
+    ASSERT_TRUE(geometry.hasAreaDistribution());
 
     for (auto const &[elementIndex, coordinates] : {
              std::pair{0U, flux::Vec2f{0.2F, 0.3F}},
@@ -486,6 +487,12 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
         EXPECT_EQ(shadowRay.Ld, flux::Spectrum{});
         EXPECT_FALSE(path.active);
     }
+
+    primitive->setRayVisibility(flux::RayVisibility::Camera);
+    embree.sync();
+    auto const cameraOnly = embree.getImpl(flux::LightSamplerType::Power);
+    auto const index = context->getIndex<flux::Geometry>(mesh->getContextId());
+    EXPECT_FALSE(cameraOnly.table.getGeometry(index).hasAreaDistribution());
 }
 
 TEST(EmbreePipelineTests, RendersAVertexBufferWithoutSpareCapacityAsOneWithIt) {
