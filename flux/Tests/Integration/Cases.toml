@@ -66,6 +66,25 @@ expected = [1.0, 1.0, 0.0]
 mae = 0.002
 rmse = 0.003
 
+# Red and blue only absorb, and the view follows one axis of the medium, so they equal
+# exp(-sigma_t * L) for the integral L of the density. Green only scatters under a white sky, and the
+# sphere reflects all of it, so it equals one.
+[[case]]
+id = "box_medium"
+scene = "Medium/Box.toml"
+spp = 65536
+expected = [0.60653066, 1.0, 0.01831564]
+mae = 0.001
+rmse = 0.002
+
+[[case]]
+id = "grid_medium"
+scene = "Medium/Grid.toml"
+spp = 262144
+expected = [0.13533528, 1.0, 0.13533528]
+mae = 0.002
+rmse = 0.003
+
 [[case]]
 id = "cbox"
 scene = "Cbox/Cbox.toml"

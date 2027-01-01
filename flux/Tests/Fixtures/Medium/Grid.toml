@@ -1,0 +1,28 @@
+[camera]
+position = [0.0, 0.0, 100.0]
+look_at = [0.0, 0.0, 0.0]
+fov = 0.01
+
+[film]
+resolution = [8, 8]
+
+[integrator]
+max_depth = 1024
+rr_depth = 1024
+
+[envmap]
+scale = 1.0
+
+# Bands.nvdb fills the cube from -0.5 to 0.5 with 64^3 voxels of density f((x + y + z) mod 64), where
+# f is 0 up to 31, 0.2 up to 51, and 1 up to 63. The density along each column integrates to 0.25.
+[world_medium]
+sigma_t = [8.0, 16.0, 8.0]
+albedo = [0.0, 1.0, 0.0]
+g = 0.5
+density = { type = "grid", path = "Bands.nvdb" }
+
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/UnitSphere.ply"
+transform = [0.15, 0.0, 0.0, 0.3, 0.0, 0.15, 0.0, 0.0, 0.0, 0.0, 0.15, 0.0]
+bsdf = { type = "diffuse", R = 1.0 }
