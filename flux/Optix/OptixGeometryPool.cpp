@@ -25,6 +25,12 @@ void OptixGeometryPool::add(std::span<MeshDesc const> meshDescs) {
         entry.normalIndices.copyFromHost(data.normalIndices, deletionQueue_);
         entry.texCoords.copyFromHost(data.texCoords, deletionQueue_);
         entry.texCoordIndices.copyFromHost(data.texCoordIndices, deletionQueue_);
+
+        if (desc.withAreaDistribution) {
+            auto const distribution = mesh->computeAreaDistribution();
+            entry.triangleAreaBins.copyFromHostAndWait(distribution.bins);
+            entry.triangleAreaPDF.copyFromHostAndWait(distribution.pdf);
+        }
     }
 
     // Build every GAS in one batch. The inputs point into these locals.
