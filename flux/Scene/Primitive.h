@@ -87,13 +87,7 @@ public:
 
     [[nodiscard]] Bounds3f getWorldBounds() const noexcept;
     [[nodiscard]] DirectionCone getWorldNormalBounds() const noexcept;
-
-    /// \brief Returns whether the primitive can emit and is visible to secondary rays.
     [[nodiscard]] bool isDirectLightCandidate() const noexcept;
-
-    /// \brief Resolves bindings to indices in the owning Context.
-    ///
-    /// \pre Call only during sync while \c getContext() is non-null.
     [[nodiscard]] Impl getImpl() const;
 
 private:

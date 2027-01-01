@@ -14,15 +14,14 @@
 #include "kira/SmallVector.h"
 
 namespace flux {
-/// \brief Host indexed triangle mesh.
+/// \brief Host triangle mesh arrays and their area distribution.
+struct AreaDistribution {
+    /// A zero-area mesh has no bins but still has one density per triangle.
+    kira::SmallVector<AliasBin, 0> bins;
+    kira::SmallVector<float, 0> pdf;
+};
+
 ///
-/// A mesh is built either from shared host arrays or from the OBJ or PLY file
-/// named by the \c path property. TriangleMesh shares its host arrays with
-/// whoever built it, and each backend builds its geometry from them.
-///
-/// From a file, PLY polygons are triangulated, and complete vertex normals and
-/// texture coordinates are imported. Missing or incomplete normals are generated.
-/// Missing or incomplete texture coordinates are ignored.
 class TriangleMesh final : public Geometry {
     friend class TXContext;
 
@@ -30,14 +29,6 @@ public:
     struct Impl;
 
     /// \brief Shared host arrays a triangle mesh is built from.
-    ///
-    /// \c triangles indexes \c vertices. Present \c normals are indexed by
-    /// \c normalIndices, or by \c triangles when those are absent; \c texCoords
-    /// and \c texCoordIndices pair with \c triangles the same way. An index
-    /// array whose attribute array is absent is not a mesh.
-    ///
-    /// \c vertices and \c triangles are required. Each other array is optional,
-    /// and absent when its handle is null or its buffer is empty.
     struct Data {
         /// Geometry-space vertex positions, nonempty.
         Shared<HostBuffer<Vec3f>> vertices;
@@ -65,10 +56,6 @@ public:
     computeVertexNormals(std::span<Vec3f const> vertices, std::span<Vec3u const> triangles);
 
     /// \brief Checks that every index in \p data addresses its array.
-    ///
-    /// Construction does not check indices, so a caller that did not produce
-    /// \p data itself calls this first. Reporting the source of \p data is left
-    /// to that caller, which knows it.
     ///
     /// \throw kira::Anyhow If \p data has no vertices or no triangles, an index
     ///        is out of range, or an index array is nonempty and does not have
@@ -115,26 +102,18 @@ public:
         return view(data_.texCoordIndices);
     }
 
-    struct AreaDistribution {
-        /// A zero-area mesh has no bins but still has one density per triangle.
-        kira::SmallVector<AliasBin, 0> bins;
-        kira::SmallVector<float, 0> pdf;
-    };
-
+public:
     [[nodiscard]] AreaDistribution computeAreaDistribution() const;
 
     /// \brief Borrows the mesh arrays without an area distribution.
     [[nodiscard]] Impl getImpl() const noexcept;
 
     /// \brief Borrows the mesh arrays and the area distribution computed for this mesh.
-    /// Keep both sets of arrays alive and unchanged while using the view.
     [[nodiscard]] Impl makeImpl(AreaDistribution const &distribution) const noexcept;
     Impl makeImpl(AreaDistribution const &&) const = delete;
 
     [[nodiscard]] float getSurfaceArea() const noexcept override { return surfaceArea_; }
-
     [[nodiscard]] Bounds3f getBounds() const noexcept override { return bounds_; }
-
     [[nodiscard]] DirectionCone getNormalBounds() const noexcept override { return normalBounds_; }
 
 private:
@@ -169,32 +148,23 @@ private:
 struct TriangleMesh::Impl {
     /// Array of geometry-space vertex positions.
     Vec3f const *vertices{};
-
     /// Array of zero-based triangle vertex indices.
     Vec3u const *triangles{};
 
     /// Array of geometry-space vertex normals, or null when absent.
     Vec3f const *normals{};
-
     /// Per-triangle normal indices, valid whenever \c normals is non-null.
     Vec3u const *normalIndices{};
 
     /// Array of texture coordinates, or null when absent.
     Vec2f const *texCoords{};
-
     /// Per-triangle texture-coordinate indices, valid whenever \c texCoords is non-null.
     Vec3u const *texCoordIndices{};
 
-    /// Number of elements in \c vertices.
     std::uint32_t numVertices{};
-
-    /// Number of elements in \c triangles.
     std::uint32_t numTriangles{};
 
-    /// Alias table selecting a triangle by geometry-space area, or null when unavailable.
     AliasBin const *triangleAreaBins{};
-
-    /// Geometry-space area densities, or null when unavailable.
     float const *triangleAreaPDF{};
 
 public:

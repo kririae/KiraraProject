@@ -12,7 +12,7 @@ namespace flux {
 void SceneTableData::build(Context const &context) {
     clear();
 
-    auto const contextPrimitives = context.getObjects<Primitive>();
+    auto const contextPrims = context.getObjects<Primitive>();
     auto const contextBSDFs = context.getObjects<BSDF>();
     auto const contextEDFs = context.getObjects<EDF>();
 
@@ -21,11 +21,15 @@ void SceneTableData::build(Context const &context) {
     primTransforms.assign(primitives.size(), std::array<float, 12>{});
     primRayVisibility.assign(primitives.size(), RayVisibility::None);
     geomSamplingMask.assign(context.getIndexLimit<Geometry>(), false);
-    for (auto const &primitive : contextPrimitives) {
+
+    for (auto const &primitive : contextPrims) {
         auto const index = context.getIndex<Primitive>(primitive->getContextId());
         primitives[index] = primitive->getImpl();
         primTransforms[index] = primitive->getTransform();
         primRayVisibility[index] = primitive->getRayVisibility();
+
+        // NOTE(zike): actually this should be computed inside syncGeometry(), but to avoid
+        // traversing the primitives again, we just compute it here.
         if (primitive->isDirectLightCandidate())
             geomSamplingMask[primitives[index].geometryIndex] = true;
     }

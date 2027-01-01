@@ -39,8 +39,16 @@ public:
           primitives_(session.getStream(), session.getMemoryPool()),
           ias_(deletionQueue_, session.getMemoryPool()) {
         auto const meshes = context.getObjects<flux::TriangleMesh>();
-        std::vector<flux::Ref<flux::TriangleMesh const>> refs(meshes.begin(), meshes.end());
-        geometryPool_.add(refs);
+        std::vector<flux::OptixGeometryPool::MeshDesc> meshDescs;
+        meshDescs.reserve(meshes.size());
+        for (auto const &mesh : meshes) {
+            bool const needsAreaDistribution = false;
+            meshDescs.push_back({
+                .mesh = mesh,
+                .withAreaDistribution = needsAreaDistribution,
+            });
+        }
+        geometryPool_.add(meshDescs);
 
         std::vector<flux::Geometry::Impl> hostGeometries(context.getIndexLimit<flux::Geometry>());
         std::vector<OptixTraversableHandle> gases(hostGeometries.size(), {});

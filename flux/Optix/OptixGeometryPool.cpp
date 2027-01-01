@@ -8,13 +8,14 @@ namespace flux {
 static_assert(sizeof(Vec3f) == 3 * sizeof(float));
 static_assert(sizeof(Vec3u) == 3 * sizeof(std::uint32_t));
 
-void OptixGeometryPool::add(std::span<Ref<TriangleMesh const> const> meshes) {
-    if (meshes.empty())
+void OptixGeometryPool::add(std::span<MeshDesc const> meshDescs) {
+    if (meshDescs.empty())
         return;
 
     std::vector<Entry> entries;
-    entries.reserve(meshes.size());
-    for (auto const &mesh : meshes) {
+    entries.reserve(meshDescs.size());
+    for (auto const &desc : meshDescs) {
+        auto const &mesh = desc.mesh;
         auto &entry = entries.emplace_back(getStream(), pool_);
 
         auto const &data = mesh->getData();
@@ -55,13 +56,19 @@ void OptixGeometryPool::add(std::span<Ref<TriangleMesh const> const> meshes) {
     entries_.reserve(entries_.size() + entries.size());
     for (std::size_t i = 0; i < entries.size(); ++i) {
         entries[i].gas = std::move(gases[i]);
-        entries_.try_emplace(meshes[i]->getContextId(), std::move(entries[i]));
+        entries_.try_emplace(meshDescs[i].mesh->getContextId(), std::move(entries[i]));
     }
 }
 
 void OptixGeometryPool::remove(std::span<std::size_t const> ids) {
     for (auto const id : ids)
         entries_.erase(id);
+}
+
+bool OptixGeometryPool::hasAreaDistribution(std::size_t id) const noexcept {
+    auto const it = entries_.find(id);
+    // A zero-area mesh has a PDF per triangle but no alias bins.
+    return it != entries_.end() && !it->second.triangleAreaPDF.empty();
 }
 
 std::vector<std::size_t> OptixGeometryPool::getIds() const {
@@ -91,25 +98,6 @@ Geometry::Impl OptixGeometryPool::getImpl(std::size_t id) const {
         .triangleAreaBins = entry.triangleAreaBins.data(),
         .triangleAreaPDF = entry.triangleAreaPDF.data(),
     };
-}
-
-void OptixGeometryPool::addAreaDistribution(TriangleMesh const &mesh) {
-    auto &entry = entries_.at(mesh.getContextId());
-    auto const distribution = mesh.computeAreaDistribution();
-    entry.triangleAreaBins.copyFromHostAndWait(distribution.bins);
-    entry.triangleAreaPDF.copyFromHostAndWait(distribution.pdf);
-}
-
-void OptixGeometryPool::removeAreaDistribution(std::size_t id) {
-    auto &entry = entries_.at(id);
-    entry.triangleAreaBins.clear();
-    entry.triangleAreaPDF.clear();
-}
-
-bool OptixGeometryPool::hasAreaDistribution(std::size_t id) const noexcept {
-    auto const it = entries_.find(id);
-    // A zero-area mesh has a PDF per triangle but no alias bins.
-    return it != entries_.end() && !it->second.triangleAreaPDF.empty();
 }
 
 } // namespace flux

@@ -308,7 +308,7 @@ TriangleMesh::Impl TriangleMesh::makeImpl(AreaDistribution const &distribution) 
     return impl;
 }
 
-TriangleMesh::AreaDistribution TriangleMesh::computeAreaDistribution() const {
+AreaDistribution TriangleMesh::computeAreaDistribution() const {
     auto const mesh = getImpl();
     AreaDistribution result;
     kira::SmallVector<float, 0> areaCDF;
