@@ -9,7 +9,10 @@ import subprocess
 
 METRICS = {
     "duration_ns": "gpu__time_duration.sum",
+    "launch_threads": "launch__thread_count",
+    "threads_per_block": "launch__block_size",
     "registers_per_thread": "launch__registers_per_thread",
+    "avg_active_warps_per_sm": "sm__warps_active.avg.per_cycle_active",
     "occupancy_pct": "sm__warps_active.avg.pct_of_peak_sustained_active",
     "issue_active_pct": "smsp__issue_active.avg.pct_of_peak_sustained_active",
     "warp_instructions": "smsp__inst_executed.sum",
@@ -67,12 +70,12 @@ def cell(value):
 
 
 def print_table(rows):
-    print(f"{'Metric':<21} {'Before':>16} {'After':>16} {'Delta':>16} {'Change':>10}")
+    print(f"{'Metric':<23} {'Before':>16} {'After':>16} {'Delta':>16} {'Change':>10}")
     for name, row in rows.items():
         before, after, delta = (cell(row[key]) for key in ("before", "after", "delta"))
         change = row["change_pct"]
         percent = "-" if change is None else f"{change:+.2f}%"
-        print(f"{name:<21} {before:>16} {after:>16} {delta:>16} {percent:>10}")
+        print(f"{name:<23} {before:>16} {after:>16} {delta:>16} {percent:>10}")
 
 
 def main():
