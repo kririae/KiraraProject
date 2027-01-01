@@ -25,6 +25,12 @@ namespace flux {
 /// synchronization.
 class OptixGeometryPool final : private Noncopyable, private CudaStreamMixin {
 public:
+    struct MeshDesc {
+        Ref<TriangleMesh const> mesh;
+        bool withAreaDistribution;
+    };
+
+public:
     OptixGeometryPool(
         OptixDeviceContext deviceContext, DeletionQueue &deletionQueue, cudaMemPool_t pool
     ) noexcept
@@ -32,9 +38,10 @@ public:
           deletionQueue_(deletionQueue), pool_(pool) {}
 
     /// \brief Uploads \p meshes and builds their GASes in one batch.
+    ///
     /// \pre No mesh of \p meshes is present, and their IDs are distinct.
     /// \throw kira::Anyhow If a mesh exceeds the device limit, or OptiX or CUDA fails.
-    void add(std::span<Ref<TriangleMesh const> const> meshes);
+    void add(std::span<MeshDesc const> meshDescs);
 
     /// \brief Drops the meshes \p ids with their arrays, area distributions and GASes.
     /// \pre Every ID of \p ids is present.
@@ -42,6 +49,9 @@ public:
 
     /// \brief Returns whether the mesh \p id is present.
     [[nodiscard]] bool contains(std::size_t id) const noexcept { return entries_.contains(id); }
+
+    /// \brief Returns whether the mesh \p id has an area distribution.
+    [[nodiscard]] bool hasAreaDistribution(std::size_t id) const noexcept;
 
     /// \brief Returns the ID of every present mesh, in no particular order.
     [[nodiscard]] std::vector<std::size_t> getIds() const;
@@ -56,25 +66,13 @@ public:
         return entries_.at(id).gas.handle;
     }
 
-public:
-    /// \brief Builds and uploads the area distribution for \p mesh.
-    /// \pre The mesh is present and has no area distribution.
-    /// \throw kira::Anyhow If CUDA fails during upload.
-    void addAreaDistribution(TriangleMesh const &mesh);
-
-    /// \brief Releases the area distribution without removing the mesh or its GAS.
-    /// \pre The mesh \p id has an area distribution.
-    void removeAreaDistribution(std::size_t id);
-
-    [[nodiscard]] bool hasAreaDistribution(std::size_t id) const noexcept;
-
 private:
     /// Device storage of one mesh.
     struct Entry {
         Entry(cudaStream_t stream, cudaMemPool_t pool)
             : vertices(stream, pool), triangles(stream, pool), normals(stream, pool),
               normalIndices(stream, pool), texCoords(stream, pool), texCoordIndices(stream, pool),
-              triangleAreaBins(stream, pool), triangleAreaPDF(stream, pool), gas(stream, pool) {}
+              gas(stream, pool), triangleAreaBins(stream, pool), triangleAreaPDF(stream, pool) {}
 
         DeviceBuffer<Vec3f> vertices;
         DeviceBuffer<Vec3u> triangles;
@@ -82,14 +80,17 @@ private:
         DeviceBuffer<Vec3u> normalIndices;
         DeviceBuffer<Vec2f> texCoords;
         DeviceBuffer<Vec3u> texCoordIndices;
+
+        OptixGas gas;
+
+        // might be presented
         DeviceBuffer<AliasBin> triangleAreaBins;
         DeviceBuffer<float> triangleAreaPDF;
-        OptixGas gas;
     };
 
     OptixDeviceContext deviceContext_;
     DeletionQueue &deletionQueue_;
     cudaMemPool_t pool_;
-    std::unordered_map<std::size_t, Entry> entries_;
+    std::unordered_map</* contextId */ std::size_t, Entry> entries_;
 };
 } // namespace flux

@@ -93,7 +93,7 @@ void OptixImagePool::add(std::span<Ref<ImageAsset const> const> assets) {
 
             auto const &entry = *entries.emplace_back(
                 std::make_shared<Entry const>(Entry{
-                    .owner = Array(array),
+                    .owner = MipmappedArray(array),
                     .image = {
                         .array = array,
                         .componentType = componentType,

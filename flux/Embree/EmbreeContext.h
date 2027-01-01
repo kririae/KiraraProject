@@ -65,7 +65,8 @@ private:
         /// Shared arrays that the child scene and the geometry \c Impl read.
         TriangleMesh::Data data;
 
-        TriangleMesh::AreaDistribution distribution;
+        ///
+        AreaDistribution distribution;
 
         /// Instanced child scene.
         RTCScene scene{};

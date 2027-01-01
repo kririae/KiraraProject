@@ -57,23 +57,23 @@ public:
 
 private:
     /// Owns one CUDA mipmapped array.
-    class Array final : private Noncopyable {
+    class MipmappedArray final : private Noncopyable {
     public:
-        explicit Array(cudaMipmappedArray_t handle) noexcept : handle_(handle) {}
-        Array(Array &&other) noexcept { swap(*this, other); }
-        Array &operator=(Array &&other) noexcept {
-            Array replacement(std::move(other));
+        explicit MipmappedArray(cudaMipmappedArray_t handle) noexcept : handle_(handle) {}
+        MipmappedArray(MipmappedArray &&other) noexcept { swap(*this, other); }
+        MipmappedArray &operator=(MipmappedArray &&other) noexcept {
+            MipmappedArray replacement(std::move(other));
             swap(*this, replacement);
             return *this;
         }
-        ~Array() {
+        ~MipmappedArray() {
             if (handle_)
                 cudaCheck<false>(cudaFreeMipmappedArray(handle_));
         }
 
         [[nodiscard]] cudaMipmappedArray_t get() const noexcept { return handle_; }
 
-        friend void swap(Array &lhs, Array &rhs) noexcept {
+        friend void swap(MipmappedArray &lhs, MipmappedArray &rhs) noexcept {
             using std::swap;
             swap(lhs.handle_, rhs.handle_);
         }
@@ -84,8 +84,7 @@ private:
 
     /// Device storage of one image.
     struct Entry {
-        /// Owns \c image.array.
-        Array owner;
+        MipmappedArray owner;
         OptixImage image;
     };
 

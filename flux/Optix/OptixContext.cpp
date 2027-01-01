@@ -48,15 +48,11 @@ namespace {
 struct CompileStats {
     /// The modules of the shaders that the sync compiled.
     std::vector<OptixShaderPool::ModuleStats> shaders;
-
     std::size_t liveShaderCount{};
 
     /// The wall time to compile the shaders and build their modules.
     std::chrono::nanoseconds shaderTime{};
-
     std::chrono::nanoseconds raygenModuleTime{};
-
-    /// Absent if the sync linked no pipeline.
     std::optional<std::chrono::nanoseconds> linkTime;
 
     /// Logs a table of the shaders at Debug, then a summary at Info.
@@ -140,8 +136,7 @@ public:
 
     OptixGeometryPool geometryPool{deviceContext, deletionQueue, memoryPool};
 
-    /// GAS of each geometry index, for the IAS. An index without a live mesh holds zero.
-    std::vector<OptixTraversableHandle> gases;
+    std::vector<OptixTraversableHandle> gasHandles;
     DeviceBuffer<Geometry::Impl> geometries{getStream(), memoryPool};
 
 public:
@@ -299,41 +294,47 @@ void OptixContext::pImpl::syncMedium() {
 }
 
 void OptixContext::pImpl::syncGeometry() {
-    // Find the live meshes that the pool lacks, and the pool's meshes that are no longer live.
     auto const meshes = context.getObjects<TriangleMesh>();
-    std::unordered_set<std::size_t> live;
-    kira::SmallVector<Ref<TriangleMesh const>> added;
-    for (auto const &mesh : meshes) {
-        live.insert(mesh->getContextId());
-        if (!geometryPool.contains(mesh->getContextId()))
-            added.push_back(mesh);
-    }
-    std::vector<std::size_t> removed;
-    for (auto const id : geometryPool.getIds())
-        if (!live.contains(id))
-            removed.push_back(id);
-    geometryPool.remove(removed);
-    geometryPool.add({added.data(), added.size()});
+    std::unordered_set<std::size_t> liveMeshIds;
+    std::vector<OptixGeometryPool::MeshDesc> addedMeshDesc;
+    std::vector<std::size_t> removedMeshIds;
 
-    // An index without a live mesh holds a default Impl. Indices are reused, so every sync rebuilds
-    // the table.
-    std::vector<Geometry::Impl> hostGeometries(context.getIndexLimit<Geometry>());
-    gases.assign(hostGeometries.size(), {});
     for (auto const &mesh : meshes) {
         auto const id = mesh->getContextId();
         auto const index = context.getIndex<Geometry>(id);
-        bool const prepare = table.geomSamplingMask[index];
-        if (prepare != geometryPool.hasAreaDistribution(id)) {
-            if (prepare)
-                geometryPool.addAreaDistribution(*mesh);
-            else
-                geometryPool.removeAreaDistribution(id);
+        bool const needsAreaDistribution = table.geomSamplingMask[index];
+
+        liveMeshIds.insert(id);
+        if (this->geometryPool.contains(id)) {
+            if (this->geometryPool.hasAreaDistribution(id) == needsAreaDistribution)
+                continue;
+            removedMeshIds.push_back(id);
         }
-        hostGeometries[index] = geometryPool.getImpl(id);
-        gases[index] = geometryPool.getGas(id);
+
+        addedMeshDesc.push_back({
+            .mesh = mesh,
+            .withAreaDistribution = needsAreaDistribution,
+        });
     }
 
-    geometries.copyFromHost({hostGeometries.data(), hostGeometries.size()}, deletionQueue);
+    for (auto const id : this->geometryPool.getIds())
+        if (!liveMeshIds.contains(id))
+            removedMeshIds.push_back(id);
+
+    this->geometryPool.remove(removedMeshIds);
+    this->geometryPool.add(addedMeshDesc);
+
+    std::vector<Geometry::Impl> hostGeometries(context.getIndexLimit<Geometry>());
+    this->gasHandles.assign(hostGeometries.size(), {});
+
+    for (auto const &mesh : meshes) {
+        auto const id = mesh->getContextId();
+        auto const index = context.getIndex<Geometry>(id);
+        hostGeometries[index] = geometryPool.getImpl(id);
+        this->gasHandles[index] = geometryPool.getGas(id);
+    }
+
+    this->geometries.copyFromHost(hostGeometries, deletionQueue);
 }
 
 void OptixContext::pImpl::buildTables() {
@@ -521,7 +522,7 @@ void OptixContext::pImpl::buildIas() {
         // Every geometry is a triangle mesh.
         instanceDescs.push_back({
             .primitiveIndex = static_cast<std::uint32_t>(index),
-            .gas = gases.at(primitive.geometryIndex),
+            .gas = gasHandles.at(primitive.geometryIndex),
             .sbtOffset = OptixSbt::getInstanceOffset(bsdfType, GeometryType::TriangleMesh),
             .transform = table.primTransforms[index],
             .visibility = visibility,
