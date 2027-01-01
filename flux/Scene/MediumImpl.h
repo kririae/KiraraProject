@@ -86,7 +86,7 @@ public:
     ///
     /// \pre \p u is uniform in \f$[0,1)\f$.
     [[nodiscard]] KIRA_HOST_DEVICE bool advance(float u) noexcept {
-        float tau{-std::log1p(-u)};
+        float tau{-std::log(1.0F - u)};
         while (numSteps_++ < maxSteps) {
             auto const &[tMax, sigmaMaj] = iter_.getSegment();
             float const tauToEnd{sigmaMaj * (tMax - t_)};
@@ -183,7 +183,7 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleHomogeneousFlight(
     Ray const &volumeRay, Spectrum const &pRgb, Vec2f const &u
 ) const noexcept {
     std::uint32_t const c{sampleDiscrete(pRgb, u.x())};
-    float const tau{-std::log1p(-u.y())};
+    float const tau{-std::log(1.0F - u.y())};
 
     float const sMax{volumeRay.maxDistance - volumeRay.minDistance};
     if (tau >= sigmaT[c] * sMax) {
