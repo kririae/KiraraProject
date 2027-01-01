@@ -51,3 +51,15 @@ id = "barcelona_pavilion"
 scene = "External/barcelona-pavilion/scene.toml"
 spp = 64
 modes = ["mk"]
+
+[[case]]
+id = "wdas_cloud"
+scene = "External/wdas-cloud/scene.toml"
+spp = 192
+modes = ["mk"]
+
+[[case]]
+id = "wdas_cloud_quarter"
+scene = "External/wdas-cloud-quarter/scene.toml"
+spp = 192
+modes = ["mk"]
