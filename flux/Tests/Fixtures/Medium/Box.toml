@@ -1,0 +1,27 @@
+[camera]
+position = [0.0, 0.0, 100.0]
+look_at = [0.0, 0.0, 0.0]
+fov = 0.01
+
+[film]
+resolution = [8, 8]
+
+[integrator]
+max_depth = 1024
+rr_depth = 1024
+
+[envmap]
+scale = 1.0
+
+[world_medium]
+sigma_t = [0.5, 2.0, 4.0]
+albedo = [0.0, 1.0, 0.0]
+g = 0.5
+density = { type = "box" }
+transform = [1.0, 0.0, 0.0, -0.5, 0.0, 1.0, 0.0, -0.5, 0.0, 0.0, 1.0, -0.5]
+
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/UnitSphere.ply"
+transform = [0.15, 0.0, 0.0, 0.3, 0.0, 0.15, 0.0, 0.0, 0.0, 0.0, 0.15, 0.0]
+bsdf = { type = "diffuse", R = 1.0 }

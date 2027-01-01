@@ -14,9 +14,9 @@ ctest --test-dir build/developer -L integration --output-on-failure
 ```
 
 Install `uv` before configuring CMake. By default, CTest checks the white
-sphere, texture filtering, ray visibility, distant lights and a render of zero
-samples against analytical values. OptiX requires a supported NVIDIA GPU. Add
-`-E '\.optix$'` to run Embree alone.
+sphere, texture filtering, ray visibility, distant lights, participating media
+and a render of zero samples against analytical values. OptiX requires a
+supported NVIDIA GPU. Add `-E '\.optix$'` to run Embree alone.
 
 Enable the comparisons against Mitsuba references:
 
