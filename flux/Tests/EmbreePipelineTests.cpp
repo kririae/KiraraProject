@@ -319,6 +319,30 @@ TEST(EmbreePipelineTests, RejectsANullContext) {
     EXPECT_THROW((void)flux::EmbreeHandler(flux::Ref<flux::Context>{}), std::invalid_argument);
 }
 
+TEST(EmbreePipelineTests, FlatteningPreservesTranslation) {
+    auto context = flux::Context::create();
+    flux::test::setActiveDefaults(*context);
+
+    kira::Properties meshProperties;
+    meshProperties.set(
+        "path", flux::u8string(std::filesystem::path(FLUX_TEST_FIXTURES_DIR) / "Triangle.obj")
+    );
+    auto mesh = context->create<flux::TriangleMesh>(meshProperties);
+    auto bsdf = context->create<flux::DiffuseBSDF>(kira::Properties{});
+    auto primitive = context->create<flux::Primitive>(primitiveProperties(*mesh, *bsdf));
+    primitive->setTransform(
+        {1.0F, 0.0F, 0.0F, 2.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F}
+    );
+
+    flux::EmbreeContext embree(*context);
+    embree.sync();
+    auto const scene = embree.getImpl(flux::LightSamplerType::Power);
+    auto const ray = flux::Ray{.origin = {2.25F, 0.25F, 1.0F}, .direction = {0.0F, 0.0F, -1.0F}};
+    flux::EmbreeContext::Hit hit{};
+    ASSERT_TRUE(scene.intersect(ray, hit, flux::RayVisibility::Secondary));
+    EXPECT_FLOAT_EQ(scene.makeSurfaceInteraction(ray, hit).geometricNormal.z(), 1.0F);
+}
+
 TEST(EmbreePipelineTests, RejectsAVisibleShaderEDF) {
     auto context = flux::Context::create();
     flux::test::setActiveDefaults(*context);
