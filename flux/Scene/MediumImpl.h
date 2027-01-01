@@ -206,13 +206,23 @@ Medium::Impl::ratioTracking(Grid const &grid, Ray const &volumeRay) const noexce
     // Ratio tracking from Novák, Selle, and Jarosz, "Residual Ratio Tracking for Estimating
     // Attenuation in Participating Media", ACM TOG (SIGGRAPH Asia 2014).
     Spectrum Tr{1.0F};
+    constexpr float rouletteThreshold{0.65F};
+    float const cutoff{sampler.get1D() * rouletteThreshold};
     while (collisionIter.advance(sampler.get1D())) {
         float const s{collisionIter.getDistance()};
         float const sigmaMaj{collisionIter.getSigmaMaj()};
         auto const d = grid.sample(accessor, trackingRay(s), sampler.get3D());
-        Tr = Tr * (1.0F - sigmaT * d / sigmaMaj);
+        Spectrum const sigmaN{Spectrum{sigmaMaj} - sigmaT * d};
+        Spectrum const ratio{sigmaN / sigmaMaj};
+        Tr = Tr * ratio;
+        if (Tr.hmax() <= cutoff)
+            return Spectrum{0.0F};
     }
 
+    // The loop keeps the ray with probability min(1, peak / rouletteThreshold).
+    float const peak{Tr.hmax()};
+    if (peak < rouletteThreshold)
+        return (Tr / peak) * rouletteThreshold;
     return Tr;
 }
 
