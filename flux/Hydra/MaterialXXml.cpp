@@ -338,15 +338,12 @@ void adaptUsdConnections(
             connection = {addAdapter(adapterType, connection), Tokens->out};
     };
 
-    auto const adaptNode = [&](SdfPath const &nodePath, HdMaterialNode2 &node) {
+    for (auto &[nodePath, node] : network.nodes) {
         auto const targetTranslated = translatedKinds.contains(nodePath);
         for (auto &[inputName, connections] : node.inputConnections)
             for (auto &connection : connections)
                 adaptConnection(connection, node, targetTranslated, inputName);
-    };
-
-    for (auto &[nodePath, node] : network.nodes)
-        adaptNode(nodePath, node);
+    }
 
     for (auto &[path, node] : pending)
         network.nodes.emplace(std::move(path), std::move(node));

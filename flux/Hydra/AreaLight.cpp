@@ -170,13 +170,6 @@ worldArea(flux::TriangleMesh const &mesh, std::array<float, 12> const &transform
     }
     return area;
 }
-
-template <typename T>
-[[nodiscard]] T getLightParam(
-    HdSceneDelegate &sceneDelegate, SdfPath const &id, TfToken const &token, T const &fallback
-) {
-    return sceneDelegate.GetLightParamValue(id, token).GetWithDefault(fallback);
-}
 } // namespace
 
 HdFLuxAreaLight::HdFLuxAreaLight(SdfPath const &id, TfToken const &type) : HdLight(id) {
@@ -213,7 +206,8 @@ void HdFLuxAreaLight::Sync(
         auto const rayVisibility = HdFLuxGetLightRayVisibility(*sceneDelegate, id);
         auto const transform = sceneDelegate->GetTransform(id);
         auto const radiance = HdFLuxComputeLightEmission(*sceneDelegate, id);
-        auto const normalize = getLightParam(*sceneDelegate, id, HdLightTokens->normalize, false);
+        auto const normalize =
+            sceneDelegate->GetLightParamValue(id, HdLightTokens->normalize).GetWithDefault(false);
 
         auto const count = instanceTransforms_.size();
         truncateInstances(*context, count);
@@ -259,7 +253,7 @@ void HdFLuxAreaLight::truncateInstances(flux::Context &context, std::size_t coun
 
 HdFLuxAreaLight::ShapeSpec HdFLuxAreaLight::getShapeSpec(HdSceneDelegate &sceneDelegate) const {
     auto const get = [&](TfToken const &token, float fallback) {
-        return std::abs(getLightParam(sceneDelegate, GetId(), token, fallback));
+        return std::abs(sceneDelegate.GetLightParamValue(GetId(), token).GetWithDefault(fallback));
     };
     return std::visit(
         kira::Overload{
