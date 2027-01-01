@@ -9,6 +9,7 @@
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTableData.h"
 #include "flux/Scene/TriangleMesh.h"
+#include "flux/Shading/EDF.h"
 
 namespace {
 using Transform = std::array<float, 12>;
@@ -45,6 +46,7 @@ makePrimitive(flux::Context &context, flux::Ref<flux::TriangleMesh const> const 
 void expectSameTables(flux::SceneTableData const &actual, flux::SceneTableData const &expected) {
     ASSERT_EQ(actual.primitives.size(), expected.primitives.size());
     ASSERT_EQ(actual.primRayVisibility, expected.primRayVisibility);
+    EXPECT_EQ(actual.geomSamplingMask, expected.geomSamplingMask);
     for (std::size_t index = 0; index < actual.primitives.size(); ++index) {
         if (!flux::any(actual.primRayVisibility[index]))
             continue;
@@ -67,6 +69,7 @@ TEST(SceneTableTests, BuildsEmptyTablesFromAnEmptyContext) {
     EXPECT_TRUE(table.primitives.empty());
     EXPECT_TRUE(table.primTransforms.empty());
     EXPECT_TRUE(table.primRayVisibility.empty());
+    EXPECT_TRUE(table.geomSamplingMask.empty());
     EXPECT_TRUE(table.bsdfs.empty());
     EXPECT_TRUE(table.edfs.empty());
 }
@@ -102,7 +105,7 @@ TEST(SceneTableTests, TakesGeometryIndicesFromTheContext) {
     auto context = flux::Context::create();
     auto const unused = context->create<flux::TriangleMesh>(triangle());
     auto const used = context->create<flux::TriangleMesh>(triangle());
-    (void)makePrimitive(*context, used);
+    auto const primitive = makePrimitive(*context, used);
 
     auto table = flux::SceneTableData{};
     table.build(*context);
@@ -113,6 +116,13 @@ TEST(SceneTableTests, TakesGeometryIndicesFromTheContext) {
     EXPECT_NE(unusedIndex, usedIndex);
     ASSERT_EQ(table.primitives.size(), 1);
     EXPECT_EQ(table.primitives[0].geometryIndex, usedIndex);
+    EXPECT_FALSE(table.geomSamplingMask.at(unusedIndex));
+    EXPECT_FALSE(table.geomSamplingMask.at(usedIndex));
+
+    primitive->setEDF(context->create<flux::ConstantEDF>(kira::Properties{}));
+    table.build(*context);
+    EXPECT_FALSE(table.geomSamplingMask.at(unusedIndex));
+    EXPECT_TRUE(table.geomSamplingMask.at(usedIndex));
 }
 
 TEST(SceneTableTests, RebuildingMatchesABuildFromScratch) {

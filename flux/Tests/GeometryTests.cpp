@@ -163,10 +163,13 @@ TEST(GeometryTests, SamplesTriangleMeshesByGeometrySpaceArea) {
     auto context = flux::Context::create();
     auto mesh = context->create<flux::TriangleMesh>(triangleProperties("Polygons.ply"));
     EXPECT_EQ(mesh->getSurfaceArea(), 7.0F);
+    EXPECT_FALSE(mesh->getImpl().hasAreaDistribution());
     auto const distribution = mesh->computeAreaDistribution();
     auto const view = mesh->makeImpl(distribution);
+    ASSERT_TRUE(view.hasAreaDistribution());
     auto const sample = view.sample({0.25F, 0.5F});
     EXPECT_EQ(sample.pdf, 1.0F / 7.0F);
+    EXPECT_EQ(view.pdf(sample.elementIndex), sample.pdf);
 }
 
 TEST(GeometryTests, SelectsEachTriangleWithTheProbabilityOfItsDensity) {
@@ -210,6 +213,16 @@ TEST(GeometryTests, ReportsZeroDensityForAZeroAreaTriangle) {
 
     EXPECT_FLOAT_EQ(view.pdf(0), 2.0F);
     EXPECT_FLOAT_EQ(view.pdf(1), 0.0F);
+
+    auto const degenerate = context->create<flux::TriangleMesh>(flux::TriangleMesh::Data{
+        .vertices = mesh->getData().vertices,
+        .triangles = sharedBuffer(flux::Vec3u{3, 4, 5}),
+    });
+    auto const zeroDistribution = degenerate->computeAreaDistribution();
+    auto const zeroArea = degenerate->makeImpl(zeroDistribution);
+    ASSERT_TRUE(zeroArea.hasAreaDistribution());
+    EXPECT_FLOAT_EQ(zeroArea.sample({0.25F, 0.5F}).pdf, 0.0F);
+    EXPECT_FLOAT_EQ(zeroArea.pdf(0), 0.0F);
 }
 
 TEST(GeometryTests, ReportsTheQuantizedTriangleSelectionDensity) {

@@ -1407,6 +1407,13 @@ TEST(OptixFuzzUpdateTests, FollowsAHydraStyleEditSequence) {
     rig.setRadiance(base.lamp, Spectrum{8.0F, 6.0F, 2.0F});
     next("change the radiance", true);
 
+    auto const lit = previous;
+    rig.setRadiance(base.lamp, Spectrum{0.0F});
+    next("turn off emission", true);
+    rig.setRadiance(base.lamp, Spectrum{8.0F, 6.0F, 2.0F});
+    next("restore emission", true);
+    EXPECT_TRUE(previous == lit);
+
     auto const beforeHide = previous;
     rig.setVisible(base.occluder, false);
     next("hide", true);

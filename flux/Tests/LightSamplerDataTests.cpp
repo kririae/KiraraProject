@@ -144,10 +144,12 @@ TEST(LightSamplerDataTests, KeepsEmitterIndicesWhenAnEmitterIsHidden) {
     auto context = flux::Context::create();
     auto const mesh = context->create<flux::TriangleMesh>(triangle());
     auto const edf = makeEDF(*context, {1.0F, 1.0F, 1.0F});
-    makePrimitive(*context, mesh, edf)->setRayVisibility(flux::RayVisibility::Secondary);
+    auto const first = makePrimitive(*context, mesh, edf);
+    first->setRayVisibility(flux::RayVisibility::Secondary);
     makePrimitive(*context, mesh, edf)->setRayVisibility(flux::RayVisibility::Camera);
     makePrimitive(*context, mesh, edf)->setRayVisibility(flux::RayVisibility::None);
-    makePrimitive(*context, mesh, edf)->setTransform(scaled(flux::Vec3f{1.0F, 1.0F, 4.0F}));
+    auto const last = makePrimitive(*context, mesh, edf);
+    last->setTransform(scaled(flux::Vec3f{1.0F, 1.0F, 4.0F}));
 
     auto scene = flux::SceneTableData{};
     scene.build(*context);
@@ -170,6 +172,16 @@ TEST(LightSamplerDataTests, KeepsEmitterIndicesWhenAnEmitterIsHidden) {
     EXPECT_FLOAT_EQ(table.lights.primVolumeScales[1], 0.0F);
     EXPECT_FLOAT_EQ(table.lights.primVolumeScales[2], 0.0F);
     EXPECT_FLOAT_EQ(table.lights.primVolumeScales[3], 4.0F);
+
+    auto const geometryIndex = context->getIndex<flux::Geometry>(mesh->getContextId());
+    ASSERT_LT(geometryIndex, scene.geomSamplingMask.size());
+    EXPECT_TRUE(scene.geomSamplingMask[geometryIndex]);
+    last->setRayVisibility(flux::RayVisibility::None);
+    scene.build(*context);
+    EXPECT_TRUE(scene.geomSamplingMask[geometryIndex]);
+    first->setRayVisibility(flux::RayVisibility::Camera);
+    scene.build(*context);
+    EXPECT_FALSE(scene.geomSamplingMask[geometryIndex]);
 }
 
 TEST(LightSamplerDataTests, RebuildingMatchesABuildFromScratch) {
