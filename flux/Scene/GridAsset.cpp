@@ -33,6 +33,7 @@ GridAsset::GridAsset(nanovdb::HostBuffer buffer)
 Ref<GridAsset const> GridAssetPool::getOrCreate(GridAssetSpec const &spec) {
     return assets_.acquire(spec, [&] {
         auto handle = readNanoVDB(spec.resolvedPath, spec.gridName, fileSystem_);
+        // TODO: Consider fusing the leaf scans for GridStats and brick majorants.
         if (auto *const floatGrid = handle.grid<float>())
             nanovdb::tools::updateGridStats(floatGrid, nanovdb::tools::StatsMode::MinMax);
         else

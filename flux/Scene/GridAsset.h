@@ -46,6 +46,11 @@ public:
         return function(*buffer_.data<nanovdb::Vec3fGrid const>());
     }
 
+    /// \brief Returns the active voxel bounds expanded by one voxel on each side.
+    [[nodiscard]] nanovdb::CoordBBox getPaddedBounds() const {
+        return dispatch([](auto const &grid) { return grid.indexBBox().expandBy(1); });
+    }
+
 private:
     explicit GridAsset(nanovdb::HostBuffer buffer);
 
