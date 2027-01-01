@@ -56,6 +56,24 @@ if(KRR_BUILD_KIRARA_DANCE)
 endif()
 
 # ----------------------------------------------------------
+# Compiler
+# ----------------------------------------------------------
+if(KRR_BUILD_FLUX
+   AND NOT KRR_BUILD_FLUX_HYDRA
+   AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux"
+   AND NOT DEFINED CMAKE_C_COMPILER
+   AND NOT DEFINED CMAKE_CXX_COMPILER
+   AND NOT DEFINED ENV{CC}
+   AND NOT DEFINED ENV{CXX})
+    set(CMAKE_C_COMPILER
+        clang
+        CACHE STRING "C compiler")
+    set(CMAKE_CXX_COMPILER
+        clang++
+        CACHE STRING "C++ compiler")
+endif()
+
+# ----------------------------------------------------------
 # project begin
 # ----------------------------------------------------------
 project(kirara LANGUAGES C CXX)
