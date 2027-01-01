@@ -10,7 +10,7 @@
 #include "flux/Scene/VolumeImpl.h"
 
 namespace flux {
-/// \brief A part of a ray on which one majorant bounds the extinction.
+/// \brief A part of a ray with one majorant.
 ///
 /// It starts where the previous one ends.
 struct MajorantSegment {
@@ -27,7 +27,7 @@ public:
     MajorantIterator(MajorantGrid const &grid, Ray const &ray, float sigmaT) noexcept
         : grid_(grid), ray_(grid.toBrickSpace(ray)), sigmaT_(sigmaT),
           segment_{.tMax = ray.minDistance} {
-        float const margin{1.0F / static_cast<float>(4 << grid.log2BrickWidth)};
+        float const margin{1.0F / static_cast<float>(64 << grid.log2BrickWidth)};
         for (int axis{0}; axis < 3; ++axis) {
             float const slope{avoidZero(ray_.direction[axis])};
             bool const forward{slope > 0.0F};
