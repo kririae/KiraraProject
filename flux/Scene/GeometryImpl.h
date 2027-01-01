@@ -26,14 +26,6 @@ public:
         });
     }
 
-    [[nodiscard]] KIRA_HOST_DEVICE Vec3f interpolateShadingNormal(
-        PreliminaryIntersection const &preliminary, Vec3f const &geometricNormal
-    ) const noexcept {
-        return dispatch([&](auto const &geometry) {
-            return geometry.interpolateShadingNormal(preliminary, geometricNormal);
-        });
-    }
-
     [[nodiscard]] KIRA_HOST_DEVICE bool hasAreaDistribution() const noexcept {
         return dispatch([](auto const &geometry) { return geometry.hasAreaDistribution(); });
     }

@@ -310,7 +310,6 @@ bool EmbreeContext::Impl::intersect(
                 .coordinates = {rayHit.hit.u, rayHit.hit.v},
                 .elementIndex = rayHit.hit.primID,
             },
-        .geometricNormal = {rayHit.hit.Ng_x, rayHit.hit.Ng_y, rayHit.hit.Ng_z},
         .primitiveIndex = rayHit.hit.instID[0],
     };
     return true;
@@ -330,22 +329,20 @@ EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) cons
     auto const &primitive = table.getPrimitive(hit.primitiveIndex);
     auto const &geometry = table.getGeometry(primitive.geometryIndex);
     auto const geomIntr = geometry.computeInteraction(hit.preliminary);
-    auto const shadingNormal =
-        geometry.interpolateShadingNormal(hit.preliminary, hit.geometricNormal);
     auto const &normalTransform = normalTransforms[hit.primitiveIndex];
     // A parameterization gradient maps a position offset to a uv offset, so it is a covector
     // and transforms by the inverse transpose, exactly like a normal.
     auto const uvGradU = transformVec(normalTransform.data(), geomIntr.uvGradU);
     auto const uvGradV = transformVec(normalTransform.data(), geomIntr.uvGradV);
     auto const geometricNormal =
-        transformVec(normalTransform.data(), hit.geometricNormal).normalize();
+        transformVec(normalTransform.data(), geomIntr.geometricNormal).normalize();
+    auto const shadingNormal =
+        transformVec(normalTransform.data(), geomIntr.shadingNormal).normalize();
     return {
         .position = ray(hit.preliminary.distance),
         .distance = hit.preliminary.distance,
         .geometricNormal = geometricNormal,
-        .shadingNormal = faceForward(
-            transformVec(normalTransform.data(), shadingNormal).normalize(), geometricNormal
-        ),
+        .shadingNormal = faceForward(shadingNormal, geometricNormal),
         .uv = geomIntr.uv,
         .uvGradU = uvGradU,
         .uvGradV = uvGradV,

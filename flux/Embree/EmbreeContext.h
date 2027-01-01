@@ -36,9 +36,6 @@ public:
         /// Geometry-space intersection data.
         PreliminaryIntersection preliminary;
 
-        /// Unnormalized geometry-space normal reported by Embree.
-        Vec3f geometricNormal;
-
         /// Primitive index assigned by Context.
         std::uint32_t primitiveIndex;
     };
