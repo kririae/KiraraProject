@@ -25,6 +25,12 @@ public:
         mMax.vector.maxComponent(other.max());
     }
 };
+
+/// \brief Computes the statistics of a grid unless its file holds them.
+template <typename T> void addMissingStats(nanovdb::NanoGrid<T> &grid) {
+    if (!grid.hasBBox() || !grid.hasMinMax())
+        nanovdb::tools::updateGridStats(&grid, nanovdb::tools::StatsMode::MinMax);
+}
 } // namespace
 
 GridAsset::GridAsset(nanovdb::HostBuffer buffer)
@@ -35,9 +41,9 @@ Ref<GridAsset const> GridAssetPool::getOrCreate(GridAssetSpec const &spec) {
         auto handle = readNanoVDB(spec.resolvedPath, spec.gridName, fileSystem_);
         // TODO: Consider fusing the leaf scans for GridStats and brick majorants.
         if (auto *const floatGrid = handle.grid<float>())
-            nanovdb::tools::updateGridStats(floatGrid, nanovdb::tools::StatsMode::MinMax);
+            addMissingStats(*floatGrid);
         else if (auto *const fp8Grid = handle.grid<nanovdb::Fp8>())
-            nanovdb::tools::updateGridStats(fp8Grid, nanovdb::tools::StatsMode::MinMax);
+            addMissingStats(*fp8Grid);
         else
             nanovdb::tools::GridStats<nanovdb::Vec3fGrid, ChannelExtrema>{}.update(
                 *handle.grid<nanovdb::Vec3f>()
