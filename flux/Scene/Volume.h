@@ -126,8 +126,7 @@ private:
 template <typename T> struct GridVolume::Impl {
     using Value = std::conditional_t<std::is_same_v<T, float>, float, Spectrum>;
 
-    /// Remembers the upper internal node of the last lookup.
-    using Accessor = nanovdb::ReadAccessor<T, 2>;
+    using Accessor = nanovdb::ReadAccessor<T, 1, 2>;
 
     nanovdb::NanoGrid<T> const *grid{};
 
