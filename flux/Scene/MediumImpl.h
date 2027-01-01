@@ -20,10 +20,10 @@ struct MajorantSegment {
 /// \brief Iterates over the segments of a ray through a majorant grid.
 class MajorantIterator {
 public:
-    /// \param sigmaT Extinction for a density of one.
+    /// \param sigmaT Largest extinction of a channel, for a density of one.
     /// \pre \p ray is in the space of the grid, and inside its bounds.
     KIRA_HOST_DEVICE
-    MajorantIterator(MajorantGrid const &grid, Ray const &ray, Spectrum const &sigmaT) noexcept
+    MajorantIterator(MajorantGrid const &grid, Ray const &ray, float sigmaT) noexcept
         : grid_(grid), ray_(ray), sigmaT_(sigmaT),
           segment_{.tMin = ray.minDistance, .tMax = ray.minDistance} {}
 
@@ -37,7 +37,7 @@ public:
         segment_ = {
             .tMin = t,
             .tMax = ray_.maxDistance,
-            .sigmaMaj = (sigmaT_ * grid_.getMajorant(brick)).hmax(),
+            .sigmaMaj = sigmaT_ * grid_.getMajorant(brick),
         };
         return grid_.getTraversalBounds(brick).intersect(
             ray_.origin, ray_.direction, segment_.tMin, segment_.tMax
@@ -52,7 +52,7 @@ public:
 private:
     MajorantGrid grid_;
     Ray ray_;
-    Spectrum sigmaT_;
+    float sigmaT_;
     MajorantSegment segment_;
 };
 
@@ -197,7 +197,7 @@ KIRA_HOST_DEVICE Spectrum
 Medium::Impl::ratioTracking(Grid const &grid, Ray const &volumeRay) const noexcept {
     auto const accessor = grid.getAccessor();
     Ray const trackingRay{detail::makeTrackingRay(volumeRay)};
-    CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT}};
+    CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT.hmax()}};
     auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(
         volumeRay.origin.x(), volumeRay.origin.y(), volumeRay.origin.z(), //
         volumeRay.direction.x(), volumeRay.direction.y(), volumeRay.direction.z()
@@ -232,7 +232,7 @@ KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::spectralTracking(
 ) const noexcept {
     auto const accessor = grid.getAccessor();
     Ray const trackingRay{detail::makeTrackingRay(volumeRay)};
-    CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT}};
+    CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT.hmax()}};
     auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(u.x(), u.y()));
 
     // Spectral tracking with history-aware probabilities from Kutz, Habel, Li, and Novák,

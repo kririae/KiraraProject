@@ -17,21 +17,17 @@ class GridAsset;
 
 /// \brief An upper bound on the values of a grid in each brick of voxels.
 ///
-/// A bound covers its brick and one voxel past each face.
+/// A bound covers every channel, in its brick and one voxel past each face.
 struct MajorantGrid {
     int log2BrickWidth{};
     std::array<int, 3> minBrick{};
     std::array<int, 3> brickCount{};
 
-    /// One array per channel, with X varying fastest.
+    /// The bound of each brick, with X varying fastest.
     ///
-    /// For an empty brick, the first array holds -n, where n is the side in bricks of an empty cube
-    /// that contains it. n is a power of two, and the cube starts at a multiple of n from
-    /// \c minBrick.
+    /// An empty brick holds -n, where n is the side in bricks of an empty cube that contains it. n
+    /// is a power of two, and the cube starts at a multiple of n from \c minBrick.
     float const *values{};
-
-    /// Offset in floats to the next channel, zero for a scalar grid.
-    std::size_t channelStride{};
 
 public:
     /// \brief Returns the index of \p brick in \c values.
@@ -51,13 +47,8 @@ public:
         return brick;
     }
 
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
-    getMajorant(nanovdb::Coord const &brick) const noexcept {
-        auto const *entry = values + getIndex(brick);
-        float const first{std::max(0.0F, entry[0])};
-        if (channelStride == 0)
-            return Spectrum{first};
-        return {first, entry[channelStride], entry[2 * channelStride]};
+    [[nodiscard]] KIRA_HOST_DEVICE float getMajorant(nanovdb::Coord const &brick) const noexcept {
+        return std::max(0.0F, values[getIndex(brick)]);
     }
 
     /// \brief Returns a box around \p brick in which its majorant holds.
@@ -84,7 +75,6 @@ struct MajorantGridData {
     std::array<int, 3> minBrick{};
     std::array<int, 3> brickCount{};
     std::vector<float> values;
-    std::size_t channelStride{};
 };
 
 [[nodiscard]] MajorantGridData buildMajorantGrid(GridAsset const &asset, int log2BrickWidth);

@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <type_traits>
 #include <utility>
 
 #include "flux/Scene/GridAsset.h"
@@ -17,15 +16,19 @@ using nanovdb::CoordBBox;
 
 template <typename T> using Accessor = nanovdb::ReadAccessor<T, 2>;
 
+[[nodiscard]] float maxChannel(float value) { return value; }
+[[nodiscard]] float maxChannel(nanovdb::Vec3f const &value) { return value.max(); }
+
 /// \pre \p voxels spans the leaf along Z.
-[[nodiscard]] float maxFullRows(nanovdb::NanoLeaf<float> const &leaf, CoordBBox const &voxels) {
-    constexpr int width{nanovdb::NanoLeaf<float>::DIM};
+template <typename T>
+[[nodiscard]] float maxFullRows(nanovdb::NanoLeaf<T> const &leaf, CoordBBox const &voxels) {
+    constexpr int width{nanovdb::NanoLeaf<T>::DIM};
     std::array<float, width> maxima{};
     for (int x{voxels.min()[0]}; x <= voxels.max()[0]; ++x) {
         for (int y{voxels.min()[1]}; y <= voxels.max()[1]; ++y) {
             auto const offset = leaf.CoordToOffset({x, y, voxels.min()[2]});
             for (int i{0}; i < width; ++i)
-                maxima[i] = std::max(maxima[i], leaf.getValue(offset + i));
+                maxima[i] = std::max(maxima[i], maxChannel(leaf.getValue(offset + i)));
         }
     }
     return *std::max_element(maxima.begin(), maxima.end());
@@ -33,42 +36,36 @@ template <typename T> using Accessor = nanovdb::ReadAccessor<T, 2>;
 
 /// \pre \p voxels is inside \p leaf.
 template <typename T>
-[[nodiscard]] nanovdb::Vec3f
-computeMajorant(nanovdb::NanoLeaf<T> const &leaf, CoordBBox const &voxels) {
+[[nodiscard]] float computeMajorant(nanovdb::NanoLeaf<T> const &leaf, CoordBBox const &voxels) {
     int const rowLength{voxels.dim()[2]};
-    if constexpr (std::is_same_v<T, float>) {
-        if (rowLength == nanovdb::NanoLeaf<T>::DIM)
-            return nanovdb::Vec3f{maxFullRows(leaf, voxels)};
-    }
+    if (rowLength == nanovdb::NanoLeaf<T>::DIM)
+        return maxFullRows(leaf, voxels);
 
-    T majorant{0.0F};
+    float majorant{0.0F};
     for (int x{voxels.min()[0]}; x <= voxels.max()[0]; ++x) {
         for (int y{voxels.min()[1]}; y <= voxels.max()[1]; ++y) {
             auto const offset = leaf.CoordToOffset({x, y, voxels.min()[2]});
             for (int i{0}; i < rowLength; ++i)
-                if constexpr (std::is_same_v<T, float>)
-                    majorant = std::max(majorant, leaf.getValue(offset + i));
-                else
-                    majorant.maxComponent(leaf.getValue(offset + i));
+                majorant = std::max(majorant, maxChannel(leaf.getValue(offset + i)));
         }
     }
-    return nanovdb::Vec3f{majorant};
+    return majorant;
 }
 
 template <typename T>
-[[nodiscard]] nanovdb::Vec3f computeMajorant(Accessor<T> const &accessor, CoordBBox const &voxels) {
+[[nodiscard]] float computeMajorant(Accessor<T> const &accessor, CoordBBox const &voxels) {
     using Leaf = nanovdb::NanoLeaf<T>;
 
-    nanovdb::Vec3f majorant{0.0F};
+    float majorant{0.0F};
     CoordBBox const leaves{voxels.min() >> Leaf::LOG2DIM, voxels.max() >> Leaf::LOG2DIM};
     for (auto const &index : leaves) {
         auto leafVoxels = CoordBBox::createCube(index << Leaf::LOG2DIM, Leaf::DIM);
         if (auto const *leaf = accessor.probeLeaf(leafVoxels.min())) {
             leafVoxels.intersect(voxels);
-            majorant.maxComponent(computeMajorant(*leaf, leafVoxels));
+            majorant = std::max(majorant, computeMajorant(*leaf, leafVoxels));
         } else {
             // A tile or the background, with one value for all the voxels.
-            majorant.maxComponent(nanovdb::Vec3f{accessor.getValue(leafVoxels.min())});
+            majorant = std::max(majorant, maxChannel(accessor.getValue(leafVoxels.min())));
         }
     }
 
@@ -122,22 +119,15 @@ buildMajorantGrid(nanovdb::NanoGrid<T> const &grid, CoordBBox const &voxels, int
         .minBrick = {origin[0], origin[1], origin[2]},
         .brickCount = {size[0], size[1], size[2]},
     };
-    constexpr int channels{std::is_same_v<T, float> ? 1 : 3};
-    auto const numBricks = static_cast<std::size_t>(bricks.volume());
-    std::vector<float> values(numBricks * channels);
+    std::vector<float> values(static_cast<std::size_t>(bricks.volume()));
 
     tbb::parallel_for(bricks, [&](CoordBBox const &range) {
         Accessor<T> const accessor{grid};
         for (auto const &brick : range) {
             auto const brickVoxels =
                 CoordBBox::createCube(brick << log2BrickWidth, 1 << log2BrickWidth);
-            auto const majorant = computeMajorant<T>(accessor, brickVoxels.expandBy(1));
-            auto const index = layout.getIndex(brick);
-            values[index] = majorant.max() > 0.0F ? majorant[0] : -1.0F;
-            if constexpr (channels == 3) {
-                values[index + numBricks] = majorant[1];
-                values[index + 2 * numBricks] = majorant[2];
-            }
+            float const majorant{computeMajorant<T>(accessor, brickVoxels.expandBy(1))};
+            values[layout.getIndex(brick)] = majorant > 0.0F ? majorant : -1.0F;
         }
     });
 
@@ -147,7 +137,6 @@ buildMajorantGrid(nanovdb::NanoGrid<T> const &grid, CoordBBox const &voxels, int
         .minBrick = layout.minBrick,
         .brickCount = layout.brickCount,
         .values = std::move(values),
-        .channelStride = channels == 1 ? 0 : numBricks,
     };
 }
 } // namespace
@@ -164,7 +153,6 @@ MajorantGrid makeMajorantGrid(MajorantGridData const &data, float const *values)
         .minBrick = data.minBrick,
         .brickCount = data.brickCount,
         .values = values,
-        .channelStride = data.channelStride,
     };
 }
 } // namespace flux
