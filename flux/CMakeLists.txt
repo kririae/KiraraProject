@@ -151,6 +151,7 @@ add_library(
     Scene/GridAsset.cpp
     Scene/Light.cpp
     Scene/LightSamplerData.cpp
+    Scene/MajorantGrid.cpp
     Scene/Medium.cpp
     Scene/Primitive.cpp
     Scene/RenderObject.cpp
