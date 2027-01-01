@@ -25,6 +25,8 @@
 // so the fresh side loads its own images with the same pixels.
 
 #include <gtest/gtest.h>
+#include <nanovdb/io/IO.h>
+#include <nanovdb/tools/CreateNanoGrid.h>
 
 #include <Eigen/Geometry>
 #include <algorithm>
@@ -61,9 +63,11 @@
 #include "flux/Scene/EnvMapLight.h"
 #include "flux/Scene/Geometry.h"
 #include "flux/Scene/Light.h"
+#include "flux/Scene/Medium.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/Texture.h"
 #include "flux/Scene/TriangleMesh.h"
+#include "flux/Scene/Volume.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
 #include "kira/Anyhow.h"
@@ -116,6 +120,8 @@ enum class Kind : std::uint8_t {
     Sampler,
     ImageTexture,
     ConstantTexture,
+    Medium,
+    Volume,
 };
 
 /// Returns a row-major affine transform: rotation about Z, scale, optional flip about X, and
@@ -210,6 +216,14 @@ struct Spec {
         Spectrum intensity;
     };
 
+    /// An empty path selects a constant volume.
+    struct Medium {
+        float sigmaT{};
+        std::string densityPath;
+        std::string albedoPath;
+        Xf transform{};
+    };
+
     struct Integrator {
         std::uint32_t maxDepth{4};
         bool reorder{false};
@@ -218,7 +232,7 @@ struct Spec {
     /// Context IDs of the objects of a built scene, by model key.
     struct Ids {
         std::map<int, std::size_t> prims, meshes, bsdfs, edfs;
-        std::optional<std::size_t> point, env;
+        std::optional<std::size_t> point, env, medium;
         std::size_t integrator{}, sampler{};
     };
 
@@ -232,6 +246,7 @@ struct Spec {
 
     /// The active environment map, or nothing.
     std::optional<Env> env;
+    std::optional<Medium> medium;
     Integrator integrator;
     bool sobol{false};
     int nextKey{0};
@@ -374,6 +389,25 @@ createPoint(flux::Context &context, Spec::Point const &point) {
     return light;
 }
 
+[[nodiscard]] flux::Ref<flux::Volume const>
+createVolume(flux::Context &context, std::string const &path) {
+    if (path.empty())
+        return context.create<flux::ConstantVolume>(Spectrum{0.5F});
+    kira::Properties props;
+    props.set("path", path);
+    return context.create<flux::GridVolume>(props);
+}
+
+[[nodiscard]] flux::Ref<flux::Medium>
+createMedium(flux::Context &context, Spec::Medium const &medium) {
+    auto object = context.create<flux::Medium>(kira::Properties{});
+    object->setSigmaT(Spectrum{medium.sigmaT});
+    object->setDensity(createVolume(context, medium.densityPath));
+    object->setAlbedo(createVolume(context, medium.albedoPath));
+    object->setTransform(medium.transform);
+    return object;
+}
+
 [[nodiscard]] flux::Ref<flux::PathIntegrator>
 createIntegrator(flux::Context &context, Spec::Integrator const &integrator) {
     kira::Properties props;
@@ -421,6 +455,11 @@ Spec::Ids Spec::build(flux::Context &context) const {
         auto map = createEnv(context, *env);
         ids.env = map->getContextId();
         context.setActiveEnvMap(map);
+    }
+    if (medium) {
+        auto object = createMedium(context, *medium);
+        ids.medium = object->getContextId();
+        context.setWorldMedium(object);
     }
     return ids;
 }
@@ -781,6 +820,34 @@ public:
         model.env.reset();
     }
 
+    void setMedium(std::optional<Spec::Medium> const &medium) {
+        if (!medium) {
+            note("drop the medium");
+            context->setWorldMedium({});
+            ids.medium.reset();
+        } else {
+            note(
+                "set the medium to sigma_t {:.2f} density '{}' albedo '{}' at {}", medium->sigmaT,
+                medium->densityPath, medium->albedoPath, text(medium->transform)
+            );
+            if (ids.medium) {
+                auto const object = context->get<flux::Medium>(*ids.medium);
+                object->setSigmaT(Spectrum{medium->sigmaT});
+                if (medium->densityPath != model.medium->densityPath)
+                    object->setDensity(createVolume(*context, medium->densityPath));
+                if (medium->albedoPath != model.medium->albedoPath)
+                    object->setAlbedo(createVolume(*context, medium->albedoPath));
+                object->setTransform(medium->transform);
+            } else {
+                auto const object = createMedium(*context, *medium);
+                ids.medium = enroll(Kind::Medium, *object);
+                context->setWorldMedium(object);
+            }
+            trackVolumes();
+        }
+        model.medium = medium;
+    }
+
     void switchIntegrator(Spec::Integrator const &integrator, bool removeOld) {
         note(
             "switch the integrator to depth {} reorder {}{}", integrator.maxDepth,
@@ -900,9 +967,12 @@ private:
             kinds[*ids.point] = Kind::Point;
         if (ids.env)
             kinds[*ids.env] = Kind::Env;
+        if (ids.medium)
+            kinds[*ids.medium] = Kind::Medium;
         kinds[ids.integrator] = Kind::Integrator;
         kinds[ids.sampler] = Kind::Sampler;
         trackTextures();
+        trackVolumes();
     }
 
     /// Records the kind of \p object, and of the image textures created with it, and returns
@@ -919,6 +989,12 @@ private:
             kinds.try_emplace(texture->getContextId(), Kind::ImageTexture);
         for (auto const &texture : context->getObjects<flux::ConstantTexture>())
             kinds.try_emplace(texture->getContextId(), Kind::ConstantTexture);
+    }
+
+    /// Records every volume that has no kind yet. A medium creates its own.
+    void trackVolumes() {
+        for (auto const &volume : context->getObjects<flux::Volume>())
+            kinds.try_emplace(volume->getContextId(), Kind::Volume);
     }
 
     /// Forgets the keys that the model collected.
@@ -1018,7 +1094,9 @@ private:
                 case Kind::Point:
                 case Kind::Env:
                 case Kind::Integrator:
-                case Kind::Sampler: return std::nullopt;
+                case Kind::Sampler:
+                case Kind::Medium:
+                case Kind::Volume: return std::nullopt;
                 }
                 return std::nullopt;
             }();
@@ -1582,6 +1660,92 @@ TEST(OptixFuzzUpdateTests, FollowsEveryInputOfTheEnvironmentDistribution) {
     }
     rig.retextureEnv(image);
     (void)rig.frame();
+    EXPECT_TRUE(rig.ok);
+}
+
+namespace {
+/// Writes a grid of 3x3x3 leaves, whose values are 0.75 inside each leaf of parity \p parity and
+/// 0.25 elsewhere. Returns its path.
+[[nodiscard]] std::string writeCheckerGrid(int parity) {
+    nanovdb::tools::build::Grid<float> grid{0.0F};
+    auto accessor = grid.getAccessor();
+    for (auto const &voxel : nanovdb::CoordBBox::createCube(0, 23))
+        accessor.setValue(voxel, 0.25F);
+    for (auto const &leaf : nanovdb::CoordBBox::createCube(0, 2))
+        if ((leaf[0] + leaf[1] + leaf[2]) % 2 == parity)
+            // The bricks of the other parity keep a majorant of 0.25.
+            for (auto const &voxel : nanovdb::CoordBBox::createCube((leaf << 3).offsetBy(1), 6))
+                accessor.setValue(voxel, 0.75F);
+    grid.setName("density");
+
+    std::filesystem::path const directory{FLUX_TEST_OUTPUT_DIR};
+    std::filesystem::create_directories(directory);
+    auto path = flux::u8string(directory / std::format("Checker{}.nvdb", parity));
+    nanovdb::io::writeGrid(path, nanovdb::tools::createNanoGrid(grid));
+    return path;
+}
+} // namespace
+
+TEST(OptixFuzzUpdateTests, FollowsEveryInputOfTheMajorantGrid) {
+    if (skipWithoutCuda())
+        GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
+
+    auto const getLog2BrickWidth = [](Rig const &rig) {
+        return rig.context->getWorldMedium()->computeLog2BrickWidth();
+    };
+
+    Spec::Medium medium{
+        .sigmaT = 2.0F,
+        .densityPath = writeCheckerGrid(0),
+        .transform = makeTransform(0.05F, 0.3F, false, {-0.2F, -0.4F, 0.1F}),
+    };
+    Rig rig(makeBase().spec);
+    auto const vacuum = rig.frame();
+    rig.setMedium(medium);
+    auto const thin = rig.frame();
+    EXPECT_FALSE(thin == vacuum);
+    int const thinWidth{getLog2BrickWidth(rig)};
+
+    medium.sigmaT = 20.0F;
+    rig.setMedium(medium);
+    auto const thick = rig.frame();
+    EXPECT_FALSE(thick == thin);
+    int const thickWidth{getLog2BrickWidth(rig)};
+    EXPECT_NE(thickWidth, thinWidth);
+
+    medium.sigmaT = 30.0F;
+    rig.setMedium(medium);
+    auto const thicker = rig.frame();
+    EXPECT_FALSE(thicker == thick);
+    EXPECT_EQ(getLog2BrickWidth(rig), thickWidth);
+
+    medium.densityPath = writeCheckerGrid(1);
+    rig.setMedium(medium);
+    auto const other = rig.frame();
+    EXPECT_FALSE(other == thicker);
+    EXPECT_EQ(getLog2BrickWidth(rig), thickWidth);
+
+    medium.albedoPath = writeCheckerGrid(0);
+    rig.setMedium(medium);
+    auto const scattering = rig.frame();
+    EXPECT_FALSE(scattering == other);
+
+    medium.transform = makeTransform(0.02F, 0.3F, false, {0.0F, 0.0F, 0.1F});
+    rig.setMedium(medium);
+    EXPECT_FALSE(rig.frame() == scattering);
+    EXPECT_NE(getLog2BrickWidth(rig), thickWidth);
+
+    auto constant = medium;
+    constant.densityPath.clear();
+    rig.setMedium(constant);
+    (void)rig.frame();
+    rig.setMedium(medium);
+    auto const before = rig.frame();
+
+    rig.setMedium(std::nullopt);
+    EXPECT_TRUE(rig.frame() == vacuum);
+    rig.setMedium(medium);
+    EXPECT_TRUE(rig.frame() == before);
     EXPECT_TRUE(rig.ok);
 }
 
