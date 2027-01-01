@@ -15,6 +15,22 @@
 #include "flux/Scene/Film.h"
 
 namespace flux {
+/// \brief A pixel of the full film and a sample within the current batch.
+struct OptixPathIndex {
+    std::uint32_t pixelIndex;
+    std::uint32_t batchIndex;
+
+    [[nodiscard]] KIRA_DEVICE std::uint32_t pack(std::uint32_t pixelCount) const noexcept {
+        return batchIndex * pixelCount + pixelIndex;
+    }
+
+    /// \pre \p pixelCount is the nonzero pixel count of the full film.
+    [[nodiscard]] KIRA_DEVICE static OptixPathIndex
+    unpack(std::uint32_t index, std::uint32_t pixelCount) noexcept {
+        return {index % pixelCount, index / pixelCount};
+    }
+};
+
 /// \brief The pixel and the sequence index of one path.
 struct OptixPathSample {
     /// Pixel receiving this sample.
@@ -116,31 +132,27 @@ public:
     /// order of their indices, which is one sample of every active pixel after another.
     ///
     /// \pre \p ticket is smaller than the number of paths.
-    [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE std::uint32_t
+    [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE OptixPathIndex
     getCameraPathIndex(std::uint32_t ticket) const noexcept {
         // At most this many consecutive tickets share a pixel, whatever the batch size.
         std::uint32_t const maxGroupSize{canSuspend || batch.samplesPerPixel < 4 ? 1U : 32U};
 
         // Every round before the last one is full.
-        auto const firstSample = ticket / maxGroupSize / batch.activePixelCount * maxGroupSize;
+        auto const firstSample =
+            batch.samplesPerPixel <= maxGroupSize
+                ? 0U
+                : ticket / maxGroupSize / batch.activePixelCount * maxGroupSize;
         auto const ticketInRound = ticket - firstSample * batch.activePixelCount;
         auto const groupSize = std::min(maxGroupSize, batch.samplesPerPixel - firstSample);
 
         auto const pixel = ticketInRound / groupSize;
         auto const sample = firstSample + ticketInRound % groupSize;
         auto const pixelIndex = batch.activePixels ? batch.activePixels[pixel] : pixel;
-        return sample * (batch.film.width * batch.film.height) + pixelIndex;
+        return {pixelIndex, sample};
     }
 
-    /// \brief Decodes a path index into the sample it renders.
-    ///
-    /// \pre The film dimensions are nonzero.
-    /// \pre \p pathIndex is smaller than the number of pixels times the samples of the batch.
-    [[nodiscard]] KIRA_DEVICE OptixPathSample
-    getPathSample(std::uint32_t pathIndex) const noexcept {
-        auto const pixelCount = batch.film.width * batch.film.height;
-        auto const sample = pathIndex / pixelCount;
-        auto const pixelIndex = pathIndex % pixelCount;
+    [[nodiscard]] KIRA_DEVICE OptixPathSample getPathSample(OptixPathIndex index) const noexcept {
+        auto const [pixelIndex, sample] = index;
         return {
             .pixel = {pixelIndex % batch.film.width, pixelIndex / batch.film.width},
             .pixelIndex = pixelIndex,

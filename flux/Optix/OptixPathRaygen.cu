@@ -32,8 +32,13 @@ getSortKey(flux::OptixContext::Impl::Hit const &hit) noexcept {
     return scene.getShaderBSDFSlot(bsdfIndex);
 }
 
+[[nodiscard]] KIRA_DEVICE std::uint32_t getFilmPixelCount() noexcept {
+    auto const &film{optixLaunchParams.batch.film};
+    return film.width * film.height;
+}
+
 KIRA_DEVICE __forceinline__ void
-accumRadiance(std::uint32_t pathIndex, flux::Spectrum const &radiance) noexcept {
+accumRadiance(flux::OptixPathIndex pathIndex, flux::Spectrum const &radiance) noexcept {
     auto const sample = optixLaunchParams.getPathSample(pathIndex);
     flux::Spectrum *colorTarget{
         optixLaunchParams.batch.film.channels.get<flux::ColorChannel>().data
@@ -60,7 +65,9 @@ public:
 
     /// \brief Returns the index of the path in the batch.
     /// \pre hasPath()
-    [[nodiscard]] KIRA_DEVICE std::uint32_t getPathIndex() const noexcept { return pathIndex_; }
+    [[nodiscard]] KIRA_DEVICE flux::OptixPathIndex getPathIndex() const noexcept {
+        return pathIndex_;
+    }
 
     /// \brief Returns true only when the lane acquires a new camera path.
     /// A lane that already owns a path keeps it and returns false.
@@ -97,7 +104,9 @@ public:
         }
 
         auto const slot{curr.slots ? curr.slots[ticket] : static_cast<std::uint32_t>(ticket)};
-        outPath = curr.paths.load(slot, optixLaunchParams.sampler.type, pathIndex_, outHit);
+        std::uint32_t pathIndex;
+        outPath = curr.paths.load(slot, optixLaunchParams.sampler.type, pathIndex, outHit);
+        pathIndex_ = flux::OptixPathIndex::unpack(pathIndex, getFilmPixelCount());
         state_ = State::Running;
         return true;
     }
@@ -108,7 +117,9 @@ public:
     [[nodiscard]] KIRA_DEVICE bool
     suspend(flux::PathState const &path, flux::OptixContext::Impl::Hit const &hit) noexcept {
         auto const &next{optixLaunchParams.surfaceHits.next};
-        auto const slot{next.append(pathIndex_, path, hit, getSortKey(hit))};
+        auto const slot{
+            next.append(pathIndex_.pack(getFilmPixelCount()), path, hit, getSortKey(hit))
+        };
         state_ = State::Idle;
 
         // The table keeps a slot for each lane that may still own a path.
@@ -128,10 +139,10 @@ private:
 
     State state_{State::Idle};
     bool surfaceHitsExhausted_{};
-    std::uint32_t pathIndex_{};
+    flux::OptixPathIndex pathIndex_{};
 };
 
-KIRA_DEVICE __forceinline__ void accumDepth(std::uint32_t pathIndex, float depth) noexcept {
+KIRA_DEVICE __forceinline__ void accumDepth(flux::OptixPathIndex pathIndex, float depth) noexcept {
     auto const &batch{optixLaunchParams.batch};
     batch.film.accumulate<flux::DepthChannel>(
         optixLaunchParams.getPathSample(pathIndex).pixel,
@@ -141,7 +152,7 @@ KIRA_DEVICE __forceinline__ void accumDepth(std::uint32_t pathIndex, float depth
 
 /// \brief Sets the IDs of a pixel. Only the first path of the pixel has an effect.
 KIRA_DEVICE __forceinline__ void
-setIds(std::uint32_t pathIndex, flux::Primitive::Impl const &primitive) noexcept {
+setIds(flux::OptixPathIndex pathIndex, flux::Primitive::Impl const &primitive) noexcept {
     auto const sample = optixLaunchParams.getPathSample(pathIndex);
     if (sample.accumSampleIndex != 0)
         return;

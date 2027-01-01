@@ -8,26 +8,32 @@ TEST(OptixLaunchParamsTests, MapsConsecutivePathsToConsecutivePixelsOfOneSample)
     params.sampleOffset = 100;
     params.batch.film.width = 3;
     params.batch.film.height = 2;
+    params.batch.samplesPerPixel = 4;
 
-    auto const first = params.getPathSample(0);
+    auto const getSample = [&](std::uint32_t index) {
+        auto const pixelCount = params.batch.film.width * params.batch.film.height;
+        return params.getPathSample(flux::OptixPathIndex::unpack(index, pixelCount));
+    };
+
+    auto const first = getSample(0);
     EXPECT_EQ(first.pixel, (flux::Vec2u{0, 0}));
     EXPECT_EQ(first.pixelIndex, 0U);
     EXPECT_EQ(first.sampleIndex, 110);
     EXPECT_EQ(first.accumSampleIndex, 10);
 
-    auto const lastPixelOfFirstSample = params.getPathSample(5);
+    auto const lastPixelOfFirstSample = getSample(5);
     EXPECT_EQ(lastPixelOfFirstSample.pixel, (flux::Vec2u{2, 1}));
     EXPECT_EQ(lastPixelOfFirstSample.pixelIndex, 5U);
     EXPECT_EQ(lastPixelOfFirstSample.sampleIndex, 110);
     EXPECT_EQ(lastPixelOfFirstSample.accumSampleIndex, 10);
 
-    auto const firstPixelOfSecondSample = params.getPathSample(6);
+    auto const firstPixelOfSecondSample = getSample(6);
     EXPECT_EQ(firstPixelOfSecondSample.pixel, (flux::Vec2u{0, 0}));
     EXPECT_EQ(firstPixelOfSecondSample.pixelIndex, 0U);
     EXPECT_EQ(firstPixelOfSecondSample.sampleIndex, 111);
     EXPECT_EQ(firstPixelOfSecondSample.accumSampleIndex, 11);
 
-    auto const last = params.getPathSample(23);
+    auto const last = getSample(23);
     EXPECT_EQ(last.pixel, (flux::Vec2u{2, 1}));
     EXPECT_EQ(last.pixelIndex, 5U);
     EXPECT_EQ(last.sampleIndex, 113);
