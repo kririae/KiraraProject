@@ -125,10 +125,8 @@ KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay
         return Spectrum{1.0F};
 
     Ray const volumeRay{clipToDensity(worldRay)};
-    if (density.type == VolumeType::FloatGrid)
-        return ratioTracking(density.storage.floatGrid, volumeRay);
-    if (density.type == VolumeType::Vec3fGrid)
-        return ratioTracking(density.storage.vec3fGrid, volumeRay);
+    if (density.isGrid())
+        return density.dispatch([&](auto const &grid) { return ratioTracking(grid, volumeRay); });
     return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
 }
 
@@ -141,10 +139,10 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
     Ray const volumeRay{clipToDensity(worldRay)};
     Spectrum const pRgb{throughput.abs() / throughput.abs().hsum()};
 
-    if (density.type == VolumeType::FloatGrid)
-        return spectralTracking(density.storage.floatGrid, volumeRay, pRgb, u);
-    if (density.type == VolumeType::Vec3fGrid)
-        return spectralTracking(density.storage.vec3fGrid, volumeRay, pRgb, u);
+    if (density.isGrid())
+        return density.dispatch([&](auto const &grid) {
+            return spectralTracking(grid, volumeRay, pRgb, u);
+        });
     return sampleHomogeneousFlight(volumeRay, pRgb, u);
 }
 

@@ -36,6 +36,8 @@ Ref<GridAsset const> GridAssetPool::getOrCreate(GridAssetSpec const &spec) {
         // TODO: Consider fusing the leaf scans for GridStats and brick majorants.
         if (auto *const floatGrid = handle.grid<float>())
             nanovdb::tools::updateGridStats(floatGrid, nanovdb::tools::StatsMode::MinMax);
+        else if (auto *const fp8Grid = handle.grid<nanovdb::Fp8>())
+            nanovdb::tools::updateGridStats(fp8Grid, nanovdb::tools::StatsMode::MinMax);
         else
             nanovdb::tools::GridStats<nanovdb::Vec3fGrid, ChannelExtrema>{}.update(
                 *handle.grid<nanovdb::Vec3f>()

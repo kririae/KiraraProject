@@ -22,7 +22,7 @@ struct GridAssetSpec {
     [[nodiscard]] friend bool operator==(GridAssetSpec const &, GridAssetSpec const &) = default;
 };
 
-/// \brief An immutable float or Vec3f grid.
+/// \brief An immutable float, Fp8, or Vec3f grid.
 ///
 /// Each node with active values stores their bounds, and the minimum and maximum of each channel.
 class GridAsset final : public RefCountedBase<GridAsset> {
@@ -41,8 +41,11 @@ public:
 
     /// \brief Calls a function with the typed grid.
     template <typename Function> auto dispatch(Function const &function) const {
-        if (buffer_.data<nanovdb::GridData const>()->mGridType == nanovdb::GridType::Float)
+        auto const type = buffer_.data<nanovdb::GridData const>()->mGridType;
+        if (type == nanovdb::GridType::Float)
             return function(*buffer_.data<nanovdb::FloatGrid const>());
+        if (type == nanovdb::GridType::Fp8)
+            return function(*buffer_.data<nanovdb::Fp8Grid const>());
         return function(*buffer_.data<nanovdb::Vec3fGrid const>());
     }
 

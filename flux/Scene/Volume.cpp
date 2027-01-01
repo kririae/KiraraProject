@@ -94,6 +94,12 @@ Volume::Impl GridVolume::makeImpl(GridAsset const &asset, nanovdb::GridData cons
                 .bounds = bounds,
                 .storage = {.floatGrid = {.grid = typedGrid}},
             };
+        else if constexpr (std::is_same_v<T, nanovdb::Fp8>)
+            return {
+                .type = VolumeType::Fp8Grid,
+                .bounds = bounds,
+                .storage = {.fp8Grid = {.grid = typedGrid}},
+            };
         else
             return {
                 .type = VolumeType::Vec3fGrid,

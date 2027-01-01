@@ -20,6 +20,7 @@ enum class VolumeType : std::uint8_t {
     Constant,
     Box,
     FloatGrid,
+    Fp8Grid,
     Vec3fGrid,
 };
 
@@ -95,7 +96,7 @@ private:
 ///
 /// \par Properties
 /// - \c path: NanoVDB file.
-/// - \c grid: optional name of a float or Vec3f grid in the file, defaults to \c density.
+/// - \c grid: optional name of a float, Fp8, or Vec3f grid in the file, defaults to \c density.
 class GridVolume final : public Volume {
     friend class TXContext;
 
@@ -122,9 +123,9 @@ private:
     Ref<GridAsset const> gridAsset_;
 };
 
-/// \tparam T Type of a voxel, \c float or \c nanovdb::Vec3f.
+/// \tparam T Type of a voxel, \c float, \c nanovdb::Fp8, or \c nanovdb::Vec3f.
 template <typename T> struct GridVolume::Impl {
-    using Value = std::conditional_t<std::is_same_v<T, float>, float, Spectrum>;
+    using Value = std::conditional_t<std::is_same_v<T, nanovdb::Vec3f>, Spectrum, float>;
 
     using Accessor = nanovdb::ReadAccessor<T, 1, 2>;
 
@@ -152,6 +153,7 @@ struct Volume::Impl {
     union Storage {
         Spectrum constant;
         GridVolume::Impl<float> floatGrid;
+        GridVolume::Impl<nanovdb::Fp8> fp8Grid;
         GridVolume::Impl<nanovdb::Vec3f> vec3fGrid;
     } storage{.constant = Spectrum{1.0F}};
 
@@ -160,6 +162,21 @@ public:
     ///
     /// For a grid, it is a random estimate that depends only on the position.
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f eval3f(Vec3f const &volumePosition) const noexcept;
+
+    [[nodiscard]] KIRA_HOST_DEVICE bool isGrid() const noexcept {
+        return type != VolumeType::Constant && type != VolumeType::Box;
+    }
+
+    /// \brief Calls a function with the typed grid.
+    /// \pre The field is a grid.
+    template <typename Function>
+    KIRA_HOST_DEVICE auto dispatch(Function const &function) const noexcept {
+        if (type == VolumeType::FloatGrid)
+            return function(storage.floatGrid);
+        if (type == VolumeType::Fp8Grid)
+            return function(storage.fp8Grid);
+        return function(storage.vec3fGrid);
+    }
 };
 
 static_assert(std::is_standard_layout_v<Volume::Impl>);
