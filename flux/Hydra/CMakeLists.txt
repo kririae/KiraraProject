@@ -59,8 +59,10 @@ add_library(
     SampleSchedule.cpp
     Transform.cpp)
 
-target_include_directories(flux_hydra SYSTEM
-                           PUBLIC "$<TARGET_PROPERTY:Houdini,INTERFACE_INCLUDE_DIRECTORIES>")
+# Houdini ships a subset of NanoVDB headers that can shadow the version used by FLux.
+set(hydraIncludeDirs "${nanovdb_SOURCE_DIR}/nanovdb"
+                     "$<TARGET_PROPERTY:Houdini,INTERFACE_INCLUDE_DIRECTORIES>")
+target_include_directories(flux_hydra SYSTEM PUBLIC ${hydraIncludeDirs})
 
 target_link_libraries(
     flux_hydra
