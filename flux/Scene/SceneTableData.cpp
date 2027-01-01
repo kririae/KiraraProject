@@ -17,13 +17,13 @@ void SceneTableData::build(Context const &context) {
 
     // Fill each table with empty entries, then place each object's entry at its index.
     primitives.assign(context.getIndexLimit<Primitive>(), Primitive::Impl{});
-    transforms.assign(primitives.size(), std::array<float, 12>{});
-    primitiveVisibility.assign(primitives.size(), RayVisibility::None);
+    primTransforms.assign(primitives.size(), std::array<float, 12>{});
+    primRayVisibility.assign(primitives.size(), RayVisibility::None);
     for (auto const &primitive : contextPrimitives) {
         auto const index = context.getIndex<Primitive>(primitive->getContextId());
         primitives[index] = primitive->getImpl();
-        transforms[index] = primitive->getTransform();
-        primitiveVisibility[index] = primitive->getRayVisibility();
+        primTransforms[index] = primitive->getTransform();
+        primRayVisibility[index] = primitive->getRayVisibility();
     }
 
     bsdfs.assign(context.getIndexLimit<BSDF>(), BSDF::Impl{});
@@ -37,8 +37,8 @@ void SceneTableData::build(Context const &context) {
 
 void SceneTableData::clear() noexcept {
     primitives.clear();
-    transforms.clear();
-    primitiveVisibility.clear();
+    primTransforms.clear();
+    primRayVisibility.clear();
     bsdfs.clear();
     edfs.clear();
 }

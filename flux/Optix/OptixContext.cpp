@@ -502,7 +502,7 @@ void OptixContext::pImpl::buildIas() {
     instanceDescs.reserve(table.primitives.size());
     std::vector<std::uint32_t> instanceIndexByPrimitive(table.primitives.size());
     for (std::size_t index = 0; index < table.primitives.size(); ++index) {
-        auto const visibility{table.primitiveVisibility[index]};
+        auto const visibility{table.primRayVisibility[index]};
         if (!any(visibility))
             continue;
 
@@ -516,7 +516,7 @@ void OptixContext::pImpl::buildIas() {
             .primitiveIndex = static_cast<std::uint32_t>(index),
             .gas = gases.at(primitive.geometryIndex),
             .sbtOffset = OptixSbt::getInstanceOffset(bsdfType, GeometryType::TriangleMesh),
-            .transform = table.transforms[index],
+            .transform = table.primTransforms[index],
             .visibility = visibility,
         });
     }

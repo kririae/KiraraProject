@@ -19,8 +19,8 @@ class Context;
 /// transform when the mask is nonzero.
 struct SceneTableData final : private Noncopyable {
     std::vector<Primitive::Impl> primitives;
-    std::vector<std::array<float, 12>> transforms;
-    std::vector<RayVisibility> primitiveVisibility;
+    std::vector<std::array<float, 12>> primTransforms;
+    std::vector<RayVisibility> primRayVisibility;
 
     /// BSDFs indexed by the indices assigned by Context. An unused index holds the
     /// empty BSDF.
