@@ -33,7 +33,7 @@ How FLux writes C++, beyond what `.clang-format` and `.clang-tidy` check.
   - `t` is a distance along a ray, and `s` is a length from the start of its interval.
   - `u` holds uniform random numbers.
   - `d` is the density at a point.
-  - `sigmaT` is the extinction where the density is one, so it is `sigmaT * d` at a point. `sigmaMaj` is the majorant.
+  - `sigmaT` is the extinction where the density is one, so it is `sigmaT * d` at a point. `sigmaMaj` is the majorant, which bounds the extinction of every channel.
   - `tau` is an optical depth, and `Tr` is a transmittance.
   - `c` is a color channel, and `pRgb` holds the probability of each.
   - `pdf` is a probability density, and `p` is a probability. `pT` is that of a real collision.

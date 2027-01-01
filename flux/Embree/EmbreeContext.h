@@ -13,6 +13,7 @@
 #include "flux/Embree/EmbreeLightSampler.h"
 #include "flux/Scene/GeometryImpl.h"
 #include "flux/Scene/GridAsset.h"
+#include "flux/Scene/MajorantGrid.h"
 #include "flux/Scene/Medium.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTable.h"
@@ -108,6 +109,9 @@ private:
 
     /// Keeps the grids read by \c worldMedium_ alive until the next sync.
     std::vector<Ref<GridAsset const>> worldGrids_;
+
+    /// The majorant grid read by \c worldMedium_.
+    MajorantGridData majorantGridData_;
     Medium::Impl worldMedium_{};
 };
 

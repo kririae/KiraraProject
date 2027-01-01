@@ -14,9 +14,9 @@ KIRA_HOST_DEVICE inline auto GridVolume::Impl<T>::sample(
     auto const voxel = nanovdb::Coord::Floor(volumePosition + u);
     T const value{accessor.getValue(voxel)};
     if constexpr (std::is_same_v<T, float>)
-        return std::clamp(value, 0.0F, maxValue);
+        return std::max(value, 0.0F);
     else
-        return Spectrum{value[0], value[1], value[2]}.max(0.0F).min(maxValue);
+        return Spectrum{value[0], value[1], value[2]}.max(0.0F);
 }
 
 KIRA_HOST_DEVICE inline Vec3f Volume::Impl::eval3f(Vec3f const &volumePosition) const noexcept {

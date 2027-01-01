@@ -5,40 +5,99 @@
 #include "flux/Core/MathUtils.h"
 #include "flux/Sampling/SamplerImpl.h"
 #include "flux/Sampling/Warp.h"
+#include "flux/Scene/MajorantGrid.h"
 #include "flux/Scene/Medium.h"
 #include "flux/Scene/VolumeImpl.h"
 
 namespace flux {
+/// \brief A part of a ray on which one majorant bounds the extinction.
+struct MajorantSegment {
+    float tMin{};
+    float tMax{};
+    float sigmaMaj{};
+};
+
+/// \brief Iterates over the segments of a ray through a majorant grid.
+class MajorantIterator {
+public:
+    /// \param sigmaT Extinction for a density of one.
+    /// \pre \p ray is in the space of the grid, and inside its bounds.
+    KIRA_HOST_DEVICE
+    MajorantIterator(MajorantGrid const &grid, Ray const &ray, Spectrum const &sigmaT) noexcept
+        : grid_(grid), ray_(ray), sigmaT_(sigmaT),
+          segment_{.tMin = ray.minDistance, .tMax = ray.minDistance} {}
+
+    /// \brief Moves to the next segment, or returns false at the end of the ray.
+    [[nodiscard]] KIRA_HOST_DEVICE bool advance() noexcept {
+        float const t{segment_.tMax};
+        if (t >= ray_.maxDistance)
+            return false;
+
+        auto const brick = grid_.getBrick(ray_(t));
+        segment_ = {
+            .tMin = t,
+            .tMax = ray_.maxDistance,
+            .sigmaMaj = (sigmaT_ * grid_.getMajorant(brick)).hmax(),
+        };
+        return grid_.getTraversalBounds(brick).intersect(
+            ray_.origin, ray_.direction, segment_.tMin, segment_.tMax
+        );
+    }
+
+    /// \brief Returns the current segment, which is empty before the first \c advance.
+    [[nodiscard]] KIRA_HOST_DEVICE MajorantSegment const &getSegment() const noexcept {
+        return segment_;
+    }
+
+private:
+    MajorantGrid grid_;
+    Ray ray_;
+    Spectrum sigmaT_;
+    MajorantSegment segment_;
+};
+
 /// \brief Iterates over the tentative collisions along a ray.
 class CollisionIterator {
 public:
-    /// \param sigmaMaj Majorant of the extinction along the ray.
-    KIRA_HOST_DEVICE CollisionIterator(Ray const &ray, float sigmaMaj) noexcept
-        : sigmaMaj_(sigmaMaj), distance_(ray.minDistance), maxDistance_(ray.maxDistance) {}
+    KIRA_HOST_DEVICE explicit CollisionIterator(MajorantIterator const &iter) noexcept
+        : iter_(iter), t_(iter.getSegment().tMin) {}
 
     /// \brief Moves to the next collision, or returns false if there is none.
     ///
     /// \pre \p u is uniform in \f$[0,1)\f$.
     [[nodiscard]] KIRA_HOST_DEVICE bool advance(float u) noexcept {
-        float const tau{-std::log1p(-u)};
-        if (count_ == maxCount || tau >= sigmaMaj_ * (maxDistance_ - distance_))
-            return false;
-        distance_ += tau / sigmaMaj_;
-        ++count_;
-        return true;
+        float tau{-std::log1p(-u)};
+        while (numSteps_++ < maxSteps) {
+            auto const &[tMin, tMax, sigmaMaj] = iter_.getSegment();
+            float const tauToEnd{sigmaMaj * (tMax - t_)};
+            if (tau < tauToEnd) {
+                t_ += tau / sigmaMaj;
+                return true;
+            }
+
+            tau -= tauToEnd;
+            t_ = tMax;
+            if (!iter_.advance())
+                return false;
+        }
+
+        return false;
     }
 
     /// \pre The last \c advance returned true.
-    [[nodiscard]] KIRA_HOST_DEVICE float getDistance() const noexcept { return distance_; }
+    [[nodiscard]] KIRA_HOST_DEVICE float getDistance() const noexcept { return t_; }
+    /// \pre The last \c advance returned true.
+    [[nodiscard]] KIRA_HOST_DEVICE float getSigmaMaj() const noexcept {
+        return iter_.getSegment().sigmaMaj;
+    }
 
 private:
-    /// Most collisions along one ray. The rest of the ray counts as empty.
-    static constexpr int maxCount{4096};
+    /// The part of a ray beyond this many steps counts as empty.
+    static constexpr int maxSteps{8192};
 
-    float sigmaMaj_;
-    float distance_;
-    float maxDistance_;
-    int count_{0};
+    MajorantIterator iter_;
+    float t_;
+    int numSteps_{0};
 };
 
 KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay) const noexcept {
@@ -51,18 +110,6 @@ KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay
     if (density.type == VolumeType::Vec3fGrid)
         return ratioTracking(density.storage.vec3fGrid, volumeRay);
     return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
-}
-
-KIRA_HOST_DEVICE inline MediumInteraction
-Medium::Impl::makeInteraction(Ray const &worldRay, float distance) const noexcept {
-    Vec3f const position{worldRay(distance)};
-    Vec3f const albedoPosition{transformPoint(worldToAlbedo.data(), position)};
-    return {
-        .position = position,
-        .distance = distance,
-        .phase = phase,
-        .albedo = albedo.eval3f(albedoPosition).min(1.0F),
-    };
 }
 
 KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
@@ -79,6 +126,18 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
     if (density.type == VolumeType::Vec3fGrid)
         return spectralTracking(density.storage.vec3fGrid, volumeRay, pRgb, u);
     return sampleHomogeneousFlight(volumeRay, pRgb, u);
+}
+
+KIRA_HOST_DEVICE inline MediumInteraction
+Medium::Impl::makeInteraction(Ray const &worldRay, float distance) const noexcept {
+    Vec3f const position{worldRay(distance)};
+    Vec3f const albedoPosition{transformPoint(worldToAlbedo.data(), position)};
+    return {
+        .position = position,
+        .distance = distance,
+        .phase = phase,
+        .albedo = albedo.eval3f(albedoPosition).min(1.0F),
+    };
 }
 
 KIRA_HOST_DEVICE inline Ray Medium::Impl::clipToDensity(Ray const &worldRay) const noexcept {
@@ -123,12 +182,22 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleHomogeneousFlight(
     };
 }
 
+namespace detail {
+[[nodiscard]] KIRA_HOST_DEVICE inline Ray makeTrackingRay(Ray const &ray) noexcept {
+    return {
+        .origin = ray(ray.minDistance),
+        .direction = ray.direction,
+        .maxDistance = ray.maxDistance - ray.minDistance,
+    };
+}
+} // namespace detail
+
 template <typename Grid>
 KIRA_HOST_DEVICE Spectrum
 Medium::Impl::ratioTracking(Grid const &grid, Ray const &volumeRay) const noexcept {
     auto const accessor = grid.getAccessor();
-    float const sigmaMaj{(sigmaT * grid.maxValue).hmax()};
-    CollisionIterator collisionIter{volumeRay, sigmaMaj};
+    Ray const trackingRay{detail::makeTrackingRay(volumeRay)};
+    CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT}};
     auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(
         volumeRay.origin.x(), volumeRay.origin.y(), volumeRay.origin.z(), //
         volumeRay.direction.x(), volumeRay.direction.y(), volumeRay.direction.z()
@@ -138,8 +207,9 @@ Medium::Impl::ratioTracking(Grid const &grid, Ray const &volumeRay) const noexce
     // Attenuation in Participating Media", ACM TOG (SIGGRAPH Asia 2014).
     Spectrum Tr{1.0F};
     while (collisionIter.advance(sampler.get1D())) {
-        float const t{collisionIter.getDistance()};
-        auto const d = grid.sample(accessor, volumeRay(t), sampler.get3D());
+        float const s{collisionIter.getDistance()};
+        float const sigmaMaj{collisionIter.getSigmaMaj()};
+        auto const d = grid.sample(accessor, trackingRay(s), sampler.get3D());
         Tr = Tr * (1.0F - sigmaT * d / sigmaMaj);
     }
 
@@ -151,8 +221,8 @@ KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::spectralTracking(
     Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u
 ) const noexcept {
     auto const accessor = grid.getAccessor();
-    float const sigmaMaj{(sigmaT * grid.maxValue).hmax()};
-    CollisionIterator collisionIter{volumeRay, sigmaMaj};
+    Ray const trackingRay{detail::makeTrackingRay(volumeRay)};
+    CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT}};
     auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(u.x(), u.y()));
 
     // Spectral tracking with history-aware probabilities from Kutz, Habel, Li, and Novák,
@@ -160,13 +230,14 @@ KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::spectralTracking(
     // (SIGGRAPH 2017).
     Spectrum w{1.0F};
     while (collisionIter.advance(u.y())) {
-        float const t{collisionIter.getDistance()};
-        auto const d = grid.sample(accessor, volumeRay(t), sampler.get3D());
+        float const s{collisionIter.getDistance()};
+        float const sigmaMaj{collisionIter.getSigmaMaj()};
+        auto const d = grid.sample(accessor, trackingRay(s), sampler.get3D());
 
         Spectrum const wT{w * (sigmaT * d / sigmaMaj)};
         float const pT{pRgb.dot(wT) / pRgb.dot(w)};
         if (u.x() < pT)
-            return {.scatters = true, .weight = wT / pT, .distance = t};
+            return {.scatters = true, .weight = wT / pT, .distance = volumeRay.minDistance + s};
 
         w = (w - wT) / (1.0F - pT);
         u = sampler.get2D();

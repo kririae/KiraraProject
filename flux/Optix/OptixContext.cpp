@@ -34,6 +34,7 @@
 #include "flux/Scene/Context.h"
 #include "flux/Scene/Geometry.h"
 #include "flux/Scene/GridAsset.h"
+#include "flux/Scene/MajorantGrid.h"
 #include "flux/Scene/Medium.h"
 #include "flux/Scene/Primitive.h"
 #include "flux/Scene/SceneTableData.h"
@@ -208,9 +209,26 @@ public:
 public:
     // World medium.
 
+    struct MajorantGridKey {
+        std::size_t assetId{};
+        int log2BrickWidth{};
+
+        friend bool operator==(MajorantGridKey const &, MajorantGridKey const &) = default;
+    };
+
+    struct MajorantGridEntry {
+        MajorantGridKey key;
+        DeviceBuffer<float> values;
+        MajorantGrid impl;
+    };
+
     void syncMedium();
+    void syncMajorantGrid();
 
     OptixGridPool gridPool{getStream(), memoryPool};
+
+    /// Set iff the density of the world medium is a grid.
+    std::optional<MajorantGridEntry> majorantGrid;
     Medium::Impl worldMedium{};
 };
 
@@ -275,6 +293,7 @@ void OptixContext::pImpl::sync() {
 
 void OptixContext::pImpl::syncMedium() {
     gridPool.sync(context);
+    syncMajorantGrid();
 
     worldMedium = {};
     auto const medium = context.getWorldMedium();
@@ -286,8 +305,34 @@ void OptixContext::pImpl::syncMedium() {
         return gridVolume ? gridPool.getImpl(gridVolume->getGridAsset()->getId())
                           : volume->getImpl();
     };
-    worldMedium =
-        medium->makeImpl(getVolumeImpl(medium->getDensity()), getVolumeImpl(medium->getAlbedo()));
+    worldMedium = medium->makeImpl(
+        getVolumeImpl(medium->getDensity()), majorantGrid ? majorantGrid->impl : MajorantGrid{},
+        getVolumeImpl(medium->getAlbedo())
+    );
+}
+
+void OptixContext::pImpl::syncMajorantGrid() {
+    auto const medium = context.getWorldMedium();
+    auto const density = medium ? medium->getDensity().dynamicCast<GridVolume const>() : nullptr;
+    if (!density) {
+        majorantGrid.reset();
+        return;
+    }
+
+    auto const &asset = *density->getGridAsset();
+    auto const key = MajorantGridKey{
+        .assetId = asset.getId(),
+        .log2BrickWidth = medium->computeLog2BrickWidth(),
+    };
+    if (majorantGrid && majorantGrid->key == key)
+        return;
+
+    majorantGrid.reset();
+    auto const data = buildMajorantGrid(asset, key.log2BrickWidth);
+    DeviceBuffer<float> values{getStream(), memoryPool};
+    values.copyFromHostAndWait(data.values);
+    auto const impl = makeMajorantGrid(data, values.data());
+    majorantGrid = MajorantGridEntry{.key = key, .values = std::move(values), .impl = impl};
 }
 
 void OptixContext::pImpl::syncGeometry() {
