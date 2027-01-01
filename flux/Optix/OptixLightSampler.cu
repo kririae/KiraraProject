@@ -72,7 +72,6 @@ void OptixLightSampler::sync(
             .bias = image->getBias(),
             .envMapScale = envMap->getScale(),
         };
-    // Reset before building, so that the old and the new distribution never coexist in memory.
     if (envMapDistribution_ && envMapDistribution_->key != key)
         envMapDistribution_.reset();
     if (key && !envMapDistribution_)

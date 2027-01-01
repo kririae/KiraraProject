@@ -31,25 +31,20 @@ public:
 
     [[nodiscard]] Ref<Texture const> const &getTexture() const noexcept { return texture_; }
 
-    /// \brief Replaces the texture.
-    ///
     /// \pre \p texture is not empty and belongs to the same Context.
     void setTexture(Ref<Texture const> texture);
 
     [[nodiscard]] Spectrum const &getScale() const noexcept { return scale_; }
 
-    /// Sets the radiance scale.
     void setScale(Spectrum const &scale);
 
     /// \brief Returns the row-major rotation from the environment map's frame to world space.
     [[nodiscard]] std::array<float, 9> const &getRotation() const noexcept { return rotation_; }
 
-    /// \brief Replaces the rotation from the environment map's frame to world space.
-    ///
     /// \pre \p rotation is a rotation: orthonormal, with determinant +1.
     void setRotation(std::array<float, 9> const &rotation);
 
-    /// \brief The returned light borrows the arrays in \p distribution.
+    /// \brief Returns an Impl that refers to the arrays of \p distribution.
     ///
     /// An empty distribution selects uniform sampling over the sphere.
     [[nodiscard]] Impl makeImpl(Distribution2D distribution) const;
