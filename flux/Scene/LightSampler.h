@@ -82,6 +82,8 @@ private:
     computeInfLightProb(LightSamplingContext const &ctx) const noexcept {
         if (boundedLights.numNodes == 0)
             return 1.0F;
+        if (infLightIrradiance == 0.0F)
+            return 0.0F;
 
         float const boundedLightIrradiance{
             boundedLights.nodes[0].lightBounds.importance(ctx.position, ctx.normal) *
