@@ -115,25 +115,21 @@ public:
         return view(data_.texCoordIndices);
     }
 
-    /// \brief Returns an Impl that refers to the host mesh arrays.
-    [[nodiscard]] Impl getImpl() const noexcept;
-
-    /// \brief Returns an Impl that refers to the arrays of \p data.
-    ///
-    /// \p surfaceArea is the total geometry-space area of the mesh. The Impl
-    /// holds no handle, so \p data must outlive it.
-    [[nodiscard]] static Impl makeImpl(Data const &data, float surfaceArea) noexcept;
-
-    /// \brief Per-triangle arrays for selecting a triangle by area.
-    struct SamplingDistribution {
-        kira::SmallVector<float, 0> areaCDF;
-        /// Alias table of the distribution that \c areaCDF describes, empty when the area is zero.
-        kira::SmallVector<AliasBin, 0> areaBins;
-        kira::SmallVector<float, 0> areaPDF;
+    struct AreaDistribution {
+        /// A zero-area mesh has no bins but still has one density per triangle.
+        kira::SmallVector<AliasBin, 0> bins;
+        kira::SmallVector<float, 0> pdf;
     };
 
-    /// \brief Computes the triangle-selection distribution for \p mesh.
-    [[nodiscard]] static SamplingDistribution computeSamplingDistribution(Impl const &mesh);
+    [[nodiscard]] AreaDistribution computeAreaDistribution() const;
+
+    /// \brief Borrows the mesh arrays without an area distribution.
+    [[nodiscard]] Impl getImpl() const noexcept;
+
+    /// \brief Borrows the mesh arrays and the area distribution computed for this mesh.
+    /// Keep both sets of arrays alive and unchanged while using the view.
+    [[nodiscard]] Impl makeImpl(AreaDistribution const &distribution) const noexcept;
+    Impl makeImpl(AreaDistribution const &&) const = delete;
 
     [[nodiscard]] float getSurfaceArea() const noexcept override { return surfaceArea_; }
 
@@ -201,9 +197,6 @@ struct TriangleMesh::Impl {
     /// Geometry-space area densities, or null when unavailable.
     float const *triangleAreaPDF{};
 
-    /// Total geometry-space surface area.
-    float surfaceArea{};
-
 public:
     [[nodiscard]] KIRA_HOST_DEVICE inline float
     getTriangleArea(std::uint32_t triangle) const noexcept;
@@ -226,7 +219,12 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE inline GeometryInteraction
     computeInteraction(PreliminaryIntersection const &preliminary) const noexcept;
 
-    /// \brief Samples the surface with respect to geometry-space area.
+    [[nodiscard]] KIRA_HOST_DEVICE bool hasAreaDistribution() const noexcept {
+        return triangleAreaPDF != nullptr;
+    }
+
+    /// \brief Samples the surface by area from a point in the unit square.
+    /// With no area distribution or zero area, both sample and pdf return zero density.
     [[nodiscard]] KIRA_HOST_DEVICE inline GeometrySample sample(Vec2f const &sample) const noexcept;
 
     /// \brief Returns the geometry-space area density used by \c sample.

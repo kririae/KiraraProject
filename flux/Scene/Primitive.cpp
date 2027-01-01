@@ -114,6 +114,10 @@ void Primitive::setEDF(Ref<EDF const> edf) {
     setIfDifferent(edf_, edf, DirtyBits::EDF);
 }
 
+bool Primitive::isDirectLightCandidate() const noexcept {
+    return any(rayVisibility_ & RayVisibility::Secondary) && edf_ && edf_->mayEmit();
+}
+
 Primitive::Impl Primitive::getImpl() const {
     auto const &context = *getContext();
     return {

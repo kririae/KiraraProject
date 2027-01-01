@@ -22,6 +22,9 @@ struct SceneTableData final : private Noncopyable {
     std::vector<std::array<float, 12>> primTransforms;
     std::vector<RayVisibility> primRayVisibility;
 
+    /// Prepare sampling data at a geometry index if any instance is a direct light candidate.
+    std::vector<bool> geomSamplingMask;
+
     /// BSDFs indexed by the indices assigned by Context. An unused index holds the
     /// empty BSDF.
     std::vector<BSDF::Impl> bsdfs;

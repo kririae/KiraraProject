@@ -19,7 +19,6 @@
 #include "flux/Scene/SceneTableData.h"
 #include "flux/Scene/TriangleMesh.h"
 #include "flux/Shading/Interaction.h"
-#include "kira/SmallVector.h"
 
 namespace flux {
 class Context;
@@ -66,11 +65,7 @@ private:
         /// Shared arrays that the child scene and the geometry \c Impl read.
         TriangleMesh::Data data;
 
-        /// Alias table selecting a triangle by geometry-space area.
-        kira::SmallVector<AliasBin, 0> areaBins;
-
-        /// Geometry-space area density of each triangle.
-        kira::SmallVector<float, 0> areaPDF;
+        TriangleMesh::AreaDistribution distribution;
 
         /// Instanced child scene.
         RTCScene scene{};
@@ -93,9 +88,9 @@ private:
     RTCScene scene_{};
 
     /// Every live mesh has a child scene at its geometry index.
-    std::vector<GeometryEntry> geometries_;
+    std::vector<GeometryEntry> geometryEntries_;
 
-    /// Geometry-space views indexed like \c geometries_.
+    /// Each view borrows the arrays of the entry at the same geometry index.
     std::vector<Geometry::Impl> geometryImpls_;
 
     /// World-space normal transforms by primitive index.

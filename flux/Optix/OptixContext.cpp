@@ -260,8 +260,8 @@ OptixContext::Impl OptixContext::getImpl() const noexcept {
 
 void OptixContext::pImpl::sync() {
     CompileStats compileStats;
-    syncGeometry();
     buildTables();
+    syncGeometry();
     syncShaders(compileStats);
     imageTexturePool.sync(context);
     syncPrograms(compileStats);
@@ -322,6 +322,13 @@ void OptixContext::pImpl::syncGeometry() {
     for (auto const &mesh : meshes) {
         auto const id = mesh->getContextId();
         auto const index = context.getIndex<Geometry>(id);
+        bool const prepare = table.geomSamplingMask[index];
+        if (prepare != geometryPool.hasAreaDistribution(id)) {
+            if (prepare)
+                geometryPool.addAreaDistribution(*mesh);
+            else
+                geometryPool.removeAreaDistribution(id);
+        }
         hostGeometries[index] = geometryPool.getImpl(id);
         gases[index] = geometryPool.getGas(id);
     }

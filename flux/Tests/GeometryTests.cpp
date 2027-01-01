@@ -162,90 +162,71 @@ TEST(GeometryTests, LoadsBinaryLittleEndianPly) {
 TEST(GeometryTests, SamplesTriangleMeshesByGeometrySpaceArea) {
     auto context = flux::Context::create();
     auto mesh = context->create<flux::TriangleMesh>(triangleProperties("Polygons.ply"));
-    auto impl = mesh->getImpl();
-    auto const distribution = flux::TriangleMesh::computeSamplingDistribution(impl);
-    impl.triangleAreaBins = distribution.areaBins.data();
-    impl.triangleAreaPDF = distribution.areaPDF.data();
-    impl.surfaceArea = distribution.areaCDF.back();
-
-    auto const sample = impl.sample({0.25F, 0.5F});
-
-    ASSERT_GT(sample.pdf, 0.0F);
-    EXPECT_NEAR(distribution.areaCDF.back(), mesh->getSurfaceArea(), 1.0e-5F);
-    EXPECT_NEAR(sample.pdf, 1.0F / mesh->getSurfaceArea(), 1.0e-6F);
+    EXPECT_EQ(mesh->getSurfaceArea(), 7.0F);
+    auto const distribution = mesh->computeAreaDistribution();
+    auto const view = mesh->makeImpl(distribution);
+    auto const sample = view.sample({0.25F, 0.5F});
+    EXPECT_EQ(sample.pdf, 1.0F / 7.0F);
 }
 
 TEST(GeometryTests, SelectsEachTriangleWithTheProbabilityOfItsDensity) {
     // Areas 3, 3, 0, 2 over 8 give every alias bin a threshold of 0, 1/2 or 1, so that the counts
     // over all 2^24 unit samples are exact.
-    auto const vertices = std::array{
-        flux::Vec3f{0.0F, 0.0F, 0.0F}, flux::Vec3f{2.0F, 0.0F, 0.0F}, flux::Vec3f{0.0F, 3.0F, 0.0F},
-        flux::Vec3f{4.0F, 0.0F, 0.0F}, flux::Vec3f{2.0F, 2.0F, 0.0F},
-    };
-    auto const triangles = std::array{
-        flux::Vec3u{0, 1, 2},
-        flux::Vec3u{1, 3, 2},
-        flux::Vec3u{0, 1, 3},
-        flux::Vec3u{1, 3, 4},
-    };
-    auto impl = flux::TriangleMesh::Impl{
-        .vertices = vertices.data(),
-        .triangles = triangles.data(),
-        .numVertices = static_cast<std::uint32_t>(vertices.size()),
-        .numTriangles = static_cast<std::uint32_t>(triangles.size()),
-    };
-    auto const distribution = flux::TriangleMesh::computeSamplingDistribution(impl);
-    impl.triangleAreaBins = distribution.areaBins.data();
-    impl.triangleAreaPDF = distribution.areaPDF.data();
-    impl.surfaceArea = distribution.areaCDF.back();
+    auto context = flux::Context::create();
+    auto mesh = context->create<flux::TriangleMesh>(flux::TriangleMesh::Data{
+        .vertices = sharedBuffer(
+            flux::Vec3f{0.0F, 0.0F, 0.0F}, flux::Vec3f{2.0F, 0.0F, 0.0F},
+            flux::Vec3f{0.0F, 3.0F, 0.0F}, flux::Vec3f{4.0F, 0.0F, 0.0F},
+            flux::Vec3f{2.0F, 2.0F, 0.0F}
+        ),
+        .triangles = sharedBuffer(
+            flux::Vec3u{0, 1, 2}, flux::Vec3u{1, 3, 2}, flux::Vec3u{0, 1, 3}, flux::Vec3u{1, 3, 4}
+        ),
+    });
+    auto const distribution = mesh->computeAreaDistribution();
+    auto const view = mesh->makeImpl(distribution);
 
-    std::array<std::uint32_t, triangles.size()> counts{};
+    std::array<std::uint32_t, 4> counts{};
     for (std::uint32_t index = 0; index < (1U << 24U); ++index)
-        ++counts[impl.sample({static_cast<float>(index) * 0x1p-24F, 0.5F}).elementIndex];
-    for (std::uint32_t triangle = 0; triangle < triangles.size(); ++triangle) {
-        auto const probability = impl.pdf(triangle) * impl.getTriangleArea(triangle);
+        ++counts[view.sample({static_cast<float>(index) * 0x1p-24F, 0.5F}).elementIndex];
+    for (std::uint32_t triangle = 0; triangle < counts.size(); ++triangle) {
+        auto const probability = view.pdf(triangle) * view.getTriangleArea(triangle);
         EXPECT_EQ(static_cast<float>(counts[triangle]), probability * 0x1p24F) << triangle;
     }
 }
 
 TEST(GeometryTests, ReportsZeroDensityForAZeroAreaTriangle) {
-    auto const vertices = std::array{
-        flux::Vec3f{0.0F, 0.0F, 0.0F}, flux::Vec3f{1.0F, 0.0F, 0.0F}, flux::Vec3f{0.0F, 1.0F, 0.0F},
-        flux::Vec3f{0.0F, 0.0F, 0.0F}, flux::Vec3f{1.0F, 0.0F, 0.0F}, flux::Vec3f{2.0F, 0.0F, 0.0F},
-    };
-    auto const triangles = std::array{flux::Vec3u{0, 1, 2}, flux::Vec3u{3, 4, 5}};
-    auto impl = flux::TriangleMesh::Impl{
-        .vertices = vertices.data(),
-        .triangles = triangles.data(),
-        .numVertices = static_cast<std::uint32_t>(vertices.size()),
-        .numTriangles = static_cast<std::uint32_t>(triangles.size()),
-    };
-    auto const distribution = flux::TriangleMesh::computeSamplingDistribution(impl);
-    impl.triangleAreaPDF = distribution.areaPDF.data();
+    auto context = flux::Context::create();
+    auto mesh = context->create<flux::TriangleMesh>(flux::TriangleMesh::Data{
+        .vertices = sharedBuffer(
+            flux::Vec3f{0.0F, 0.0F, 0.0F}, flux::Vec3f{1.0F, 0.0F, 0.0F},
+            flux::Vec3f{0.0F, 1.0F, 0.0F}, flux::Vec3f{0.0F, 0.0F, 0.0F},
+            flux::Vec3f{1.0F, 0.0F, 0.0F}, flux::Vec3f{2.0F, 0.0F, 0.0F}
+        ),
+        .triangles = sharedBuffer(flux::Vec3u{0, 1, 2}, flux::Vec3u{3, 4, 5}),
+    });
+    auto const distribution = mesh->computeAreaDistribution();
+    auto const view = mesh->makeImpl(distribution);
 
-    EXPECT_FLOAT_EQ(impl.pdf(0), 2.0F);
-    EXPECT_FLOAT_EQ(impl.pdf(1), 0.0F);
+    EXPECT_FLOAT_EQ(view.pdf(0), 2.0F);
+    EXPECT_FLOAT_EQ(view.pdf(1), 0.0F);
 }
 
 TEST(GeometryTests, ReportsTheQuantizedTriangleSelectionDensity) {
-    auto const vertices = std::array{
-        flux::Vec3f{0.0F, 0.0F, 0.0F},    flux::Vec3f{8192.0F, 0.0F, 0.0F},
-        flux::Vec3f{0.0F, 4096.0F, 0.0F}, flux::Vec3f{0.0F, 0.0F, 0.0F},
-        flux::Vec3f{3.0F, 0.0F, 0.0F},    flux::Vec3f{0.0F, 1.0F, 0.0F},
-    };
-    auto const triangles = std::array{flux::Vec3u{0, 1, 2}, flux::Vec3u{3, 4, 5}};
-    auto const mesh = flux::TriangleMesh::Impl{
-        .vertices = vertices.data(),
-        .triangles = triangles.data(),
-        .numVertices = static_cast<std::uint32_t>(vertices.size()),
-        .numTriangles = static_cast<std::uint32_t>(triangles.size()),
-    };
+    auto context = flux::Context::create();
+    auto mesh = context->create<flux::TriangleMesh>(flux::TriangleMesh::Data{
+        .vertices = sharedBuffer(
+            flux::Vec3f{0.0F, 0.0F, 0.0F}, flux::Vec3f{8192.0F, 0.0F, 0.0F},
+            flux::Vec3f{0.0F, 4096.0F, 0.0F}, flux::Vec3f{0.0F, 0.0F, 0.0F},
+            flux::Vec3f{3.0F, 0.0F, 0.0F}, flux::Vec3f{0.0F, 1.0F, 0.0F}
+        ),
+        .triangles = sharedBuffer(flux::Vec3u{0, 1, 2}, flux::Vec3u{3, 4, 5}),
+    });
+    auto const distribution = mesh->computeAreaDistribution();
+    auto const view = mesh->makeImpl(distribution);
 
-    auto const distribution = flux::TriangleMesh::computeSamplingDistribution(mesh);
-    auto const &areaCDF = distribution.areaCDF;
-    auto const interval = areaCDF[1] - areaCDF[0];
-    auto const expected = interval / (areaCDF.back() * mesh.getTriangleArea(1));
-    EXPECT_FLOAT_EQ(distribution.areaPDF[1], expected);
+    // The second triangle adds 1.5 to 2^24, which rounds to an interval of 2.
+    EXPECT_FLOAT_EQ(view.pdf(1), 2.0F / (16777218.0F * 1.5F));
 }
 
 TEST(GeometryTests, RejectsMalformedPlyFiles) {

@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "flux/Scene/Context.h"
+#include "flux/Scene/Geometry.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
 
@@ -19,11 +20,14 @@ void SceneTableData::build(Context const &context) {
     primitives.assign(context.getIndexLimit<Primitive>(), Primitive::Impl{});
     primTransforms.assign(primitives.size(), std::array<float, 12>{});
     primRayVisibility.assign(primitives.size(), RayVisibility::None);
+    geomSamplingMask.assign(context.getIndexLimit<Geometry>(), false);
     for (auto const &primitive : contextPrimitives) {
         auto const index = context.getIndex<Primitive>(primitive->getContextId());
         primitives[index] = primitive->getImpl();
         primTransforms[index] = primitive->getTransform();
         primRayVisibility[index] = primitive->getRayVisibility();
+        if (primitive->isDirectLightCandidate())
+            geomSamplingMask[primitives[index].geometryIndex] = true;
     }
 
     bsdfs.assign(context.getIndexLimit<BSDF>(), BSDF::Impl{});
@@ -39,6 +43,7 @@ void SceneTableData::clear() noexcept {
     primitives.clear();
     primTransforms.clear();
     primRayVisibility.clear();
+    geomSamplingMask.clear();
     bsdfs.clear();
     edfs.clear();
 }

@@ -3,7 +3,6 @@
 #include <utility>
 
 #include "flux/Optix/CudaUtils.h"
-#include "kira/SmallVector.h"
 
 namespace flux {
 static_assert(sizeof(Vec3f) == 3 * sizeof(float));
@@ -25,18 +24,6 @@ void OptixGeometryPool::add(std::span<Ref<TriangleMesh const> const> meshes) {
         entry.normalIndices.copyFromHost(data.normalIndices, deletionQueue_);
         entry.texCoords.copyFromHost(data.texCoords, deletionQueue_);
         entry.texCoordIndices.copyFromHost(data.texCoordIndices, deletionQueue_);
-
-        auto const hostImpl = mesh->getImpl();
-        auto const distribution = TriangleMesh::computeSamplingDistribution(hostImpl);
-
-        entry.triangleAreaBins.copyFromHostAndWait(
-            {distribution.areaBins.data(), distribution.areaBins.size()}
-        );
-        entry.triangleAreaPDF.copyFromHostAndWait(
-            {distribution.areaPDF.data(), distribution.areaPDF.size()}
-        );
-        entry.surfaceArea =
-            distribution.areaCDF.empty() ? hostImpl.surfaceArea : distribution.areaCDF.back();
     }
 
     // Build every GAS in one batch. The inputs point into these locals.
@@ -88,7 +75,6 @@ std::vector<std::size_t> OptixGeometryPool::getIds() const {
 Geometry::Impl OptixGeometryPool::getImpl(std::size_t id) const {
     auto const &entry = entries_.at(id);
 
-    // Pair the attributes with their indices as TriangleMesh::makeImpl does.
     auto const *normalIndices =
         entry.normalIndices.empty() ? entry.triangles.data() : entry.normalIndices.data();
     auto const *texCoordIndices =
@@ -104,7 +90,26 @@ Geometry::Impl OptixGeometryPool::getImpl(std::size_t id) const {
         .numTriangles = static_cast<std::uint32_t>(entry.triangles.size()),
         .triangleAreaBins = entry.triangleAreaBins.data(),
         .triangleAreaPDF = entry.triangleAreaPDF.data(),
-        .surfaceArea = entry.surfaceArea,
     };
 }
+
+void OptixGeometryPool::addAreaDistribution(TriangleMesh const &mesh) {
+    auto &entry = entries_.at(mesh.getContextId());
+    auto const distribution = mesh.computeAreaDistribution();
+    entry.triangleAreaBins.copyFromHostAndWait(distribution.bins);
+    entry.triangleAreaPDF.copyFromHostAndWait(distribution.pdf);
+}
+
+void OptixGeometryPool::removeAreaDistribution(std::size_t id) {
+    auto &entry = entries_.at(id);
+    entry.triangleAreaBins.clear();
+    entry.triangleAreaPDF.clear();
+}
+
+bool OptixGeometryPool::hasAreaDistribution(std::size_t id) const noexcept {
+    auto const it = entries_.find(id);
+    // A zero-area mesh has a PDF per triangle but no alias bins.
+    return it != entries_.end() && !it->second.triangleAreaPDF.empty();
+}
+
 } // namespace flux

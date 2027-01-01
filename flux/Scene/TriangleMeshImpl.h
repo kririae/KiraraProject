@@ -105,7 +105,7 @@ TriangleMesh::Impl::computeInteraction(PreliminaryIntersection const &preliminar
 
 KIRA_HOST_DEVICE inline GeometrySample
 TriangleMesh::Impl::sample(Vec2f const &sampleValue) const noexcept {
-    if (!triangleAreaBins || !triangleAreaPDF || !(surfaceArea > 0.0F) || numTriangles == 0)
+    if (!triangleAreaBins)
         return {};
 
     float remapped;
@@ -128,7 +128,7 @@ TriangleMesh::Impl::sample(Vec2f const &sampleValue) const noexcept {
 }
 
 KIRA_HOST_DEVICE inline float TriangleMesh::Impl::pdf(std::uint32_t triangle) const noexcept {
-    if (!triangleAreaPDF || triangle >= numTriangles)
+    if (!hasAreaDistribution() || triangle >= numTriangles)
         return 0.0F;
     return triangleAreaPDF[triangle];
 }

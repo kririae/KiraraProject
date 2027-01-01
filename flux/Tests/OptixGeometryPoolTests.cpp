@@ -79,7 +79,8 @@ void expectSameMesh(
     flux::Geometry::Impl const &device, TriangleMesh const &mesh, cudaStream_t stream
 ) {
     auto const &got = cuda::std::get<TriangleMesh::Impl>(device);
-    auto const want = mesh.getImpl();
+    auto const distribution = mesh.computeAreaDistribution();
+    auto const want = mesh.makeImpl(distribution);
     ASSERT_EQ(got.numVertices, want.numVertices);
     ASSERT_EQ(got.numTriangles, want.numTriangles);
     expectArray("vertices", got.vertices, want.vertices, want.numVertices, stream);
@@ -91,16 +92,10 @@ void expectSameMesh(
         "texCoordIndices", got.texCoordIndices, want.texCoordIndices, want.numTriangles, stream
     );
 
-    auto const distribution = TriangleMesh::computeSamplingDistribution(want);
     expectArray(
-        "triangleAreaBins", got.triangleAreaBins, distribution.areaBins.data(),
-        distribution.areaBins.size(), stream
+        "bins", got.triangleAreaBins, want.triangleAreaBins, distribution.bins.size(), stream
     );
-    expectArray(
-        "triangleAreaPDF", got.triangleAreaPDF, distribution.areaPDF.data(),
-        distribution.areaPDF.size(), stream
-    );
-    EXPECT_FLOAT_EQ(got.surfaceArea, want.surfaceArea);
+    expectArray("pdfs", got.triangleAreaPDF, want.triangleAreaPDF, distribution.pdf.size(), stream);
 }
 } // namespace
 
@@ -127,6 +122,8 @@ TEST(OptixGeometryPoolTests, AddsAndRemovesMeshesInBatches) {
     EXPECT_EQ(pool.getIds().size(), 2U);
     EXPECT_NE(pool.getGas(plain), OptixTraversableHandle{});
     EXPECT_NE(pool.getGas(indexed), OptixTraversableHandle{});
+    pool.addAreaDistribution(*meshes[0]);
+    pool.addAreaDistribution(*meshes[1]);
     expectSameMesh(pool.getImpl(plain), *meshes[0], device.stream);
     expectSameMesh(pool.getImpl(indexed), *meshes[1], device.stream);
 
