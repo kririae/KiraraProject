@@ -2,6 +2,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -18,9 +19,7 @@ using Affine = Eigen::Transform<float, 3, Eigen::AffineCompact, Eigen::RowMajor>
     return Affine{Eigen::Map<Affine::MatrixType const>{transform.data()}};
 }
 
-[[nodiscard]] std::array<float, 12>
-makeWorldToVolume(Affine const &mediumToWorld, std::array<float, 12> const &volumeToMedium) {
-    Affine const volumeToWorld{mediumToWorld * toAffine(volumeToMedium)};
+[[nodiscard]] std::array<float, 12> invertAffine(Affine const &volumeToWorld) {
     std::array<float, 12> worldToVolume{};
     Eigen::Map<Affine::MatrixType>{worldToVolume.data()} = volumeToWorld.inverse().matrix();
     return worldToVolume;
@@ -37,9 +36,9 @@ makeWorldToVolume(Affine const &mediumToWorld, std::array<float, 12> const &volu
 }
 
 void warnAlbedo(Volume const &albedo) {
-    float const maxValue{albedo.getImpl().getMaxValue()};
-    if (maxValue > 1.0F)
-        LogWarn("Medium: albedo reaches {}, using 1 where it is larger", maxValue);
+    float const activeMax{albedo.getActiveMax().hmax()};
+    if (activeMax > 1.0F)
+        LogWarn("Medium: albedo may reach {}, using 1 where it is larger", activeMax);
 }
 
 [[nodiscard]] float boundG(float g) {
@@ -93,16 +92,27 @@ void Medium::replaceVolume(Ref<Volume const> &property, Ref<Volume const> volume
     setIfDifferent(property, volume, bits);
 }
 
-Medium::Impl
-Medium::makeImpl(Volume::Impl const &density, Volume::Impl const &albedo) const noexcept {
+int Medium::computeLog2BrickWidth() const noexcept {
+    Affine const densityToWorld{toAffine(transform_) * toAffine(density_->getTransform())};
+    float const voxelVolume{std::abs(densityToWorld.linear().determinant())};
+    float const voxelTau{std::cbrt(voxelVolume) * (sigmaT_ * density_->getActiveMax()).hmax()};
+
+    // 8 / sqrt(voxelTau), rounded to a power of two between 8 and 32.
+    return voxelTau > 0.5F ? 3 : voxelTau > 0.125F ? 4 : 5;
+}
+
+Medium::Impl Medium::makeImpl(
+    Volume::Impl const &density, MajorantGrid const &majorantGrid, Volume::Impl const &albedo
+) const noexcept {
     Affine const mediumToWorld{toAffine(transform_)};
     Impl impl{
         .sigmaT = sigmaT_,
         .phase = {.g = g_},
         .density = density,
+        .majorantGrid = majorantGrid,
         .albedo = albedo,
-        .worldToDensity = makeWorldToVolume(mediumToWorld, density_->getTransform()),
-        .worldToAlbedo = makeWorldToVolume(mediumToWorld, albedo_->getTransform()),
+        .worldToDensity = invertAffine(mediumToWorld * toAffine(density_->getTransform())),
+        .worldToAlbedo = invertAffine(mediumToWorld * toAffine(albedo_->getTransform())),
     };
 
     if (impl.density.type == VolumeType::Constant) {

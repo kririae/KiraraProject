@@ -48,6 +48,9 @@ public:
     /// \brief Returns the field, with any grid in host memory.
     [[nodiscard]] virtual Impl getImpl() const noexcept = 0;
 
+    /// \brief Returns the maximum of each channel over active values.
+    [[nodiscard]] virtual Spectrum getActiveMax() const noexcept = 0;
+
     /// \brief Returns the row-major 3x4 transform from volume space to the medium, by default the
     /// identity.
     [[nodiscard]] virtual std::array<float, 12> getTransform() const noexcept;
@@ -65,6 +68,7 @@ class ConstantVolume final : public Volume {
 
 public:
     [[nodiscard]] Volume::Impl getImpl() const noexcept override;
+    [[nodiscard]] Spectrum getActiveMax() const noexcept override { return value_; }
 
 private:
     ConstantVolume(TXContext &tx, Spectrum const &value);
@@ -78,6 +82,7 @@ class BoxVolume final : public Volume {
 
 public:
     [[nodiscard]] Volume::Impl getImpl() const noexcept override;
+    [[nodiscard]] Spectrum getActiveMax() const noexcept override { return Spectrum{1.0F}; }
 
 private:
     explicit BoxVolume(TXContext &tx) : Volume(tx) {}
@@ -107,6 +112,8 @@ public:
     [[nodiscard]] static Volume::Impl
     makeImpl(GridAsset const &asset, nanovdb::GridData const *grid) noexcept;
 
+    [[nodiscard]] Spectrum getActiveMax() const noexcept override;
+
     [[nodiscard]] std::array<float, 12> getTransform() const noexcept override;
 
 private:
@@ -124,13 +131,10 @@ template <typename T> struct GridVolume::Impl {
 
     nanovdb::NanoGrid<T> const *grid{};
 
-    /// Largest active value of each channel, or zero if all are negative.
-    Value maxValue{};
-
 public:
     [[nodiscard]] KIRA_HOST_DEVICE Accessor getAccessor() const noexcept { return Accessor{*grid}; }
 
-    /// \brief Returns the value of one voxel, clamped to \f$[0,\text{maxValue}]\f$.
+    /// \brief Returns the value of one voxel, or zero if it is negative.
     ///
     /// For uniform \p u in \f$[0,1)^3\f$, the expected value is the trilinear interpolation of the
     /// clamped voxels at \p volumePosition.
@@ -157,9 +161,6 @@ public:
     ///
     /// For a grid, it is a random estimate that depends only on the position.
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f eval3f(Vec3f const &volumePosition) const noexcept;
-
-    /// \brief Returns the maximum over all points and channels.
-    [[nodiscard]] float getMaxValue() const noexcept;
 };
 
 static_assert(std::is_standard_layout_v<Volume::Impl>);

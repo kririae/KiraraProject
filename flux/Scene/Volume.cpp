@@ -1,6 +1,5 @@
 #include "flux/Scene/Volume.h"
 
-#include <algorithm>
 #include <string>
 #include <type_traits>
 
@@ -19,15 +18,6 @@ Volume::~Volume() = default;
 
 std::array<float, 12> Volume::getTransform() const noexcept {
     return {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F};
-}
-
-float Volume::Impl::getMaxValue() const noexcept {
-    if (type == VolumeType::Constant)
-        return storage.constant.hmax();
-    if (type == VolumeType::Box)
-        return 1.0F;
-    return type == VolumeType::FloatGrid ? storage.floatGrid.maxValue
-                                         : storage.vec3fGrid.maxValue.hmax();
 }
 
 Ref<Volume> Volume::create(TXContext &tx, kira::Properties const &props) {
@@ -90,30 +80,32 @@ Volume::Impl GridVolume::getImpl() const noexcept {
 }
 
 Volume::Impl GridVolume::makeImpl(GridAsset const &asset, nanovdb::GridData const *grid) noexcept {
-    return asset.dispatch([&]<typename T>(nanovdb::NanoGrid<T> const &hostGrid) -> Volume::Impl {
-        // The filter reaches one voxel past the active ones.
-        auto const indexBounds = hostGrid.indexBBox().expandBy(1);
-        Bounds3f const bounds{
-            .lower = toVec3f(nanovdb::Vec3f{indexBounds.min()}),
-            .upper = toVec3f(nanovdb::Vec3f{indexBounds.max()}),
-        };
+    auto const paddedBounds = asset.getPaddedBounds();
+    Bounds3f const bounds{
+        .lower = toVec3f(nanovdb::Vec3f{paddedBounds.min()}),
+        .upper = toVec3f(nanovdb::Vec3f{paddedBounds.max()}),
+    };
 
-        auto const maxValue = hostGrid.tree().root().maximum();
+    return asset.dispatch([&]<typename T>(nanovdb::NanoGrid<T> const &) -> Volume::Impl {
         auto const *typedGrid = static_cast<nanovdb::NanoGrid<T> const *>(grid);
         if constexpr (std::is_same_v<T, float>)
             return {
                 .type = VolumeType::FloatGrid,
                 .bounds = bounds,
-                .storage = {.floatGrid = {.grid = typedGrid, .maxValue = std::max(maxValue, 0.0F)}},
+                .storage = {.floatGrid = {.grid = typedGrid}},
             };
         else
             return {
                 .type = VolumeType::Vec3fGrid,
                 .bounds = bounds,
-                .storage = {
-                    .vec3fGrid = {.grid = typedGrid, .maxValue = toVec3f(maxValue).max(0.0F)}
-                },
+                .storage = {.vec3fGrid = {.grid = typedGrid}},
             };
+    });
+}
+
+Spectrum GridVolume::getActiveMax() const noexcept {
+    return gridAsset_->dispatch([](auto const &grid) {
+        return toVec3f(nanovdb::Vec3f{grid.tree().root().maximum()});
     });
 }
 

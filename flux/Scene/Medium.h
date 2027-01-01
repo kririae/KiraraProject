@@ -8,6 +8,7 @@
 #include "flux/Core/Math.h"
 #include "flux/Core/MathUtils.h"
 #include "flux/Core/Ray.h"
+#include "flux/Scene/MajorantGrid.h"
 #include "flux/Scene/RenderObject.h"
 #include "flux/Scene/Volume.h"
 #include "flux/Shading/Interaction.h"
@@ -74,11 +75,18 @@ public:
         setIfDifferent(transform_, makeInvertible(transform), DirtyBits::Transform);
     }
 
+    /// \brief Chooses the brick width for the majorant grid of the density.
+    ///
+    /// \pre The density is a \c GridVolume.
+    [[nodiscard]] int computeLog2BrickWidth() const noexcept;
+
     /// \brief Returns an Impl that refers to the arrays of its arguments.
     ///
     /// \pre \p density and \p albedo are the Impls of the volumes of this medium.
-    [[nodiscard]] Impl
-    makeImpl(Volume::Impl const &density, Volume::Impl const &albedo) const noexcept;
+    /// \pre \p majorantGrid bounds \p density if that is a grid.
+    [[nodiscard]] Impl makeImpl(
+        Volume::Impl const &density, MajorantGrid const &majorantGrid, Volume::Impl const &albedo
+    ) const noexcept;
 
 private:
     Medium(TXContext &tx, kira::Properties const &props);
@@ -104,6 +112,9 @@ struct Medium::Impl {
     /// A constant density is one here, with its value in \c sigmaT.
     Volume::Impl density{};
 
+    /// Used only if \c density is a grid.
+    MajorantGrid majorantGrid{};
+
     /// Values above one count as one.
     Volume::Impl albedo{};
 
@@ -119,9 +130,6 @@ public:
     /// \pre The distances of \p worldRay are finite.
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(Ray const &worldRay) const noexcept;
 
-    [[nodiscard]] KIRA_HOST_DEVICE MediumInteraction
-    makeInteraction(Ray const &worldRay, float distance) const noexcept;
-
     /// \brief Samples where a flight along \p worldRay scatters.
     ///
     /// \p throughput is that of the path before the flight. The sum of the magnitudes of
@@ -132,6 +140,9 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleFreeFlight(
         Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
     ) const noexcept;
+
+    [[nodiscard]] KIRA_HOST_DEVICE MediumInteraction
+    makeInteraction(Ray const &worldRay, float distance) const noexcept;
 
 private:
     /// \brief Transforms a ray to the space of the density, and clips it to the bounds.
