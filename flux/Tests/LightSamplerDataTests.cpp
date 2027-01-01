@@ -81,7 +81,7 @@ void expectConsistentSlots(flux::SceneTableData const &scene, flux::LightSampler
     // A primitive with a slot has an EDF, and its handle names it.
     for (std::uint32_t index = 0; index < scene.primitives.size(); ++index) {
         auto const slot = table.slots.primSlots[index];
-        if (!flux::any(scene.primitiveVisibility[index]))
+        if (!flux::any(scene.primRayVisibility[index]))
             EXPECT_EQ(slot, flux::LightSamplerData::invalidSlot);
         if (slot == flux::LightSamplerData::invalidSlot)
             continue;
@@ -156,7 +156,7 @@ TEST(LightSamplerDataTests, KeepsEmitterIndicesWhenAnEmitterIsHidden) {
 
     ASSERT_EQ(scene.primitives.size(), 4);
     EXPECT_TRUE(scene.primitives[1].hasEDF());
-    ASSERT_EQ(scene.primitiveVisibility[2], flux::RayVisibility::None);
+    ASSERT_EQ(scene.primRayVisibility[2], flux::RayVisibility::None);
     expectConsistentSlots(scene, table);
     EXPECT_NE(table.slots.primSlots[0], flux::LightSamplerData::invalidSlot);
     EXPECT_EQ(table.slots.primSlots[1], flux::LightSamplerData::invalidSlot);

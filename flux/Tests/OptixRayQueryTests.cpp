@@ -58,14 +58,14 @@ public:
 
         std::vector<flux::OptixIas::InstanceDesc> instances;
         for (std::size_t index = 0; index < tableData.primitives.size(); ++index) {
-            auto const visibility{tableData.primitiveVisibility[index]};
+            auto const visibility{tableData.primRayVisibility[index]};
             if (!flux::any(visibility))
                 continue;
             auto const &primitive = tableData.primitives[index];
             instances.push_back({
                 .primitiveIndex = static_cast<std::uint32_t>(index),
                 .gas = gases.at(primitive.geometryIndex),
-                .transform = tableData.transforms[index],
+                .transform = tableData.primTransforms[index],
                 .visibility = visibility,
             });
         }

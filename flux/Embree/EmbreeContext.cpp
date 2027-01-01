@@ -223,12 +223,12 @@ void EmbreeContext::rebuild() try {
     embreeCheck(device_);
     std::size_t numVisible = 0;
     for (std::size_t index = 0; index < table_.primitives.size(); ++index) {
-        auto const visibility{table_.primitiveVisibility[index]};
+        auto const visibility{table_.primRayVisibility[index]};
         if (!any(visibility))
             continue;
 
         ++numVisible;
-        normalTransforms_[index] = makeNormalTransform(table_.transforms[index]);
+        normalTransforms_[index] = makeNormalTransform(table_.primTransforms[index]);
         EmbreeGeometryHandle instance(rtcNewGeometry(device_, RTC_GEOMETRY_TYPE_INSTANCE));
         embreeCheck(device_);
         rtcSetGeometryInstancedScene(
@@ -238,7 +238,7 @@ void EmbreeContext::rebuild() try {
         rtcSetGeometryMask(instance.get(), static_cast<unsigned int>(visibility));
         embreeCheck(device_);
         rtcSetGeometryTransform(
-            instance.get(), 0, RTC_FORMAT_FLOAT3X4_ROW_MAJOR, table_.transforms[index].data()
+            instance.get(), 0, RTC_FORMAT_FLOAT3X4_ROW_MAJOR, table_.primTransforms[index].data()
         );
         embreeCheck(device_);
         rtcCommitGeometry(instance.get());
@@ -286,7 +286,7 @@ EmbreeContext::Impl EmbreeContext::getImpl(LightSamplerType lightSamplerType) co
                 .bsdfs = table_.bsdfs.data(),
                 .edfs = table_.edfs.data(),
             },
-        .transforms = table_.transforms.data(),
+        .transforms = table_.primTransforms.data(),
         .normalTransforms = normalTransforms_.data(),
         .imageTexturePool = imageTexturePool_.getImpl(),
         .lights = lightSampler_.getLightTable(),

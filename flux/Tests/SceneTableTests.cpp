@@ -44,11 +44,11 @@ makePrimitive(flux::Context &context, flux::Ref<flux::TriangleMesh const> const 
 /// Compares the tables two builds produce.
 void expectSameTables(flux::SceneTableData const &actual, flux::SceneTableData const &expected) {
     ASSERT_EQ(actual.primitives.size(), expected.primitives.size());
-    ASSERT_EQ(actual.primitiveVisibility, expected.primitiveVisibility);
+    ASSERT_EQ(actual.primRayVisibility, expected.primRayVisibility);
     for (std::size_t index = 0; index < actual.primitives.size(); ++index) {
-        if (!flux::any(actual.primitiveVisibility[index]))
+        if (!flux::any(actual.primRayVisibility[index]))
             continue;
-        EXPECT_EQ(actual.transforms[index], expected.transforms[index]);
+        EXPECT_EQ(actual.primTransforms[index], expected.primTransforms[index]);
         EXPECT_EQ(actual.primitives[index].geometryIndex, expected.primitives[index].geometryIndex);
         EXPECT_EQ(actual.primitives[index].bsdfIndex, expected.primitives[index].bsdfIndex);
         EXPECT_EQ(actual.primitives[index].edfIndex, expected.primitives[index].edfIndex);
@@ -65,8 +65,8 @@ TEST(SceneTableTests, BuildsEmptyTablesFromAnEmptyContext) {
     table.build(*context);
 
     EXPECT_TRUE(table.primitives.empty());
-    EXPECT_TRUE(table.transforms.empty());
-    EXPECT_TRUE(table.primitiveVisibility.empty());
+    EXPECT_TRUE(table.primTransforms.empty());
+    EXPECT_TRUE(table.primRayVisibility.empty());
     EXPECT_TRUE(table.bsdfs.empty());
     EXPECT_TRUE(table.edfs.empty());
 }
@@ -86,16 +86,16 @@ TEST(SceneTableTests, KeepsEveryPrimitiveIndexWhenOneIsHidden) {
 
     auto const limit = context->getIndexLimit<flux::Primitive>();
     ASSERT_EQ(table.primitives.size(), limit);
-    ASSERT_EQ(table.transforms.size(), limit);
-    ASSERT_EQ(table.primitiveVisibility.size(), limit);
+    ASSERT_EQ(table.primTransforms.size(), limit);
+    ASSERT_EQ(table.primRayVisibility.size(), limit);
     auto const firstIndex = context->getIndex<flux::Primitive>(first->getContextId());
     auto const hiddenIndex = context->getIndex<flux::Primitive>(hidden->getContextId());
     auto const thirdIndex = context->getIndex<flux::Primitive>(third->getContextId());
-    EXPECT_EQ(table.primitiveVisibility[firstIndex], flux::RayVisibility::All);
-    EXPECT_EQ(table.primitiveVisibility[hiddenIndex], flux::RayVisibility::None);
-    EXPECT_EQ(table.primitiveVisibility[thirdIndex], flux::RayVisibility::All);
-    EXPECT_EQ(table.transforms[firstIndex], identity);
-    EXPECT_EQ(table.transforms[thirdIndex], translated(1.0F, 2.0F, 3.0F));
+    EXPECT_EQ(table.primRayVisibility[firstIndex], flux::RayVisibility::All);
+    EXPECT_EQ(table.primRayVisibility[hiddenIndex], flux::RayVisibility::None);
+    EXPECT_EQ(table.primRayVisibility[thirdIndex], flux::RayVisibility::All);
+    EXPECT_EQ(table.primTransforms[firstIndex], identity);
+    EXPECT_EQ(table.primTransforms[thirdIndex], translated(1.0F, 2.0F, 3.0F));
 }
 
 TEST(SceneTableTests, TakesGeometryIndicesFromTheContext) {
@@ -135,6 +135,6 @@ TEST(SceneTableTests, RebuildingMatchesABuildFromScratch) {
     auto freshTable = flux::SceneTableData{};
     freshTable.build(*context);
 
-    EXPECT_EQ(table.primitiveVisibility[removed], flux::RayVisibility::None);
+    EXPECT_EQ(table.primRayVisibility[removed], flux::RayVisibility::None);
     expectSameTables(table, freshTable);
 }
