@@ -2,9 +2,12 @@
 
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/vec2f.h>
+#include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/base/vt/array.h>
+#include <pxr/base/vt/types.h>
+#include <pxr/base/vt/value.h>
 #include <pxr/imaging/hd/changeTracker.h>
 #include <pxr/imaging/hd/meshTopology.h>
 #include <pxr/imaging/hd/meshUtil.h>
@@ -22,11 +25,11 @@
 #include <memory>
 #include <numeric>
 #include <optional>
-#include <stdexcept>
-#include <string>
 #include <utility>
 #include <vector>
 
+#include "flux/Core/HostBuffer.h"
+#include "flux/Core/Math.h"
 #include "flux/Hydra/Instancer.h"
 #include "flux/Hydra/Material.h"
 #include "flux/Hydra/RayVisibility.h"
@@ -37,6 +40,7 @@
 #include "flux/Scene/TriangleMesh.h"
 #include "flux/Shading/BSDF.h"
 #include "flux/Shading/EDF.h"
+#include "kira/Anyhow.h"
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -48,51 +52,36 @@ TF_DEFINE_PRIVATE_TOKENS(
 );
 // clang-format on
 
+constexpr HdDirtyBits geometryDirtyBits{
+    HdChangeTracker::DirtyPoints | HdChangeTracker::DirtyNormals | HdChangeTracker::DirtyPrimvar |
+    HdChangeTracker::DirtyTopology
+};
+
+using IndexBuffer = flux::Shared<flux::HostBuffer<flux::Vec3u>>;
+
+/// The buffer has spare capacity. It is null if \p values is empty.
 template <typename Element, typename Array>
-[[nodiscard]] flux::Shared<flux::HostBuffer<Element>> toHostBuffer(Array const &vectors) {
+[[nodiscard]] flux::Shared<flux::HostBuffer<Element>> toHostBuffer(Array const &values) {
     static_assert(sizeof(Element) == sizeof(typename Array::value_type));
 
-    if (vectors.empty())
+    if (values.empty())
         return nullptr;
 
     auto buffer = std::make_shared<flux::HostBuffer<Element>>();
-    buffer->resize(vectors.size(), vectors.size() + 1);
-    std::memcpy(buffer->data(), vectors.cdata(), vectors.size() * sizeof(Element));
+    buffer->resize(values.size(), values.size() + 1);
+    std::memcpy(buffer->data(), values.cdata(), values.size() * sizeof(Element));
     return buffer;
 }
 
-[[nodiscard]] flux::Shared<flux::HostBuffer<flux::Vec3u>>
-toHostBuffer(VtVec3iArray const &indices) {
-    if (indices.empty())
-        return nullptr;
-
+template <typename Function>
+[[nodiscard]] IndexBuffer makeIndexBuffer(std::size_t triangleCount, Function const &makeIndices) {
     auto buffer = std::make_shared<flux::HostBuffer<flux::Vec3u>>();
-    buffer->resize(indices.size());
-    std::ranges::transform(indices, buffer->data(), [](GfVec3i const &triangle) {
-        return flux::Vec3u{
-            static_cast<std::uint32_t>(triangle[0]), static_cast<std::uint32_t>(triangle[1]),
-            static_cast<std::uint32_t>(triangle[2])
-        };
-    });
+    buffer->resize(triangleCount);
+
+    auto *const indices = buffer->data();
+    for (std::size_t triangle = 0; triangle < triangleCount; ++triangle)
+        indices[triangle] = makeIndices(triangle);
     return buffer;
-}
-
-struct Triangulation {
-    flux::Shared<flux::HostBuffer<flux::Vec3u>> triangles;
-    VtIntArray primitiveParams;
-};
-
-[[nodiscard]] Triangulation triangulate(HdMeshTopology const &topology, SdfPath const &id) {
-    auto const &counts = topology.GetFaceVertexCounts();
-    if (std::reduce(counts.begin(), counts.end(), std::size_t{}) !=
-        topology.GetFaceVertexIndices().size())
-        throw std::invalid_argument("The face vertex counts do not match the face vertex indices");
-
-    VtVec3iArray indices;
-    Triangulation triangulation;
-    HdMeshUtil{&topology, id}.ComputeTriangleIndices(&indices, &triangulation.primitiveParams);
-    triangulation.triangles = toHostBuffer(indices);
-    return triangulation;
 }
 
 [[nodiscard]] std::optional<HdInterpolation>
@@ -113,98 +102,107 @@ findInterpolation(HdSceneDelegate &sceneDelegate, SdfPath const &id, TfToken con
     return *found;
 }
 
-template <typename Element> struct IndexedPrimvar {
-    flux::Shared<flux::HostBuffer<Element>> values;
-    flux::Shared<flux::HostBuffer<flux::Vec3u>> indices;
-};
+/// \brief Returns the triangles of mesh \p id, or nothing if it has none.
+///
+/// \throw kira::Anyhow If the topology is invalid, or refers to a point that does not exist.
+[[nodiscard]] std::optional<flux::TriangleMesh::Data>
+triangulateMesh(HdSceneDelegate &sceneDelegate, SdfPath const &id) {
+    auto const topology = sceneDelegate.GetMeshTopology(id);
+    auto const &faceVertexCounts = topology.GetFaceVertexCounts();
+    auto const &faceVertexIndices = topology.GetFaceVertexIndices();
+    if (std::ranges::any_of(faceVertexCounts, [](int count) { return count < 0; }) ||
+        std::reduce(faceVertexCounts.begin(), faceVertexCounts.end(), std::size_t{}) !=
+            faceVertexIndices.size())
+        throw kira::Anyhow("The face vertex counts do not match the face vertex indices");
 
-template <typename Element, typename Array>
-[[nodiscard]] IndexedPrimvar<Element> toIndexedPrimvar(
-    TfToken const &name, flux::TriangleMesh::Data const &data, VtValue const &value,
-    HdInterpolation interpolation, HdMeshTopology const &topology,
-    VtIntArray const &primitiveParams, SdfPath const &id
-) {
-    if (!value.IsHolding<Array>())
-        throw std::invalid_argument(
-            "The primvar " + name.GetString() + " does not hold " + VtValue{Array{}}.GetTypeName()
-        );
-    auto const &values = value.UncheckedGet<Array>();
-
-    std::size_t count{};
-    VtVec3iArray indices;
-    switch (interpolation) {
-    case HdInterpolationConstant:
-        count = 1;
-        indices = VtVec3iArray(data.triangles->size(), GfVec3i{0});
-        break;
-    case HdInterpolationUniform:
-        count = static_cast<std::size_t>(topology.GetNumFaces());
-        indices.resize(primitiveParams.size());
-        std::ranges::transform(primitiveParams, indices.begin(), [](int param) {
-            return GfVec3i{HdMeshUtil::DecodeFaceIndexFromCoarseFaceParam(param)};
-        });
-        break;
-    case HdInterpolationFaceVarying: {
-        auto const &faceVertexIndices = topology.GetFaceVertexIndices();
-        count = faceVertexIndices.size();
-
-        VtIntArray sequence(faceVertexIndices.size());
-        std::iota(sequence.begin(), sequence.end(), 0);
+    // The corners of each triangle, as positions in faceVertexIndices.
+    IndexBuffer corners;
+    VtIntArray primitiveParams;
+    {
+        VtIntArray positions(faceVertexIndices.size());
+        std::iota(positions.begin(), positions.end(), 0);
         HdMeshTopology const sequential{
-            topology.GetScheme(),           topology.GetOrientation(),
-            topology.GetFaceVertexCounts(), sequence,
+            topology.GetScheme(),      topology.GetOrientation(), faceVertexCounts, positions,
             topology.GetHoleIndices(),
         };
-        VtIntArray unusedParams;
-        HdMeshUtil{&sequential, id}.ComputeTriangleIndices(&indices, &unusedParams);
-        break;
-    }
-    case HdInterpolationVertex:
-    case HdInterpolationVarying:
-    default: count = data.vertices->size(); break;
+        VtVec3iArray triangles;
+        HdMeshUtil{&sequential, id}.ComputeTriangleIndices(&triangles, &primitiveParams);
+        corners = toHostBuffer<flux::Vec3u>(triangles);
     }
 
-    if (values.size() != count)
-        throw std::invalid_argument(
-            "The primvar " + name.GetString() + " has " + std::to_string(values.size()) +
-            " values, but its interpolation needs " + std::to_string(count)
-        );
+    auto const points = sceneDelegate.Get(id, HdTokens->points).GetWithDefault<VtVec3fArray>();
+    if (points.empty() || !corners)
+        return std::nullopt;
 
-    return {toHostBuffer<Element>(values), toHostBuffer(indices)};
-}
-
-[[nodiscard]] flux::TriangleMesh::Data makeMeshData(
-    HdSceneDelegate &sceneDelegate, SdfPath const &id, HdMeshTopology const &topology,
-    flux::Shared<flux::HostBuffer<flux::Vec3f>> const &points,
-    flux::Shared<flux::HostBuffer<flux::Vec3u>> const &triangles, VtIntArray const &primitiveParams
-) {
     flux::TriangleMesh::Data data;
-    data.vertices = points;
-    data.triangles = triangles;
+    data.vertices = toHostBuffer<flux::Vec3f>(points);
+    data.triangles = makeIndexBuffer(corners->size(), [&](std::size_t triangle) {
+        auto const &corner = corners->data()[triangle];
+        return flux::Vec3u{
+            static_cast<std::uint32_t>(faceVertexIndices[corner[0U]]),
+            static_cast<std::uint32_t>(faceVertexIndices[corner[1U]]),
+            static_cast<std::uint32_t>(faceVertexIndices[corner[2U]]),
+        };
+    });
 
-    auto const normalsInterpolation = findInterpolation(sceneDelegate, id, HdTokens->normals);
-    if (normalsInterpolation) {
-        auto indexed = toIndexedPrimvar<flux::Vec3f, VtVec3fArray>(
-            HdTokens->normals, data, sceneDelegate.Get(id, HdTokens->normals),
-            *normalsInterpolation, topology, primitiveParams, id
-        );
-        data.normals = std::move(indexed.values);
-        data.normalIndices = std::move(indexed.indices);
+    // A primvar that does not fit the mesh counts as absent, and both outputs stay empty.
+    auto const readPrimvar =
+        [&]<typename Array>(TfToken const &name, Array &values, IndexBuffer &indices) {
+        auto const interpolation = findInterpolation(sceneDelegate, id, name);
+        if (!interpolation)
+            return;
+
+        std::size_t count{};
+        switch (*interpolation) {
+        case HdInterpolationConstant:
+            count = 1;
+            indices = makeIndexBuffer(corners->size(), [](std::size_t) { return flux::Vec3u{0U}; });
+            break;
+        case HdInterpolationUniform:
+            count = faceVertexCounts.size();
+            indices = makeIndexBuffer(corners->size(), [&](std::size_t triangle) {
+                return flux::Vec3u{
+                    static_cast<std::uint32_t>(HdMeshUtil::DecodeFaceIndexFromCoarseFaceParam(
+                        primitiveParams.AsConst()[triangle]
+                    ))
+                };
+            });
+            break;
+        case HdInterpolationFaceVarying:
+            count = faceVertexIndices.size();
+            indices = corners;
+            break;
+        default: count = points.size(); break;
+        }
+
+        auto const value = sceneDelegate.Get(id, name);
+        if (!value.IsHolding<Array>() || value.GetArraySize() != count) {
+            TF_WARN(
+                "%s: the primvar %s must hold %zu values in %s, not %zu in %s", id.GetText(),
+                name.GetText(), count, VtValue{Array{}}.GetTypeName().c_str(), value.GetArraySize(),
+                value.GetTypeName().c_str()
+            );
+            indices = nullptr;
+            return;
+        }
+        values = value.UncheckedGet<Array>();
+    };
+
+    {
+        VtVec3fArray normals;
+        readPrimvar(HdTokens->normals, normals, data.normalIndices);
+        data.normals = toHostBuffer<flux::Vec3f>(normals);
     }
-
-    if (auto const stInterpolation = findInterpolation(sceneDelegate, id, Tokens->st)) {
-        auto indexed = toIndexedPrimvar<flux::Vec2f, VtVec2fArray>(
-            Tokens->st, data, sceneDelegate.Get(id, Tokens->st), *stInterpolation, topology,
-            primitiveParams, id
-        );
-        data.texCoords = std::move(indexed.values);
-        data.texCoordIndices = std::move(indexed.indices);
+    {
+        VtVec2fArray texCoords;
+        readPrimvar(Tokens->st, texCoords, data.texCoordIndices);
+        data.texCoords = toHostBuffer<flux::Vec2f>(texCoords);
     }
 
     flux::TriangleMesh::checkIndices(data);
 
     auto const scheme = topology.GetScheme();
-    if (!normalsInterpolation && scheme != PxOsdOpenSubdivTokens->none &&
+    if (!data.normals && scheme != PxOsdOpenSubdivTokens->none &&
         scheme != PxOsdOpenSubdivTokens->bilinear)
         data.normals =
             flux::TriangleMesh::computeVertexNormals(data.vertices->span(), data.triangles->span());
@@ -255,34 +253,12 @@ void HdFLuxMesh::Sync(
         instanceTransforms_ =
             HdFLuxComputeInstanceTransforms(sceneDelegate->GetRenderIndex(), GetInstancerId(), id);
 
+    auto const context = param.GetContext();
     try {
-        auto const context = param.GetContext();
-
-        auto const pointsDirty = HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdTokens->points);
-        auto const topologyDirty = HdChangeTracker::IsTopologyDirty(*dirtyBits, id);
-        auto const normalsDirty =
-            HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdTokens->normals);
-        auto const stDirty = HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, Tokens->st);
-
-        if (pointsDirty)
-            points_ = toHostBuffer<flux::Vec3f>(
-                sceneDelegate->Get(id, HdTokens->points).GetWithDefault<VtVec3fArray>()
-            );
-        if (topologyDirty) {
-            auto topology = GetMeshTopology(sceneDelegate);
-            auto triangulation = triangulate(topology, id);
-            topology_ = std::move(topology);
-            triangles_ = std::move(triangulation.triangles);
-            trianglePrimitiveParams_ = std::move(triangulation.primitiveParams);
-        }
-
-        if (!points_ || !triangles_) {
-            geometry_.reset();
-        } else if (pointsDirty || topologyDirty || normalsDirty || stDirty || !geometry_) {
-            auto data = makeMeshData(
-                *sceneDelegate, id, topology_, points_, triangles_, trianglePrimitiveParams_
-            );
-            geometry_ = context->create<flux::TriangleMesh>(std::move(data));
+        if ((*dirtyBits & geometryDirtyBits) != 0) {
+            auto data = triangulateMesh(*sceneDelegate, id);
+            geometry_ = data ? context->create<flux::TriangleMesh>(std::move(*data))
+                             : flux::Ref<flux::TriangleMesh>{};
         }
 
         auto const count = geometry_ ? instanceTransforms_.size() : 0;
@@ -307,7 +283,11 @@ void HdFLuxMesh::Sync(
             primitive.setObjectId(GetPrimId());
             primitive.setInstanceId(instanced ? static_cast<std::int32_t>(i) : -1);
         }
-    } catch (std::exception const &error) { TF_WARN("%s: %s", id.GetText(), error.what()); }
+    } catch (std::exception const &error) {
+        TF_WARN("%s: %s", id.GetText(), error.what());
+        geometry_.reset();
+        truncatePrimitives(*context, 0);
+    }
 
     *dirtyBits &= ~HdChangeTracker::AllSceneDirtyBits;
 }

@@ -38,7 +38,7 @@ The window is the time between an edit that replaces the points and the collecti
 The counts come from these facts:
 
 - A loader allocates the vertices with one spare element, so Embree shares them. `loadObj` holds the parsed positions and `F` at once, 2 copies, until it releases the positions. `loadPly` holds the vertex element that miniply read into the buffer of its reader, and `F`, at least 2 copies, until the reader is destroyed when `loadPly` returns. That buffer holds every property of the vertex rows, so it is larger than one copy of the points when the rows hold normals or texture coordinates.
-- hdFLux copies the points of USD into a buffer with one spare element, in `copyPoints`. `HdFLuxMesh::points_` and the `TriangleMesh` share that buffer, so they count once.
+- hdFLux copies the points of USD into a buffer with one spare element, in `triangulateMesh`.
 - An edit of the points in hdFLux builds a new `F`, and `setGeometry` drops the old mesh. The old mesh stays in the `Context` until `Context::collectGarbage`, which `HdFLuxRenderDelegate::CommitResources` calls before the sync.
 - OptiX keeps no host handle to the points once its upload finishes. `OptixGeometryPool::add` hands the buffer to the deletion queue, which releases it at the first `deleteFinished` after the upload completes, in `OptixHandler::sync` or `render`. The old `F` therefore leaves the window at the later of that call and the collection.
 - Embree keeps the `TriangleMesh::Data` in each `GeometryEntry` until `EmbreeContext::reset`, which `sync` calls first. The old `F` leaves the window at that call, after the collection. `reset` also releases the old `E` before `sync` allocates a new one, so the new `E` never lives beside the old one.
