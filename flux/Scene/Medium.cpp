@@ -93,13 +93,14 @@ void Medium::replaceVolume(Ref<Volume const> &property, Ref<Volume const> volume
     setIfDifferent(property, volume, bits);
 }
 
-Medium::Impl Medium::getImpl() const noexcept {
+Medium::Impl
+Medium::makeImpl(Volume::Impl const &density, Volume::Impl const &albedo) const noexcept {
     Affine const mediumToWorld{toAffine(transform_)};
     Impl impl{
         .sigmaT = sigmaT_,
         .phase = {.g = g_},
-        .density = density_->getImpl(),
-        .albedo = albedo_->getImpl(),
+        .density = density,
+        .albedo = albedo,
         .worldToDensity = makeWorldToVolume(mediumToWorld, density_->getTransform()),
         .worldToAlbedo = makeWorldToVolume(mediumToWorld, albedo_->getTransform()),
     };

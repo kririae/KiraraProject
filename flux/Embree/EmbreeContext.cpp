@@ -133,8 +133,10 @@ void EmbreeContext::rebuild() try {
     imageTexturePool_.build(context_);
 
     if (auto const medium = context_.getWorldMedium()) {
-        worldMedium_ = medium->getImpl();
-        for (auto const &volume : {medium->getDensity(), medium->getAlbedo()})
+        auto const &density = medium->getDensity();
+        auto const &albedo = medium->getAlbedo();
+        worldMedium_ = medium->makeImpl(density->getImpl(), albedo->getImpl());
+        for (auto const &volume : {density, albedo})
             if (auto const gridVolume = volume.dynamicCast<GridVolume const>())
                 worldGrids_.push_back(gridVolume->getGridAsset());
     }
