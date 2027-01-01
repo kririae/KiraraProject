@@ -7,9 +7,8 @@ function(add_hydra_test name)
         SOURCES ${name}.cpp
         HARD_DEPENDENCIES flux_hydra)
 
-    # The test builds against Houdini's USD.
-    target_include_directories(flux.Hydra.${name} SYSTEM
-                               PRIVATE "$<TARGET_PROPERTY:Houdini,INTERFACE_INCLUDE_DIRECTORIES>")
+    # Keep Houdini's MaterialX headers ahead of the include path from GTest.
+    target_include_directories(flux.Hydra.${name} SYSTEM PRIVATE ${hydraIncludeDirs})
 
     if(WIN32)
         set_tests_properties(flux.Hydra.${name} PROPERTIES
