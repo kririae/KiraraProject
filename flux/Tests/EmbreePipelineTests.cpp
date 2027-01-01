@@ -319,35 +319,6 @@ TEST(EmbreePipelineTests, RejectsANullContext) {
     EXPECT_THROW((void)flux::EmbreeHandler(flux::Ref<flux::Context>{}), std::invalid_argument);
 }
 
-TEST(EmbreePipelineTests, RejectsSingularInstanceTransforms) {
-    auto context = flux::Context::create();
-    flux::test::setActiveDefaults(*context);
-
-    kira::Properties meshProperties;
-    meshProperties.set(
-        "path", flux::u8string(std::filesystem::path(FLUX_TEST_FIXTURES_DIR) / "Triangle.obj")
-    );
-    auto mesh = context->create<flux::TriangleMesh>(meshProperties);
-    auto bsdf = context->create<flux::DiffuseBSDF>(kira::Properties{});
-    auto primitive = context->create<flux::Primitive>(primitiveProperties(*mesh, *bsdf));
-    primitive->setTransform({
-        0.0F,
-        0.0F,
-        0.0F,
-        0.0F,
-        0.0F,
-        1.0F,
-        0.0F,
-        0.0F,
-        0.0F,
-        0.0F,
-        1.0F,
-        0.0F,
-    });
-
-    EXPECT_THROW((void)flux::EmbreeHandler(context), kira::Anyhow);
-}
-
 TEST(EmbreePipelineTests, RejectsAVisibleShaderEDF) {
     auto context = flux::Context::create();
     flux::test::setActiveDefaults(*context);

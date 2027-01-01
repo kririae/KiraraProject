@@ -6,6 +6,7 @@
 
 #include "flux/Core/EnumFlags.h"
 #include "flux/Core/Math.h"
+#include "flux/Core/MathUtils.h"
 #include "flux/Core/Ray.h"
 #include "flux/Scene/RenderObject.h"
 #include "flux/Scene/Volume.h"
@@ -70,7 +71,7 @@ public:
     /// \brief Returns the row-major transform from the coordinates of the medium to the world.
     [[nodiscard]] std::array<float, 12> const &getTransform() const noexcept { return transform_; }
     void setTransform(std::array<float, 12> const &transform) {
-        setIfDifferent(transform_, transform, DirtyBits::Transform);
+        setIfDifferent(transform_, makeInvertible(transform), DirtyBits::Transform);
     }
 
     [[nodiscard]] Impl getImpl() const noexcept;

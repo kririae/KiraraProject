@@ -64,6 +64,7 @@ Medium::Medium(TXContext &tx, kira::Properties const &props)
             throw kira::Anyhow("Medium: transform requires 12 row-major matrix elements");
         for (std::size_t index = 0; index < transform_.size(); ++index)
             transform_[index] = values.get<float>(index);
+        transform_ = makeInvertible(transform_);
     }
 }
 
@@ -94,10 +95,6 @@ void Medium::replaceVolume(Ref<Volume const> &property, Ref<Volume const> volume
 
 Medium::Impl Medium::getImpl() const noexcept {
     Affine const mediumToWorld{toAffine(transform_)};
-    // A medium that the transform flattens fills no space.
-    if (mediumToWorld.linear().determinant() == 0.0F)
-        return {};
-
     Impl impl{
         .sigmaT = sigmaT_,
         .phase = {.g = g_},

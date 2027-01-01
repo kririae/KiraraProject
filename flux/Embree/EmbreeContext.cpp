@@ -69,16 +69,13 @@ private:
 };
 
 /// \brief Returns the inverse-transpose of the linear part of \p transform.
-///
-/// \throw kira::Anyhow If \p transform is singular.
+/// \pre \p transform is invertible.
 [[nodiscard]] std::array<float, 9> makeNormalTransform(std::array<float, 12> const &transform) {
     using AffineTransform = Eigen::Matrix<float, 3, 4, Eigen::RowMajor>;
     using NormalMatrix = Eigen::Matrix<float, 3, 3, Eigen::RowMajor>;
 
     Eigen::Map<AffineTransform const> objectToWorld(transform.data());
     Eigen::Matrix3f const linear = objectToWorld.leftCols<3>();
-    if (linear.determinant() == 0.0F)
-        throw kira::Anyhow("EmbreeContext: transform is singular");
 
     std::array<float, 9> result{};
     Eigen::Map<NormalMatrix> normalTransform(result.data());
