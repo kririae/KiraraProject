@@ -4,6 +4,7 @@
 /// \brief Small math utilities shared by host and device code.
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -86,6 +87,9 @@ KIRA_HOST_DEVICE inline void sinCos(float angle, float &sinValue, float &cosValu
 [[nodiscard]] KIRA_HOST_DEVICE inline float angleBetween(Vec3f const &a, Vec3f const &b) noexcept {
     return 2.0F * std::atan2((a - b).norm(), (a + b).norm());
 }
+
+/// \brief Returns an invertible transform close to a row-major 3x4 affine transform.
+[[nodiscard]] std::array<float, 12> makeInvertible(std::array<float, 12> const &transform);
 
 /// \brief Transforms a point by a row-major 3x4 affine transform.
 ///

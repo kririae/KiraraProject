@@ -8,6 +8,7 @@
 
 #include "flux/Core/Bounds.h"
 #include "flux/Core/EnumFlags.h"
+#include "flux/Core/MathUtils.h"
 #include "flux/Core/Ray.h"
 #include "flux/Scene/RenderObject.h"
 #include "kira/Compiler.h"
@@ -67,7 +68,7 @@ public:
 
     [[nodiscard]] std::array<float, 12> const &getTransform() const noexcept { return transform_; }
     void setTransform(std::array<float, 12> const &transform) {
-        setIfDifferent(transform_, transform, DirtyBits::Transform);
+        setIfDifferent(transform_, makeInvertible(transform), DirtyBits::Transform);
     }
 
     [[nodiscard]] RayVisibility getRayVisibility() const noexcept { return rayVisibility_; }

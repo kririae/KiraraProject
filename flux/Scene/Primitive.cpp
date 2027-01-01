@@ -52,6 +52,7 @@ Primitive::Primitive(TXContext &tx, kira::Properties const &props) : RenderObjec
             throw kira::Anyhow("Primitive: transform requires 12 row-major matrix elements");
         for (std::size_t index = 0; index < transform_.size(); ++index)
             transform_[index] = values.get<float>(index);
+        transform_ = makeInvertible(transform_);
     }
 
     if (props.contains("geometry_ctx_id")) {
