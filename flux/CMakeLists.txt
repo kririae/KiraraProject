@@ -70,6 +70,13 @@ target_compile_definitions(flux_optix_headers INTERFACE $<$<PLATFORM_ID:Windows>
 # Compiler options
 # ----------------------------------------------------------
 add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>)
+if(NOT KRR_BUILD_FOR_NATIVE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
+    add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_FRONTEND_VARIANT:GNU>>:-march=x86-64-v3>")
+endif()
+# Host code relies on a * b - c * d being zero when both products are equal, as in the cross product
+# of a collinear triangle.
+add_compile_options($<$<COMPILE_LANG_AND_ID:CXX,GNU>:-ffp-contract=off>
+                    "$<$<COMPILE_LANG_AND_ID:CXX,Clang>:SHELL:-Xclang -ffp-contract=off>")
 add_compile_definitions(
     # CUDA 12.9 does not propagate CCCL's public int128 switch to this libcudacxx path.
     $<$<COMPILE_LANGUAGE:CUDA>:_CCCL_DISABLE_INT128>
