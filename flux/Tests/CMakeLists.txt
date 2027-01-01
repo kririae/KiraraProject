@@ -277,6 +277,9 @@ krr_add_test(
 target_compile_definitions(
     flux.Optix.FuzzUpdateTests PRIVATE FLUX_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Fixtures"
                                        FLUX_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/OptixFuzzUpdateTests")
+# GridBuilder.h of NanoVDB reads the language version from __cplusplus.
+target_compile_options(flux.Optix.FuzzUpdateTests
+                       PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>)
 
 krr_add_test(
     flux Optix LaunchParamsTests
