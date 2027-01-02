@@ -56,6 +56,12 @@ upperBoundIndex(T const *values, std::size_t size, U const &value) noexcept {
     return 0.2126F * value.x() + 0.7152F * value.y() + 0.0722F * value.z();
 }
 
+/// \brief Returns \p value, or a tiny positive number if it is close to zero.
+[[nodiscard]] KIRA_HOST_DEVICE inline float avoidZero(float value) noexcept {
+    // As zero_fix in Embree.
+    return std::fabs(value) < 1e-18F ? 1e-18F : value;
+}
+
 /// \brief Bounds \p value to \f$[0,1]\f$.
 [[nodiscard]] KIRA_HOST_DEVICE constexpr float saturate(float value) noexcept {
     return std::clamp(value, 0.0F, 1.0F);

@@ -11,8 +11,9 @@
 
 namespace flux {
 /// \brief A part of a ray on which one majorant bounds the extinction.
+///
+/// It starts where the previous one ends.
 struct MajorantSegment {
-    float tMin{};
     float tMax{};
     float sigmaMaj{};
 };
@@ -21,11 +22,20 @@ struct MajorantSegment {
 class MajorantIterator {
 public:
     /// \param sigmaT Largest extinction of a channel, for a density of one.
-    /// \pre \p ray is in the space of the grid, and inside its bounds.
+    /// \pre \p ray is in the space of the voxels, and inside the bounds of the grid.
     KIRA_HOST_DEVICE
     MajorantIterator(MajorantGrid const &grid, Ray const &ray, float sigmaT) noexcept
-        : grid_(grid), ray_(ray), sigmaT_(sigmaT),
-          segment_{.tMin = ray.minDistance, .tMax = ray.minDistance} {}
+        : grid_(grid), ray_(grid.toBrickSpace(ray)), sigmaT_(sigmaT),
+          segment_{.tMax = ray.minDistance} {
+        float const margin{1.0F / static_cast<float>(4 << grid.log2BrickWidth)};
+        for (int axis{0}; axis < 3; ++axis) {
+            float const slope{avoidZero(ray_.direction[axis])};
+            bool const forward{slope > 0.0F};
+            invDirection_[axis] = 1.0F / slope;
+            exitCorner_[axis] = forward ? 1.0F : 0.0F;
+            exitMargin_[axis] = forward ? margin : -margin;
+        }
+    }
 
     /// \brief Moves to the next segment, or returns false at the end of the ray.
     [[nodiscard]] KIRA_HOST_DEVICE bool advance() noexcept {
@@ -34,14 +44,19 @@ public:
             return false;
 
         auto const brick = grid_.getBrick(ray_(t));
+        float const value{grid_.values[grid_.getIndex(brick)]};
+
+        // An empty brick extends to its empty cube.
+        float const side{std::max(1.0F, -value)};
+        nanovdb::Vec3f const lower{brick & -static_cast<int>(side)};
+        Vec3f const exit{Vec3f{lower[0], lower[1], lower[2]} + exitCorner_ * side + exitMargin_};
+        float const tExit{((exit - ray_.origin) * invDirection_).hmin()};
+
         segment_ = {
-            .tMin = t,
-            .tMax = ray_.maxDistance,
-            .sigmaMaj = sigmaT_ * grid_.getMajorant(brick),
+            .tMax = std::min(ray_.maxDistance, tExit),
+            .sigmaMaj = sigmaT_ * std::max(0.0F, value),
         };
-        return grid_.getTraversalBounds(brick).intersect(
-            ray_.origin, ray_.direction, segment_.tMin, segment_.tMax
-        );
+        return true;
     }
 
     /// \brief Returns the current segment, which is empty before the first \c advance.
@@ -53,6 +68,11 @@ private:
     MajorantGrid grid_;
     Ray ray_;
     float sigmaT_;
+    Vec3f invDirection_;
+    /// The corner of a unit cube where the faces that the ray can leave through meet.
+    Vec3f exitCorner_;
+    /// Moves the end of a segment slightly past the face.
+    Vec3f exitMargin_;
     MajorantSegment segment_;
 };
 
@@ -60,7 +80,7 @@ private:
 class CollisionIterator {
 public:
     KIRA_HOST_DEVICE explicit CollisionIterator(MajorantIterator const &iter) noexcept
-        : iter_(iter), t_(iter.getSegment().tMin) {}
+        : iter_(iter), t_(iter.getSegment().tMax) {}
 
     /// \brief Moves to the next collision, or returns false if there is none.
     ///
@@ -68,7 +88,7 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE bool advance(float u) noexcept {
         float tau{-std::log1p(-u)};
         while (numSteps_++ < maxSteps) {
-            auto const &[tMin, tMax, sigmaMaj] = iter_.getSegment();
+            auto const &[tMax, sigmaMaj] = iter_.getSegment();
             float const tauToEnd{sigmaMaj * (tMax - t_)};
             if (tau < tauToEnd) {
                 t_ += tau / sigmaMaj;
