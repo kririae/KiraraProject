@@ -82,10 +82,6 @@ public:
     /// After a failure, they hold \c huskErrorStatus 1.
     pxr::VtDictionary GetRenderStats() const override;
 
-    /// \brief Returns the sample schedule that the render settings ask for, as of the last commit
-    /// of the resources.
-    [[nodiscard]] HdFLuxSampleSchedule const &GetSchedule() const noexcept { return schedule_; }
-
 private:
     /// \brief Makes the active integrator of \p context follow the render settings.
     void syncIntegrator(flux::Context &context) const;

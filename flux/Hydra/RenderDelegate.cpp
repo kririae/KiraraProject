@@ -231,7 +231,9 @@ pxr::HdRenderParam *HdFLuxRenderDelegate::GetRenderParam() const { return render
 pxr::HdRenderPassSharedPtr HdFLuxRenderDelegate::CreateRenderPass(
     pxr::HdRenderIndex *index, pxr::HdRprimCollection const &collection
 ) {
-    return std::make_shared<HdFLuxRenderPass>(index, collection, *renderParam_, *renderer_);
+    return std::make_shared<HdFLuxRenderPass>(
+        index, collection, *renderParam_, *renderer_, schedule_
+    );
 }
 
 pxr::HdInstancer *

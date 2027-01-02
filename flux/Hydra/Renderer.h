@@ -27,8 +27,7 @@ class HdFLuxRenderParam;
 ///
 /// The image is what the samples converge to, and depends only on the scene of the last sync and
 /// on the spec. An output is converged once the accumulation reaches the target or no active
-/// pixels remain. While the spec has the denoised color, the converged color output holds the
-/// denoised color.
+/// pixels remain. While the schedule denoises, the converged color output holds the denoised color.
 ///
 /// The render thread accumulates samples while an output is not converged, until the param fails.
 class HdFLuxRenderer final {
@@ -53,11 +52,9 @@ public:
     /// \pre A buffer of the outputs is finalized before it is destroyed.
     /// \pre Every output with a channel has the resolution of the spec, and the spec has its
     /// channel.
-    /// \pre If the spec has the denoised color, it has the color, the albedo, and the normal.
     /// \throw kira::Anyhow If CUDA or OptiX fails.
     void StartRender(
-        HdFLuxRenderSpec const &spec, std::span<Output const> outputs,
-        HdFLuxSampleSchedule const &schedule
+        HdFLuxRenderSpec spec, std::span<Output const> outputs, HdFLuxSampleSchedule const &schedule
     );
 
     [[nodiscard]] bool IsConverged() const;
@@ -113,7 +110,7 @@ private:
     // the spec renders nothing.
     std::unique_ptr<Accumulation> accumulation_;
 
-    // Replaced only while the render thread is stopped. Null unless the spec has the denoised
+    // Replaced only while the render thread is stopped. Null unless spec_ has the denoised
     // color.
     std::unique_ptr<flux::OptixFilmDenoiser> denoiser_;
 
