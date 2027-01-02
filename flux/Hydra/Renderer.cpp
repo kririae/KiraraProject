@@ -122,11 +122,14 @@ HdFLuxRenderer::HdFLuxRenderer(HdFLuxRenderParam &param, pxr::HdRenderThread &re
       schedule_{HdFLuxDefaultConvergedSamplesPerPixel, HdFLuxDefaultInteractiveSamplesPerLaunch} {}
 
 void HdFLuxRenderer::StartRender(
-    HdFLuxRenderSpec const &spec, std::span<Output const> outputs,
-    HdFLuxSampleSchedule const &schedule
+    HdFLuxRenderSpec spec, std::span<Output const> outputs, HdFLuxSampleSchedule const &schedule
 ) {
     if (param_.HasFailed())
         return;
+
+    if (schedule.Denoises() && flux::any(spec.channels & flux::FilmChannels::Color))
+        spec.channels = spec.channels | flux::FilmChannels::Albedo | flux::FilmChannels::Normal |
+                        flux::FilmChannels::DenoisedColor;
 
     auto const syncedVersion = param_.GetHandler().getSyncedVersion();
     auto const imageChanged = syncedVersion != syncedVersion_ || spec != spec_;
