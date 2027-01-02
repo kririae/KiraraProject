@@ -17,8 +17,8 @@
 #include "kira/Compiler.h"
 
 namespace flux {
-/// \brief A sampled flight along a ray, which either scatters or reaches the end of the ray.
-struct FreeFlightSample {
+/// \brief A sample of a free flight, which either scatters or reaches the end of the ray.
+struct MediumSample {
     bool scatters{};
 
     /// Factor for the throughput, without the albedo and the phase function.
@@ -138,7 +138,7 @@ public:
     ///
     /// \pre The distances of \p worldRay are finite. \p throughput has a nonzero channel. \p u is
     /// uniform in \f$[0,1)^2\f$.
-    [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleFreeFlight(
+    [[nodiscard]] KIRA_HOST_DEVICE MediumSample sampleFreeFlight(
         Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
     ) const noexcept;
 
@@ -157,12 +157,12 @@ private:
     /// \brief Samples a free flight where the density is one.
     ///
     /// \param pRgb Probability of sampling the distance from each channel.
-    [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample sampleHomogeneousFlight(
+    [[nodiscard]] KIRA_HOST_DEVICE MediumSample sampleHomogeneousFlight(
         Ray const &volumeRay, Spectrum const &pRgb, Vec2f const &u
     ) const noexcept;
 
     template <typename Grid>
-    [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample spectralTracking(
+    [[nodiscard]] KIRA_HOST_DEVICE MediumSample spectralTracking(
         Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u,
         IndependentSampler::Impl sampler
     ) const noexcept;

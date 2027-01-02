@@ -37,7 +37,7 @@ How FLux writes C++, beyond what `.clang-format` and `.clang-tidy` check.
   - `tau` is an optical depth, and `Tr` is a transmittance.
   - `c` is a color channel, and `pRgb` holds the probability of each.
   - `pdf` is a probability density, and `p` is a probability. `pT` is that of a real collision.
-  - `w` is the weight of a flight so far, and `wT` is its part that a real collision takes.
+  - `w` is the weight of a medium sample so far, and `wT` is its part that a real collision takes.
 - Name a local interaction `intr`. Where two are in scope, give each a prefix, such as `surfaceIntr` and `mediumIntr`. A `GeometryInteraction` is `geomIntr`.
 - A value that fully describes what to build is a spec, named `XSpec`. Equal specs build the same result. A spec holds values only, never a pointer to a live object, since a new object at the same address would compare equal.
 - Give a new type that only wraps CUDA the prefix `Cuda`, and a new type of the OptiX backend the prefix `Optix`.

@@ -137,7 +137,7 @@ KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay
     return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
 }
 
-KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
+KIRA_HOST_DEVICE inline MediumSample Medium::Impl::sampleFreeFlight(
     Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
 ) const noexcept {
     if (sigmaT.hmax() == 0.0F)
@@ -186,7 +186,7 @@ KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(float length) const
     return (-sigmaT * length).exp();
 }
 
-KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleHomogeneousFlight(
+KIRA_HOST_DEVICE inline MediumSample Medium::Impl::sampleHomogeneousFlight(
     Ray const &volumeRay, Spectrum const &pRgb, Vec2f const &u
 ) const noexcept {
     std::uint32_t const c{sampleDiscrete(pRgb, u.x())};
@@ -251,7 +251,7 @@ KIRA_HOST_DEVICE Spectrum Medium::Impl::ratioTracking(
 }
 
 template <typename Grid>
-KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::spectralTracking(
+KIRA_HOST_DEVICE MediumSample Medium::Impl::spectralTracking(
     Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u,
     IndependentSampler::Impl sampler
 ) const noexcept {
