@@ -1,7 +1,5 @@
 #include "flux/Optix/OptixGridPool.h"
 
-#include <nanovdb/NanoVDB.h>
-
 #include <utility>
 
 #include "flux/Scene/Context.h"
@@ -21,9 +19,7 @@ void OptixGridPool::sync(Context const &context) {
 
         DeviceBuffer<std::byte> gridData{getStream(), pool_};
         gridData.copyFromHostAndWait(asset->getBytes());
-        auto const *grid = reinterpret_cast<nanovdb::GridData const *>(gridData.data());
-        auto const impl = GridVolume::makeImpl(*asset, grid);
-        entries_.try_emplace(id, Entry{.gridData = std::move(gridData), .impl = impl});
+        entries_.try_emplace(id, std::move(gridData));
     }
 }
 } // namespace flux

@@ -104,6 +104,17 @@ expected = [1.0, 0.86466472, 0.98168436]
 mae = 0.002
 rmse = 0.003
 
+# A view along one axis crosses 20 voxels of 2600 K, 12 of 3000 K, and 32 of zero, out of 64. The
+# expected value is emission_scale * (20 * B(2600) + 12 * B(3000)) / 64, where B is the color that
+# ADR 0009 gives to a black body, with a luminance of one at 3000 K.
+[[case]]
+id = "grid_blackbody"
+scene = "Medium/GridBlackbody.toml"
+spp = 262144
+expected = [1.0098814, 0.8981489, 0.8351798]
+mae = 0.002
+rmse = 0.003
+
 [[case]]
 id = "cbox"
 scene = "Cbox/Cbox.toml"

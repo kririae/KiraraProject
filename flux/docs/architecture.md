@@ -30,3 +30,4 @@ How FLux applies the [design skill](../../.agents/skills/design/SKILL.md) to its
 - [ADR 0006](adr/0006-light-selection.md) explains how the light tree splits direct light samples between infinite and bounded lights.
 - [ADR 0007](adr/0007-volume-emission.md) explains how a path gathers the emission of a medium.
 - [ADR 0008](adr/0008-medium-direct-light.md) explains when a path samples a light at a medium scatter.
+- [ADR 0009](adr/0009-blackbody-emission.md) explains how a grid of temperatures becomes the emission of a medium.
