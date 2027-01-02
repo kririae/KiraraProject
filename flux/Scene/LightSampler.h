@@ -84,7 +84,7 @@ private:
             return 1.0F;
 
         float const boundedLightIrradiance{
-            boundedLights.nodes[0].lightBounds.importance(ctx.position, ctx.normal) *
+            boundedLights.nodes[0].importance(ctx.position, ctx.normal) *
             std::numbers::inv_pi_v<float>
         };
         if (boundedLightIrradiance == 0.0F)

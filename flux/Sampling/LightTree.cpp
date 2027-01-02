@@ -170,6 +170,10 @@ LightTreeData buildLightTree(std::span<LightBounds const> lights) {
     if (buildLights.empty())
         return tree;
 
+    auto const numNodes = 2 * buildLights.size() - 1;
+    tree.nodes.reserve(numNodes);
+    tree.parents.reserve(numNodes);
+
     struct Range {
         std::size_t begin;
         std::size_t end;
@@ -191,7 +195,6 @@ LightTreeData buildLightTree(std::span<LightBounds const> lights) {
         if (part.size() == 1) {
             auto const &light = part.front();
             tree.nodes.push_back({
-                .lightBounds = light.bounds,
                 .childOrSlot = LightTreeNode::leafBit | light.slot,
             });
             tree.leaves[light.slot] = index;
@@ -204,8 +207,29 @@ LightTreeData buildLightTree(std::span<LightBounds const> lights) {
         stack.push_back({.begin = range.begin, .end = middle, .parent = index});
     }
 
-    for (auto node = tree.nodes.size() - 1; node > 0; --node)
-        tree.nodes[tree.parents[node]].lightBounds.extend(tree.nodes[node].lightBounds);
+    // Leaves follow the partitioned lights. In reverse depth-first order each parent
+    // finds its left child on top of the stack and its right child just below it.
+    std::vector<LightBounds> bounds;
+    for (auto i = tree.nodes.size(); i-- > 0;) {
+        auto &node = tree.nodes[i];
+        if (node.isLeaf()) {
+            bounds.push_back(buildLights.back().bounds);
+            buildLights.pop_back();
+        } else {
+            auto const left = bounds.back();
+            bounds.pop_back();
+            bounds.back().extend(left);
+        }
+
+        auto const &light = bounds.back();
+        node.center = light.bounds.getCenter();
+        node.squaredRadius = light.bounds.getDiagonal().norm2() * 0.25F;
+        node.normalBounds = light.normalBounds;
+        float const cosine{light.normalBounds.cosTheta};
+        node.sinTheta = std::sqrt(std::max(1.0F - cosine * cosine, 0.0F));
+        node.power = light.power;
+        node.twoSided = light.twoSided;
+    }
     return tree;
 }
 } // namespace flux
