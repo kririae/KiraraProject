@@ -1,0 +1,18 @@
+[camera]
+position = [0.0, 0.0, 100.0]
+look_at = [0.0, 0.0, 0.0]
+fov = 0.01
+
+[film]
+resolution = [8, 8]
+
+[integrator]
+max_depth = 1
+
+# Grid.toml describes Bands.nvdb. Here it holds both the density and the emission.
+[world_medium]
+sigma_t = [0.0, 8.0, 16.0]
+albedo = 0.0
+density = { type = "grid", path = "Bands.nvdb" }
+emission = { type = "grid", path = "Bands.nvdb" }
+emission_scale = [4.0, 8.0, 16.0]

@@ -73,7 +73,8 @@ if(FLUX_TEST_UV)
         distant_light_and_env_map
         box_medium
         grid_medium
-        grid_medium_fp8)
+        grid_medium_fp8
+        grid_emission)
     set(flux_optix_only_cases mtlx_cbox mtlx_checker)
     set(flux_reference_cases)
     if(KRR_FLUX_TEST_REFERENCES)
