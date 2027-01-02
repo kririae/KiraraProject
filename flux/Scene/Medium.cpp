@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include "flux/Core/Logging.h"
@@ -25,14 +26,14 @@ using Affine = Eigen::Transform<float, 3, Eigen::AffineCompact, Eigen::RowMajor>
     return worldToVolume;
 }
 
-[[nodiscard]] Spectrum boundSigmaT(Spectrum sigmaT) {
-    for (auto &component : sigmaT) {
+[[nodiscard]] Spectrum boundFactor(std::string_view name, Spectrum factor) {
+    for (auto &component : factor) {
         float const bounded{std::clamp(component, 0.0F, std::numeric_limits<float>::max())};
         if (bounded != component)
-            LogWarn("Medium: sigma_t component {} is out of range, using {}", component, bounded);
+            LogWarn("Medium: {} component {} is out of range, using {}", name, component, bounded);
         component = bounded;
     }
-    return sigmaT;
+    return factor;
 }
 
 void warnAlbedo(Volume const &albedo) {
@@ -47,14 +48,25 @@ void warnAlbedo(Volume const &albedo) {
         LogWarn("Medium: g {} is out of range, using {}", g, bounded);
     return bounded;
 }
+
+/// \brief Moves the value of a constant volume into \p factor.
+void foldConstant(Volume::Impl &volume, Spectrum &factor) {
+    if (volume.type != VolumeType::Constant)
+        return;
+    factor = factor * volume.storage.constant;
+    volume.storage.constant = Spectrum{1.0F};
+}
 } // namespace
 
 Medium::Medium(TXContext &tx, kira::Properties const &props)
     : RenderObject(tx), albedo_(Volume::resolve(tx, props, "albedo", Spectrum{0.75F})),
       g_(boundG(props.use_or<float>("g", 0.0F))),
-      density_(Volume::resolve(tx, props, "density", Spectrum{1.0F})) {
+      density_(Volume::resolve(tx, props, "density", Spectrum{1.0F})),
+      emission_(Volume::resolve(tx, props, "emission", Spectrum{0.0F})) {
     if (props.contains("sigma_t"))
-        sigmaT_ = boundSigmaT(useSpectrum(props, "sigma_t"));
+        sigmaT_ = boundFactor("sigma_t", useSpectrum(props, "sigma_t"));
+    if (props.contains("emission_scale"))
+        emissionScale_ = boundFactor("emission_scale", useSpectrum(props, "emission_scale"));
     warnAlbedo(*albedo_);
 
     if (props.contains("transform")) {
@@ -68,7 +80,7 @@ Medium::Medium(TXContext &tx, kira::Properties const &props)
 }
 
 void Medium::setSigmaT(Spectrum const &sigmaT) {
-    setIfDifferent(sigmaT_, boundSigmaT(sigmaT), DirtyBits::SigmaT);
+    setIfDifferent(sigmaT_, boundFactor("sigma_t", sigmaT), DirtyBits::SigmaT);
 }
 
 void Medium::setAlbedo(Ref<Volume const> albedo) {
@@ -84,6 +96,14 @@ void Medium::setDensity(Ref<Volume const> density) {
     replaceVolume(density_, std::move(density), DirtyBits::Density);
 }
 
+void Medium::setEmission(Ref<Volume const> emission) {
+    replaceVolume(emission_, std::move(emission), DirtyBits::Emission);
+}
+
+void Medium::setEmissionScale(Spectrum const &scale) {
+    setIfDifferent(emissionScale_, boundFactor("emission_scale", scale), DirtyBits::EmissionScale);
+}
+
 void Medium::replaceVolume(Ref<Volume const> &property, Ref<Volume const> volume, DirtyBits bits) {
     if (!volume)
         throw std::invalid_argument("Medium: volume must not be null");
@@ -92,7 +112,7 @@ void Medium::replaceVolume(Ref<Volume const> &property, Ref<Volume const> volume
     setIfDifferent(property, volume, bits);
 }
 
-int Medium::computeLog2BrickWidth() const noexcept {
+int Medium::computeDensityLog2BrickWidth() const noexcept {
     Affine const densityToWorld{toAffine(transform_) * toAffine(density_->getTransform())};
     float const voxelVolume{std::abs(densityToWorld.linear().determinant())};
     float const voxelTau{std::cbrt(voxelVolume) * (sigmaT_ * density_->getActiveMax()).hmax()};
@@ -102,23 +122,27 @@ int Medium::computeLog2BrickWidth() const noexcept {
 }
 
 Medium::Impl Medium::makeImpl(
-    Volume::Impl const &density, MajorantGrid const &majorantGrid, Volume::Impl const &albedo
+    Volume::Impl const &density, MajorantGrid const &densityMajorantGrid,
+    Volume::Impl const &albedo, //
+    Volume::Impl const &emission, MajorantGrid const &emissionMajorantGrid
 ) const noexcept {
     Affine const mediumToWorld{toAffine(transform_)};
     Impl impl{
         .sigmaT = sigmaT_,
         .phase = {.g = g_},
         .density = density,
-        .majorantGrid = majorantGrid,
+        .densityMajorantGrid = densityMajorantGrid,
         .albedo = albedo,
+        .emissionScale = emissionScale_,
+        .emission = emission,
+        .emissionMajorantGrid = emissionMajorantGrid,
         .worldToDensity = invertAffine(mediumToWorld * toAffine(density_->getTransform())),
         .worldToAlbedo = invertAffine(mediumToWorld * toAffine(albedo_->getTransform())),
+        .worldToEmission = invertAffine(mediumToWorld * toAffine(emission_->getTransform())),
     };
 
-    if (impl.density.type == VolumeType::Constant) {
-        impl.sigmaT = impl.sigmaT * impl.density.storage.constant;
-        impl.density.storage.constant = Spectrum{1.0F};
-    }
+    foldConstant(impl.density, impl.sigmaT);
+    foldConstant(impl.emission, impl.emissionScale);
     return impl;
 }
 } // namespace flux

@@ -11,22 +11,24 @@
 
 namespace flux {
 /// \brief A part of a ray with one majorant.
-///
-/// It starts where the previous one ends.
 struct MajorantSegment {
+    float tMin{};
     float tMax{};
-    float sigmaMaj{};
+    float majorant{};
 };
 
 /// \brief Iterates over the segments of a ray through a majorant grid.
 class MajorantIterator {
 public:
-    /// \param sigmaT Largest extinction of a channel, for a density of one.
+    /// The part of a ray beyond this many steps counts as empty.
+    static constexpr int maxSteps{8192};
+
+    /// \param scale Factor on the bounds of the grid.
     /// \pre \p ray is in the space of the voxels, and inside the bounds of the grid.
     KIRA_HOST_DEVICE
-    MajorantIterator(MajorantGrid const &grid, Ray const &ray, float sigmaT) noexcept
-        : grid_(grid), ray_(grid.toBrickSpace(ray)), sigmaT_(sigmaT),
-          segment_{.tMax = ray.minDistance} {
+    MajorantIterator(MajorantGrid const &grid, Ray const &ray, float scale) noexcept
+        : grid_(grid), ray_(grid.toBrickSpace(ray)), scale_(scale),
+          segment_{.tMin = ray.minDistance, .tMax = ray.minDistance} {
         float const margin{1.0F / static_cast<float>(64 << grid.log2BrickWidth)};
         for (int axis{0}; axis < 3; ++axis) {
             float const slope{avoidZero(ray_.direction[axis])};
@@ -53,8 +55,9 @@ public:
         float const tExit{((exit - ray_.origin) * invDirection_).hmin()};
 
         segment_ = {
+            .tMin = t,
             .tMax = std::min(ray_.maxDistance, tExit),
-            .sigmaMaj = sigmaT_ * std::max(0.0F, value),
+            .majorant = scale_ * std::max(0.0F, value),
         };
         return true;
     }
@@ -67,7 +70,7 @@ public:
 private:
     MajorantGrid grid_;
     Ray ray_;
-    float sigmaT_;
+    float scale_;
     Vec3f invDirection_;
     /// The corner of a unit cube where the faces that the ray can leave through meet.
     Vec3f exitCorner_;
@@ -87,16 +90,16 @@ public:
     /// \pre \p u is uniform in \f$[0,1)\f$.
     [[nodiscard]] KIRA_HOST_DEVICE bool advance(float u) noexcept {
         float tau{-std::log(1.0F - u)};
-        while (numSteps_++ < maxSteps) {
-            auto const &[tMax, sigmaMaj] = iter_.getSegment();
-            float const tauToEnd{sigmaMaj * (tMax - t_)};
+        while (numSteps_++ < MajorantIterator::maxSteps) {
+            auto const &segment = iter_.getSegment();
+            float const tauToEnd{segment.majorant * (segment.tMax - t_)};
             if (tau < tauToEnd) {
-                t_ += tau / sigmaMaj;
+                t_ += tau / segment.majorant;
                 return true;
             }
 
             tau -= tauToEnd;
-            t_ = tMax;
+            t_ = segment.tMax;
             if (!iter_.advance())
                 return false;
         }
@@ -108,23 +111,90 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE float getDistance() const noexcept { return t_; }
     /// \pre The last \c advance returned true.
     [[nodiscard]] KIRA_HOST_DEVICE float getSigmaMaj() const noexcept {
-        return iter_.getSegment().sigmaMaj;
+        return iter_.getSegment().majorant;
     }
 
 private:
-    /// The part of a ray beyond this many steps counts as empty.
-    static constexpr int maxSteps{8192};
-
     MajorantIterator iter_;
     float t_;
     int numSteps_{0};
 };
 
+namespace detail {
+/// \brief Transforms a ray to the space of a volume, and clips it to the bounds.
+///
+/// Distances stay in world units. A constant volume does not change the ray.
+[[nodiscard]] KIRA_HOST_DEVICE inline Ray clipToVolume(
+    Volume::Impl const &volume, std::array<float, 12> const &worldToVolume, Ray const &worldRay
+) noexcept {
+    if (volume.type == VolumeType::Constant)
+        return worldRay;
+
+    Ray volumeRay{worldRay};
+    volumeRay.origin = transformPoint(worldToVolume.data(), worldRay.origin);
+    volumeRay.direction = transformAffineVec(worldToVolume.data(), worldRay.direction);
+
+    if (!volume.bounds.intersect(
+            volumeRay.origin, volumeRay.direction, volumeRay.minDistance, volumeRay.maxDistance
+        ))
+        volumeRay.minDistance = volumeRay.maxDistance = 0.0F;
+    return volumeRay;
+}
+
+[[nodiscard]] KIRA_HOST_DEVICE inline Ray makeTrackingRay(Ray const &ray) noexcept {
+    return {
+        .origin = ray(ray.minDistance),
+        .direction = ray.direction,
+        .maxDistance = ray.maxDistance - ray.minDistance,
+    };
+}
+
+/// \brief A distance sampled in proportion to the emission majorant.
+struct EmissionDistanceSample {
+    float s{};
+    /// Reciprocal of the PDF. Zero if the ray meets no emission.
+    float invPdf{};
+};
+
+/// \pre \p ray starts at zero. \p u is uniform in \f$[0,1)\f$.
+[[nodiscard]] KIRA_HOST_DEVICE inline EmissionDistanceSample
+sampleEmissionDistance(MajorantGrid const &grid, Ray const &ray, float u) noexcept {
+    MajorantIterator iter{grid, ray, 1.0F};
+    MajorantSegment sampledSegment{};
+    // The integral of the majorant so far.
+    float P{0.0F};
+
+    for (int step{0}; step < MajorantIterator::maxSteps && iter.advance(); ++step) {
+        auto const &segment = iter.getSegment();
+        float const dP{segment.majorant * (segment.tMax - segment.tMin)};
+        if (dP == 0.0F)
+            continue;
+
+        // Weighted reservoir sampling. Either branch leaves u uniform.
+        P += dP;
+        float const uP{u * P};
+        if (uP < dP) {
+            sampledSegment = segment;
+            u = uP / dP;
+        } else {
+            u = (uP - dP) / (P - dP);
+        }
+    }
+
+    if (P == 0.0F)
+        return {};
+    return {
+        .s = sampledSegment.tMin + u * (sampledSegment.tMax - sampledSegment.tMin),
+        .invPdf = P / sampledSegment.majorant,
+    };
+}
+} // namespace detail
+
 KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay) const noexcept {
     if (sigmaT.hmax() == 0.0F)
         return Spectrum{1.0F};
 
-    Ray const volumeRay{clipToDensity(worldRay)};
+    Ray const volumeRay{detail::clipToVolume(density, worldToDensity, worldRay)};
     if (density.isGrid()) {
         auto const sampler = IndependentSampler::Impl::fromSeed(hashFloats(
             volumeRay.origin.x(), volumeRay.origin.y(), volumeRay.origin.z(), //
@@ -143,7 +213,7 @@ KIRA_HOST_DEVICE inline MediumSample Medium::Impl::sampleFreeFlight(
     if (sigmaT.hmax() == 0.0F)
         return {.scatters = false, .weight = Spectrum{1.0F}};
 
-    Ray const volumeRay{clipToDensity(worldRay)};
+    Ray const volumeRay{detail::clipToVolume(density, worldToDensity, worldRay)};
     Spectrum const pRgb{throughput.abs() / throughput.abs().hsum()};
 
     if (density.isGrid()) {
@@ -153,6 +223,25 @@ KIRA_HOST_DEVICE inline MediumSample Medium::Impl::sampleFreeFlight(
         });
     }
     return sampleHomogeneousFlight(volumeRay, pRgb, u);
+}
+
+KIRA_HOST_DEVICE inline Spectrum Medium::Impl::sampleEmission(
+    Ray const &worldRay, MediumSample const &mediumSample, float u
+) const noexcept {
+    Ray flightRay{worldRay};
+    if (mediumSample.scatters)
+        flightRay.maxDistance = mediumSample.distance;
+
+    Ray const ray{
+        detail::makeTrackingRay(detail::clipToVolume(emission, worldToEmission, flightRay))
+    };
+    auto const [s, invPdf] =
+        emission.isGrid()
+            ? detail::sampleEmissionDistance(emissionMajorantGrid, ray, u)
+            : detail::EmissionDistanceSample{.s = u * ray.maxDistance, .invPdf = ray.maxDistance};
+    if (invPdf == 0.0F)
+        return Spectrum{0.0F};
+    return emissionScale * emission.eval3f(ray(s)) * invPdf;
 }
 
 KIRA_HOST_DEVICE inline MediumInteraction
@@ -165,21 +254,6 @@ Medium::Impl::makeInteraction(Ray const &worldRay, float distance) const noexcep
         .phase = phase,
         .albedo = albedo.eval3f(albedoPosition).min(1.0F),
     };
-}
-
-KIRA_HOST_DEVICE inline Ray Medium::Impl::clipToDensity(Ray const &worldRay) const noexcept {
-    if (density.type == VolumeType::Constant)
-        return worldRay;
-
-    Ray volumeRay{worldRay};
-    volumeRay.origin = transformPoint(worldToDensity.data(), worldRay.origin);
-    volumeRay.direction = transformAffineVec(worldToDensity.data(), worldRay.direction);
-
-    if (!density.bounds.intersect(
-            volumeRay.origin, volumeRay.direction, volumeRay.minDistance, volumeRay.maxDistance
-        ))
-        volumeRay.minDistance = volumeRay.maxDistance = 0.0F;
-    return volumeRay;
 }
 
 KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(float length) const noexcept {
@@ -209,23 +283,15 @@ KIRA_HOST_DEVICE inline MediumSample Medium::Impl::sampleHomogeneousFlight(
     };
 }
 
-namespace detail {
-[[nodiscard]] KIRA_HOST_DEVICE inline Ray makeTrackingRay(Ray const &ray) noexcept {
-    return {
-        .origin = ray(ray.minDistance),
-        .direction = ray.direction,
-        .maxDistance = ray.maxDistance - ray.minDistance,
-    };
-}
-} // namespace detail
-
 template <typename Grid>
 KIRA_HOST_DEVICE Spectrum Medium::Impl::ratioTracking(
     Grid const &grid, Ray const &volumeRay, IndependentSampler::Impl sampler
 ) const noexcept {
     auto const accessor = grid.getAccessor();
     Ray const trackingRay{detail::makeTrackingRay(volumeRay)};
-    CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT.hmax()}};
+    CollisionIterator collisionIter{
+        MajorantIterator{densityMajorantGrid, trackingRay, sigmaT.hmax()}
+    };
 
     // Ratio tracking from Novák, Selle, and Jarosz, "Residual Ratio Tracking for Estimating
     // Attenuation in Participating Media", ACM TOG (SIGGRAPH Asia 2014).
@@ -257,7 +323,9 @@ KIRA_HOST_DEVICE MediumSample Medium::Impl::spectralTracking(
 ) const noexcept {
     auto const accessor = grid.getAccessor();
     Ray const trackingRay{detail::makeTrackingRay(volumeRay)};
-    CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT.hmax()}};
+    CollisionIterator collisionIter{
+        MajorantIterator{densityMajorantGrid, trackingRay, sigmaT.hmax()}
+    };
 
     // Spectral tracking with history-aware probabilities from Kutz, Habel, Li, and Novák,
     // "Spectral and Decomposition Tracking for Rendering Heterogeneous Volumes", ACM TOG

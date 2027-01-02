@@ -110,7 +110,8 @@ void EmbreeContext::reset() noexcept {
     geometryImpls_.clear();
     worldMedium_ = {};
     worldGrids_.clear();
-    majorantGridData_ = {};
+    densityMajorantGridData_ = {};
+    emissionMajorantGridData_ = {};
     table_.clear();
     normalTransforms_.clear();
     imageTexturePool_.clear();
@@ -134,16 +135,25 @@ void EmbreeContext::rebuild() try {
     if (auto const medium = context_.getWorldMedium()) {
         auto const &density = medium->getDensity();
         auto const &albedo = medium->getAlbedo();
-        for (auto const &volume : {density, albedo})
+        auto const &emission = medium->getEmission();
+        for (auto const &volume : {density, albedo, emission})
             if (auto const gridVolume = volume.dynamicCast<GridVolume const>())
                 worldGrids_.push_back(gridVolume->getGridAsset());
 
         if (auto const gridVolume = density.dynamicCast<GridVolume const>())
-            majorantGridData_ =
-                buildMajorantGrid(*gridVolume->getGridAsset(), medium->computeLog2BrickWidth());
+            densityMajorantGridData_ = buildMajorantGrid(
+                *gridVolume->getGridAsset(), medium->computeDensityLog2BrickWidth()
+            );
+        if (auto const gridVolume = emission.dynamicCast<GridVolume const>())
+            emissionMajorantGridData_ =
+                buildMajorantGrid(*gridVolume->getGridAsset(), Medium::emissionLog2BrickWidth);
+
         worldMedium_ = medium->makeImpl(
             density->getImpl(),
-            makeMajorantGrid(majorantGridData_, majorantGridData_.values.data()), albedo->getImpl()
+            makeMajorantGrid(densityMajorantGridData_, densityMajorantGridData_.values.data()),
+            albedo->getImpl(), //
+            emission->getImpl(),
+            makeMajorantGrid(emissionMajorantGridData_, emissionMajorantGridData_.values.data())
         );
     }
 

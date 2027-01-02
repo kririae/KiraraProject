@@ -28,15 +28,18 @@ struct MediumSample {
     float distance{};
 };
 
-/// \brief A participating medium, which absorbs and scatters light.
+/// \brief A participating medium, which absorbs, scatters, and emits light.
 ///
-/// The extinction at a point is \c sigma_t times the density.
+/// The extinction at a point is \c sigma_t times the density. The radiance that the medium emits
+/// per world unit is \c emission_scale times the emission, whatever the density.
 ///
 /// \par Properties
 /// - \c sigma_t: optional number or RGB extinction in inverse world units, defaults to 1.
 /// - \c albedo: optional Volume, the fraction of the extinction that scatters, defaults to 0.75.
 /// - \c g: optional asymmetry of the phase function, between -1 and 1, defaults to 0.
 /// - \c density: optional Volume, defaults to 1.
+/// - \c emission: optional Volume, defaults to 0.
+/// - \c emission_scale: optional number or RGB factor on the emission, defaults to 1.
 /// - \c transform: optional row-major 3x4 matrix from the coordinates of the medium to the world.
 class Medium final : public RenderObject {
     friend class TXContext;
@@ -54,6 +57,8 @@ public:
         G = 1U << 2U,
         Density = 1U << 3U,
         Transform = 1U << 4U,
+        Emission = 1U << 5U,
+        EmissionScale = 1U << 6U,
     };
 
     [[nodiscard]] Spectrum const &getSigmaT() const noexcept { return sigmaT_; }
@@ -70,6 +75,13 @@ public:
     /// \pre The volume is not null and belongs to the same Context.
     void setDensity(Ref<Volume const> density);
 
+    [[nodiscard]] Ref<Volume const> const &getEmission() const noexcept { return emission_; }
+    /// \pre The volume is not null and belongs to the same Context.
+    void setEmission(Ref<Volume const> emission);
+
+    [[nodiscard]] Spectrum const &getEmissionScale() const noexcept { return emissionScale_; }
+    void setEmissionScale(Spectrum const &scale);
+
     /// \brief Returns the row-major transform from the coordinates of the medium to the world.
     [[nodiscard]] std::array<float, 12> const &getTransform() const noexcept { return transform_; }
     void setTransform(std::array<float, 12> const &transform) {
@@ -77,16 +89,19 @@ public:
     }
 
     /// \brief Chooses the brick width for the majorant grid of the density.
-    ///
-    /// \pre The density is a \c GridVolume.
-    [[nodiscard]] int computeLog2BrickWidth() const noexcept;
+    [[nodiscard]] int computeDensityLog2BrickWidth() const noexcept;
+
+    /// Brick width for the majorant grid of the emission.
+    static constexpr int emissionLog2BrickWidth{3};
 
     /// \brief Returns an Impl that refers to the arrays of its arguments.
     ///
-    /// \pre \p density and \p albedo are the Impls of the volumes of this medium.
-    /// \pre \p majorantGrid bounds \p density if that is a grid.
+    /// \pre \p density, \p albedo, and \p emission are the Impls of the volumes of this medium.
+    /// \pre Each majorant grid bounds its volume if that is a grid.
     [[nodiscard]] Impl makeImpl(
-        Volume::Impl const &density, MajorantGrid const &majorantGrid, Volume::Impl const &albedo
+        Volume::Impl const &density, MajorantGrid const &densityMajorantGrid,
+        Volume::Impl const &albedo, //
+        Volume::Impl const &emission, MajorantGrid const &emissionMajorantGrid
     ) const noexcept;
 
 private:
@@ -98,6 +113,8 @@ private:
     Ref<Volume const> albedo_;
     float g_{};
     Ref<Volume const> density_;
+    Ref<Volume const> emission_;
+    Spectrum emissionScale_{1.0F};
     std::array<float, 12> transform_{
         1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F,
     };
@@ -114,14 +131,24 @@ struct Medium::Impl {
     Volume::Impl density{};
 
     /// Used only if \c density is a grid.
-    MajorantGrid majorantGrid{};
+    MajorantGrid densityMajorantGrid{};
 
     /// Values above one count as one.
     Volume::Impl albedo{};
 
+    /// Radiance per world unit, for an emission of one.
+    Spectrum emissionScale{};
+
+    /// A constant emission is one here, with its value in \c emissionScale.
+    Volume::Impl emission{};
+
+    /// Used only if \c emission is a grid.
+    MajorantGrid emissionMajorantGrid{};
+
     /// Row-major 3x4 matrices from the world to the space of each volume.
     std::array<float, 12> worldToDensity{};
     std::array<float, 12> worldToAlbedo{};
+    std::array<float, 12> worldToEmission{};
 
 public:
     /// \brief Returns the fraction of light that crosses the medium along \p worldRay.
@@ -142,15 +169,24 @@ public:
         Ray const &worldRay, Spectrum const &throughput, Vec2f const &u
     ) const noexcept;
 
+    [[nodiscard]] KIRA_HOST_DEVICE bool isEmissive() const noexcept {
+        return emissionScale.hmax() > 0.0F;
+    }
+
+    /// \brief Estimates the radiance that the medium emits along the sampled flight.
+    ///
+    /// Its product with the throughput of the path after the flight is unbiased on average over
+    /// flights.
+    ///
+    /// \pre \p mediumSample comes from \c sampleFreeFlight for \p worldRay. \p u is uniform in
+    /// \f$[0,1)\f$.
+    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
+    sampleEmission(Ray const &worldRay, MediumSample const &mediumSample, float u) const noexcept;
+
     [[nodiscard]] KIRA_HOST_DEVICE MediumInteraction
     makeInteraction(Ray const &worldRay, float distance) const noexcept;
 
 private:
-    /// \brief Transforms a ray to the space of the density, and clips it to the bounds.
-    ///
-    /// Distances stay in world units. A constant density does not change the ray.
-    [[nodiscard]] KIRA_HOST_DEVICE Ray clipToDensity(Ray const &worldRay) const noexcept;
-
     /// \brief Returns the transmittance where the density is one.
     [[nodiscard]] KIRA_HOST_DEVICE Spectrum transmittance(float length) const noexcept;
 
