@@ -125,8 +125,15 @@ KIRA_HOST_DEVICE inline Spectrum Medium::Impl::transmittance(Ray const &worldRay
         return Spectrum{1.0F};
 
     Ray const volumeRay{clipToDensity(worldRay)};
-    if (density.isGrid())
-        return density.dispatch([&](auto const &grid) { return ratioTracking(grid, volumeRay); });
+    if (density.isGrid()) {
+        auto const sampler = IndependentSampler::Impl::fromSeed(hashFloats(
+            volumeRay.origin.x(), volumeRay.origin.y(), volumeRay.origin.z(), //
+            volumeRay.direction.x(), volumeRay.direction.y(), volumeRay.direction.z()
+        ));
+        return density.dispatch([&](auto const &grid) {
+            return ratioTracking(grid, volumeRay, sampler);
+        });
+    }
     return transmittance(volumeRay.maxDistance - volumeRay.minDistance);
 }
 
@@ -139,10 +146,12 @@ KIRA_HOST_DEVICE inline FreeFlightSample Medium::Impl::sampleFreeFlight(
     Ray const volumeRay{clipToDensity(worldRay)};
     Spectrum const pRgb{throughput.abs() / throughput.abs().hsum()};
 
-    if (density.isGrid())
+    if (density.isGrid()) {
+        auto const sampler = IndependentSampler::Impl::fromSeed(hashFloats(u.x(), u.y()));
         return density.dispatch([&](auto const &grid) {
-            return spectralTracking(grid, volumeRay, pRgb, u);
+            return spectralTracking(grid, volumeRay, pRgb, u, sampler);
         });
+    }
     return sampleHomogeneousFlight(volumeRay, pRgb, u);
 }
 
@@ -211,15 +220,12 @@ namespace detail {
 } // namespace detail
 
 template <typename Grid>
-KIRA_HOST_DEVICE Spectrum
-Medium::Impl::ratioTracking(Grid const &grid, Ray const &volumeRay) const noexcept {
+KIRA_HOST_DEVICE Spectrum Medium::Impl::ratioTracking(
+    Grid const &grid, Ray const &volumeRay, IndependentSampler::Impl sampler
+) const noexcept {
     auto const accessor = grid.getAccessor();
     Ray const trackingRay{detail::makeTrackingRay(volumeRay)};
     CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT.hmax()}};
-    auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(
-        volumeRay.origin.x(), volumeRay.origin.y(), volumeRay.origin.z(), //
-        volumeRay.direction.x(), volumeRay.direction.y(), volumeRay.direction.z()
-    ));
 
     // Ratio tracking from Novák, Selle, and Jarosz, "Residual Ratio Tracking for Estimating
     // Attenuation in Participating Media", ACM TOG (SIGGRAPH Asia 2014).
@@ -246,12 +252,12 @@ Medium::Impl::ratioTracking(Grid const &grid, Ray const &volumeRay) const noexce
 
 template <typename Grid>
 KIRA_HOST_DEVICE FreeFlightSample Medium::Impl::spectralTracking(
-    Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u
+    Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u,
+    IndependentSampler::Impl sampler
 ) const noexcept {
     auto const accessor = grid.getAccessor();
     Ray const trackingRay{detail::makeTrackingRay(volumeRay)};
     CollisionIterator collisionIter{MajorantIterator{majorantGrid, trackingRay, sigmaT.hmax()}};
-    auto sampler = IndependentSampler::Impl::fromSeed(hashFloats(u.x(), u.y()));
 
     // Spectral tracking with history-aware probabilities from Kutz, Habel, Li, and Novák,
     // "Spectral and Decomposition Tracking for Rendering Heterogeneous Volumes", ACM TOG

@@ -8,6 +8,7 @@
 #include "flux/Core/Math.h"
 #include "flux/Core/MathUtils.h"
 #include "flux/Core/Ray.h"
+#include "flux/Sampling/Sampler.h"
 #include "flux/Scene/MajorantGrid.h"
 #include "flux/Scene/RenderObject.h"
 #include "flux/Scene/Volume.h"
@@ -162,11 +163,13 @@ private:
 
     template <typename Grid>
     [[nodiscard]] KIRA_HOST_DEVICE FreeFlightSample spectralTracking(
-        Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u
+        Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u,
+        IndependentSampler::Impl sampler
     ) const noexcept;
     template <typename Grid>
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
-    ratioTracking(Grid const &grid, Ray const &volumeRay) const noexcept;
+    [[nodiscard]] KIRA_HOST_DEVICE Spectrum ratioTracking(
+        Grid const &grid, Ray const &volumeRay, IndependentSampler::Impl sampler
+    ) const noexcept;
 };
 
 template <> inline constexpr bool isEnumFlags<Medium::DirtyBits> = true;
