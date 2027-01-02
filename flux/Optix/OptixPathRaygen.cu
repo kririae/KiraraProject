@@ -157,24 +157,24 @@ extern "C" __global__ void __raygen__path() { // NOLINT
     auto const &params{optixLaunchParams};
     Lane lane{};
     flux::PathState path;
-    float normalOffset{};
+    flux::Ray ray{};
 
     // Every lane reaches the same two traversals in an iteration. A lane without a ray traces with
     // a zero mask.
     for (;;) {
         // (1) Camera
-        if (lane.tryClaimCameraPath())
+        if (lane.tryClaimCameraPath()) {
             path = startPath<flux::PathState>(lane.getPathIndex());
+            ray = {.origin = path.prevPosition, .direction = path.rayDirection};
+        }
 
         // (2) Intersection
         bool const hasRay{lane.hasPath()};
         if (!hasRay && !lane.mayResume())
             return;
 
-        auto ray{
-            hasRay ? path.getRay(normalOffset)
-                   : flux::Ray{.origin = {}, .direction = {0.0F, 0.0F, 1.0F}}
-        };
+        if (!hasRay)
+            ray = {.origin = {}, .direction = {0.0F, 0.0F, 1.0F}};
         flux::OptixContext::Impl::Hit hit;
         unsigned int const mask{hasRay ? static_cast<unsigned int>(path.visibility) : 0U};
         bool hasHit{params.scene.intersect(ray, hit, params.shaderReorder, mask)};
@@ -238,15 +238,17 @@ extern "C" __global__ void __raygen__path() { // NOLINT
             )};
 
             // (8.3) Scattering
-            if (hasScatter)
+            if (hasScatter) {
                 shadowRay = params.integrator.onMediumScatter(path, mediumIntr, light);
-            else
+                ray = {.origin = mediumIntr.position, .direction = path.rayDirection};
+            } else {
                 shadowRay = params.integrator.onSurfaceHit<OptixEvaluator>(
                     path, params.scene,                          //
                     params.bsdfDispatcher, params.edfDispatcher, //
                     surfaceIntr, light
                 );
-            normalOffset = surfaceIntr.normalOffset;
+                ray = surfaceIntr.spawnRay(path.rayDirection);
+            }
             shadowRay.Ld = shadowRay.Ld * params.scene.worldMedium.transmittance(shadowRay.ray);
 
             // (8.4) Russian roulette

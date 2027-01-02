@@ -107,11 +107,10 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
             continue;
 
         auto path = PathState::fromCameraRay(cameraRay, sampler);
-        float normalOffset{};
+        auto ray = cameraRay.ray;
         while (path.active) {
             // (1) Intersection
             EmbreeContext::Hit hit;
-            auto ray = path.getRay(normalOffset);
             bool const hasHit{params.scene.intersect(ray, hit, path.visibility)};
 
             // (2) First hit
@@ -153,15 +152,17 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
                 )};
 
                 // (4.3) Scattering
-                if (hasScatter)
+                if (hasScatter) {
                     shadowRay = integrator.onMediumScatter(path, mediumIntr, light);
-                else
+                    ray = {.origin = mediumIntr.position, .direction = path.rayDirection};
+                } else {
                     shadowRay = integrator.onSurfaceHit<EmbreeEvaluator>(
                         path, params.scene,            //
                         bsdfDispatcher, edfDispatcher, //
                         surfaceIntr, light
                     );
-                normalOffset = surfaceIntr.normalOffset;
+                    ray = surfaceIntr.spawnRay(path.rayDirection);
+                }
                 shadowRay.Ld = shadowRay.Ld * params.scene.worldMedium.transmittance(shadowRay.ray);
 
                 // (4.4) Russian roulette
