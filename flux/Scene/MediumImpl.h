@@ -372,7 +372,7 @@ KIRA_HOST_DEVICE Spectrum Medium::Impl::ratioTracking(
 
 template <typename Grid>
 KIRA_HOST_DEVICE MediumSample Medium::Impl::spectralTracking(
-    Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u,
+    Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f const &u,
     IndependentSampler::Impl sampler
 ) const noexcept {
     auto const accessor = grid.getAccessor();
@@ -384,16 +384,22 @@ KIRA_HOST_DEVICE MediumSample Medium::Impl::spectralTracking(
     // Spectral tracking with history-aware probabilities from Kutz, Habel, Li, and Novák,
     // "Spectral and Decomposition Tracking for Rendering Heterogeneous Volumes", ACM TOG
     // (SIGGRAPH 2017).
+    //
+    // The flight passes every candidate so far with probability pRgb.dot(w), which only decreases.
+    // It scatters where that falls below one cutoff.
     Spectrum w{1.0F};
-    while (collisionIter.advance(u.y())) {
+    float const cutoff{1.0F - u.x()};
+    float uDistance{u.y()};
+    while (collisionIter.advance(uDistance)) {
         float const s{collisionIter.getDistance()};
         float const sigmaMaj{collisionIter.getSigmaMaj()};
         Vec3f const uFilter{sampler.get3D()};
         auto const d = grid.sample(accessor, trackingRay(s), uFilter);
 
         Spectrum const wT{w * (sigmaT * d / sigmaMaj)};
-        float const pT{pRgb.dot(wT) / pRgb.dot(w)};
-        if (u.x() < pT)
+        float const pT{pRgb.dot(wT)};
+        w = w - wT;
+        if (pT > 0.0F && pRgb.dot(w) < cutoff)
             return {
                 .scatters = true,
                 .weight = wT / pT,
@@ -402,10 +408,9 @@ KIRA_HOST_DEVICE MediumSample Medium::Impl::spectralTracking(
                 .uFilter = uFilter,
             };
 
-        w = (w - wT) / (1.0F - pT);
-        u = sampler.get2D();
+        uDistance = sampler.get1D();
     }
 
-    return {.scatters = false, .weight = w};
+    return {.scatters = false, .weight = w / pRgb.dot(w)};
 }
 } // namespace flux

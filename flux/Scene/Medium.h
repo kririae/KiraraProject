@@ -206,7 +206,7 @@ private:
 
     template <typename Grid>
     [[nodiscard]] KIRA_HOST_DEVICE MediumSample spectralTracking(
-        Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u,
+        Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f const &u,
         IndependentSampler::Impl sampler
     ) const noexcept;
     template <typename Grid>
