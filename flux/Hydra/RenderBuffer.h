@@ -66,6 +66,8 @@ public:
 private:
     void _Deallocate() override;
 
+    template <typename Value> void writePixels(std::span<Value const> pixels);
+
     unsigned int width_ = 0;
     unsigned int height_ = 0;
     pxr::HdFormat format_ = pxr::HdFormatInvalid;

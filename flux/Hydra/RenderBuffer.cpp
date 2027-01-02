@@ -59,22 +59,6 @@ template <typename Function> void visitComponentCount(pxr::HdFormat format, Func
     }
 }
 
-template <typename Value>
-void writePixels(
-    std::span<Value const> pixels,
-    std::variant<std::vector<float>, std::vector<std::int32_t>> &data, std::size_t width,
-    std::size_t height, pxr::HdFormat format
-) {
-    if (pixels.size() != width * height)
-        throw std::invalid_argument("HdFLuxRenderBuffer::Write: pixels do not match the buffer");
-
-    std::visit([&](auto &storage) {
-        visitComponentCount(format, [&]<std::size_t Components>() {
-            writeRows<Components>(pixels, storage.data(), width, height);
-        });
-    }, data);
-}
-
 template <typename Element>
 void readComponents(void const *data, std::size_t size, std::array<double, 4> &components) {
     components[3] = 1.0;
@@ -185,16 +169,21 @@ void HdFLuxRenderBuffer::Clear(pxr::VtValue const &value) {
     }, pixels_);
 }
 
-void HdFLuxRenderBuffer::Write(std::span<flux::Vec3f const> pixels) {
-    writePixels(pixels, pixels_, width_, height_, format_);
-}
+void HdFLuxRenderBuffer::Write(std::span<flux::Vec3f const> pixels) { writePixels(pixels); }
 
-void HdFLuxRenderBuffer::Write(std::span<float const> pixels) {
-    writePixels(pixels, pixels_, width_, height_, format_);
-}
+void HdFLuxRenderBuffer::Write(std::span<float const> pixels) { writePixels(pixels); }
 
-void HdFLuxRenderBuffer::Write(std::span<std::int32_t const> pixels) {
-    writePixels(pixels, pixels_, width_, height_, format_);
+void HdFLuxRenderBuffer::Write(std::span<std::int32_t const> pixels) { writePixels(pixels); }
+
+template <typename Value> void HdFLuxRenderBuffer::writePixels(std::span<Value const> pixels) {
+    if (pixels.size() != std::size_t{width_} * height_)
+        throw std::invalid_argument("HdFLuxRenderBuffer::Write: pixels do not match the buffer");
+
+    std::visit([&](auto &data) {
+        visitComponentCount(format_, [&]<std::size_t Components>() {
+            writeRows<Components>(pixels, data.data(), width_, height_);
+        });
+    }, pixels_);
 }
 
 void HdFLuxRenderBuffer::_Deallocate() {

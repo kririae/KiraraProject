@@ -37,15 +37,6 @@ createTextures(flux::Context &context, std::vector<flux::ImageTextureSpec> const
     return textures;
 }
 
-void setShader(
-    flux::Context &context, flux::ShaderBSDF &bsdf, flux::ShaderEDF &edf,
-    flux::ShaderInstance const &instance
-) {
-    auto const textures = createTextures(context, instance.textures);
-    bsdf.setShader(instance.spec, instance.words, textures);
-    edf.setShader(instance.spec, instance.words, instance.constantRadiance, textures);
-}
-
 [[nodiscard]] std::vector<std::optional<HdFLuxMaterialXXml>>
 toMaterialXXmls(std::vector<HdFLuxPendingMaterial> const &materials) {
     std::vector<std::optional<HdFLuxMaterialXXml>> materialXmls(materials.size());
@@ -112,7 +103,12 @@ void HdFLuxCommitMaterials(HdFLuxRenderParam &param) {
             auto const generated =
                 materialXml ? generateShader(param, material.id, *materialXml) : std::nullopt;
             auto const &instance = generated ? *generated : param.GetFallbackShaderInstance();
-            setShader(*context, *material.bsdf, *material.edf, instance);
+
+            auto const textures = createTextures(*context, instance.textures);
+            material.bsdf->setShader(instance.spec, instance.words, textures);
+            material.edf->setShader(
+                instance.spec, instance.words, instance.constantRadiance, textures
+            );
         } catch (std::exception const &error) {
             TF_WARN("%s: %s", material.id.GetText(), error.what());
         }
