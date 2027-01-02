@@ -29,7 +29,7 @@ public:
     MajorantIterator(MajorantGrid const &grid, Ray const &ray, float scale) noexcept
         : grid_(grid), ray_(grid.toBrickSpace(ray)), scale_(scale),
           segment_{.tMin = ray.minDistance, .tMax = ray.minDistance} {
-        float const margin{1.0F / static_cast<float>(64 << grid.log2BrickWidth)};
+        float const margin{1.0F / static_cast<float>(4 << grid.log2BrickWidth)};
         for (int axis{0}; axis < 3; ++axis) {
             float const slope{avoidZero(ray_.direction[axis])};
             bool const forward{slope > 0.0F};
