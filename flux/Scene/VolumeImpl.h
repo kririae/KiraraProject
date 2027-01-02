@@ -20,6 +20,14 @@ KIRA_HOST_DEVICE inline auto GridVolume::Impl<T>::sample(
 }
 
 KIRA_HOST_DEVICE inline Vec3f Volume::Impl::eval3f(Vec3f const &volumePosition) const noexcept {
+    auto sampler = IndependentSampler::Impl::fromSeed(
+        hashFloats(volumePosition.x(), volumePosition.y(), volumePosition.z())
+    );
+    return eval3f(volumePosition, sampler.get3D());
+}
+
+KIRA_HOST_DEVICE inline Vec3f
+Volume::Impl::eval3f(Vec3f const &volumePosition, Vec3f const &uFilter) const noexcept {
     if (type == VolumeType::Constant)
         return storage.constant;
     if (!bounds.contains(volumePosition))
@@ -27,11 +35,8 @@ KIRA_HOST_DEVICE inline Vec3f Volume::Impl::eval3f(Vec3f const &volumePosition) 
     if (type == VolumeType::Box)
         return Vec3f{1.0F};
 
-    auto sampler = IndependentSampler::Impl::fromSeed(
-        hashFloats(volumePosition.x(), volumePosition.y(), volumePosition.z())
-    );
     return dispatch([&](auto const &grid) {
-        return Vec3f{grid.sample(grid.getAccessor(), volumePosition, sampler.get3D())};
+        return Vec3f{grid.sample(grid.getAccessor(), volumePosition, uFilter)};
     });
 }
 } // namespace flux

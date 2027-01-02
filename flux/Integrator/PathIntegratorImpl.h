@@ -109,7 +109,8 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE bool PathIntegrator::Impl::sampleMediumScatter
 
     if (medium.isEmissive() && path.depth < maxDepth) {
         float const uEmission{path.sampler.get1D(SampleUse::Emission, path.depth)};
-        Spectrum const Le{medium.sampleEmission(ray, mediumSample, uEmission)};
+        Vec3f const uFilter{path.sampler.get3D(SampleUse::Emission, path.depth)};
+        Spectrum const Le{medium.sampleEmission(ray, mediumSample, uEmission, uFilter)};
         path.radiance = path.radiance + path.throughput * Le;
     }
 

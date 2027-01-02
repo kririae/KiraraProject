@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "flux/Core/MathUtils.h"
 #include "flux/Sampling/SamplerImpl.h"
@@ -149,44 +151,71 @@ namespace detail {
     };
 }
 
-/// \brief A distance sampled in proportion to the emission majorant.
+/// \brief A point x on a flight, sampled in proportion to the emission majorant.
+///
+/// The flight scatters at y. The rate q is that of x in the balance heuristic.
 struct EmissionDistanceSample {
-    float s{};
-    /// Reciprocal of the PDF. Zero if the ray meets no emission.
-    float invPdf{};
+    /// Distance to x.
+    float sx{};
+
+    /// Zero if the flight meets no emission.
+    float qx{};
+
+    /// \c qx over the PDF of x.
+    float wx{};
+
+    /// Zero if the flight does not scatter in the emission.
+    float qy{};
 };
 
-/// \pre \p ray starts at zero. \p u is uniform in \f$[0,1)\f$.
+/// \param sEnd Length of the flight, which may exceed that of \p ray.
+/// \pre \p ray starts at zero, and its length times each majorant is finite. \p u is uniform in
+/// \f$[0,1)\f$.
 [[nodiscard]] KIRA_HOST_DEVICE inline EmissionDistanceSample
-sampleEmissionDistance(MajorantGrid const &grid, Ray const &ray, float u) noexcept {
+sampleEmissionDistance(MajorantGrid const &grid, Ray const &ray, float sEnd, float u) noexcept {
     MajorantIterator iter{grid, ray, 1.0F};
-    MajorantSegment sampledSegment{};
-    // The integral of the majorant so far.
+    EmissionDistanceSample sample{};
+    MajorantSegment segmentX{};
+    // The integral of the majorant m so far.
     float P{0.0F};
+    float Mx{1.0F};
 
-    for (int step{0}; step < MajorantIterator::maxSteps && iter.advance(); ++step) {
-        auto const &segment = iter.getSegment();
-        float const dP{segment.majorant * (segment.tMax - segment.tMin)};
-        if (dP == 0.0F)
+    bool scatters{false};
+    for (int step{0}; step < MajorantIterator::maxSteps && !scatters && iter.advance(); ++step) {
+        auto segment = iter.getSegment();
+        scatters = sEnd < segment.tMax;
+        float const m{segment.majorant};
+        if (m == 0.0F)
             continue;
 
+        // M is the integral of m over the ray, if m kept its value from here on. So q is the same
+        // everywhere in the segment.
+        float const M{P + m * (ray.maxDistance - segment.tMin)};
+        float const q{std::max(m / M, std::numeric_limits<float>::min())};
+        if (scatters)
+            sample.qy = q;
+
         // Weighted reservoir sampling. Either branch leaves u uniform.
+        segment.tMax = std::min(segment.tMax, sEnd);
+        float const dP{m * (segment.tMax - segment.tMin)};
         P += dP;
         float const uP{u * P};
         if (uP < dP) {
-            sampledSegment = segment;
+            segmentX = segment;
+            Mx = M;
+            sample.qx = q;
             u = uP / dP;
-        } else {
+        } else if (dP > 0.0F) {
             u = (uP - dP) / (P - dP);
         }
     }
 
-    if (P == 0.0F)
-        return {};
-    return {
-        .s = sampledSegment.tMin + u * (sampledSegment.tMax - sampledSegment.tMin),
-        .invPdf = P / sampledSegment.majorant,
-    };
+    // The end of the segment belongs to the next one, which has another q.
+    float const sx{segmentX.tMin + u * (segmentX.tMax - segmentX.tMin)};
+    sample.sx = std::min(sx, std::nextafter(segmentX.tMax, segmentX.tMin));
+    // P now covers the flight, so the PDF of x is m / P.
+    sample.wx = P / Mx;
+    return sample;
 }
 } // namespace detail
 
@@ -226,22 +255,46 @@ KIRA_HOST_DEVICE inline MediumSample Medium::Impl::sampleFreeFlight(
 }
 
 KIRA_HOST_DEVICE inline Spectrum Medium::Impl::sampleEmission(
-    Ray const &worldRay, MediumSample const &mediumSample, float u
+    Ray const &worldRay, MediumSample const &mediumSample, float u, Vec3f const &uFilter
 ) const noexcept {
-    Ray flightRay{worldRay};
-    if (mediumSample.scatters)
-        flightRay.maxDistance = mediumSample.distance;
-
-    Ray const ray{
-        detail::makeTrackingRay(detail::clipToVolume(emission, worldToEmission, flightRay))
+    Ray const emissionRay{detail::clipToVolume(emission, worldToEmission, worldRay)};
+    Ray const ray{detail::makeTrackingRay(emissionRay)};
+    float const sEnd{
+        mediumSample.scatters ? mediumSample.distance - emissionRay.minDistance : ray.maxDistance
     };
-    auto const [s, invPdf] =
-        emission.isGrid()
-            ? detail::sampleEmissionDistance(emissionMajorantGrid, ray, u)
-            : detail::EmissionDistanceSample{.s = u * ray.maxDistance, .invPdf = ray.maxDistance};
-    if (invPdf == 0.0F)
+    if (ray.maxDistance <= 0.0F || sEnd < 0.0F)
         return Spectrum{0.0F};
-    return emissionScale * emission.eval3f(ray(s)) * invPdf;
+
+    // The majorant m of a constant emission is one.
+    float const q{1.0F / ray.maxDistance};
+    float const P{std::min(sEnd, ray.maxDistance)};
+    auto const [sx, qx, wx, qy] =
+        emission.isGrid() ? detail::sampleEmissionDistance(emissionMajorantGrid, ray, sEnd, u)
+                          : detail::EmissionDistanceSample{
+                                .sx = u * P,
+                                .qx = q,
+                                .wx = P * q,
+                                .qy = sEnd < ray.maxDistance ? q : 0.0F,
+                            };
+
+    // The balance heuristic combines x with y, whose rate is the extinction.
+    Spectrum L{};
+    if (qx > 0.0F) {
+        // No flight scatters outside the clipped ray.
+        Ray const densityRay{detail::clipToVolume(density, worldToDensity, worldRay)};
+        float const t{emissionRay.minDistance + sx};
+        Spectrum sigma{};
+        if (t >= densityRay.minDistance && t < densityRay.maxDistance)
+            sigma = sigmaT * density.eval3f(densityRay(t), uFilter);
+        Spectrum const Lx{emissionScale * emission.eval3f(ray(sx), uFilter)};
+        L = Lx * wx / (Spectrum{qx} + sigma);
+    }
+    if (qy > 0.0F) {
+        Vec3f const uy{density.isGrid() ? mediumSample.uFilter : uFilter};
+        Spectrum const Ly{emissionScale * emission.eval3f(ray(sEnd), uy)};
+        L = L + Ly / (Spectrum{qy} + sigmaT * mediumSample.density);
+    }
+    return L;
 }
 
 KIRA_HOST_DEVICE inline MediumInteraction
@@ -280,6 +333,7 @@ KIRA_HOST_DEVICE inline MediumSample Medium::Impl::sampleHomogeneousFlight(
         .scatters = true,
         .weight = sigmaT * Tr / pdf,
         .distance = volumeRay.minDistance + s,
+        .density = Spectrum{1.0F},
     };
 }
 
@@ -334,12 +388,19 @@ KIRA_HOST_DEVICE MediumSample Medium::Impl::spectralTracking(
     while (collisionIter.advance(u.y())) {
         float const s{collisionIter.getDistance()};
         float const sigmaMaj{collisionIter.getSigmaMaj()};
-        auto const d = grid.sample(accessor, trackingRay(s), sampler.get3D());
+        Vec3f const uFilter{sampler.get3D()};
+        auto const d = grid.sample(accessor, trackingRay(s), uFilter);
 
         Spectrum const wT{w * (sigmaT * d / sigmaMaj)};
         float const pT{pRgb.dot(wT) / pRgb.dot(w)};
         if (u.x() < pT)
-            return {.scatters = true, .weight = wT / pT, .distance = volumeRay.minDistance + s};
+            return {
+                .scatters = true,
+                .weight = wT / pT,
+                .distance = volumeRay.minDistance + s,
+                .density = Spectrum{d},
+                .uFilter = uFilter,
+            };
 
         w = (w - wT) / (1.0F - pT);
         u = sampler.get2D();

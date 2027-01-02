@@ -164,6 +164,14 @@ public:
     /// For a grid, it is a random estimate that depends only on the position.
     [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f eval3f(Vec3f const &volumePosition) const noexcept;
 
+    /// \brief Returns the value at a point as a color.
+    ///
+    /// For a grid, it is an estimate whose random numbers are \p uFilter.
+    ///
+    /// \pre \p uFilter is uniform in \f$[0,1)^3\f$.
+    [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f
+    eval3f(Vec3f const &volumePosition, Vec3f const &uFilter) const noexcept;
+
     [[nodiscard]] KIRA_HOST_DEVICE bool isGrid() const noexcept {
         return type != VolumeType::Constant && type != VolumeType::Box;
     }
