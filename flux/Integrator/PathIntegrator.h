@@ -71,14 +71,6 @@ public:
         };
     }
 
-    /// \brief Returns the ray that leaves the previous vertex.
-    [[nodiscard]] KIRA_HOST_DEVICE Ray getRay() const noexcept {
-        return {
-            .origin = offsetRayOrigin(prevPosition, prevNormal, rayDirection),
-            .direction = rayDirection,
-        };
-    }
-
     /// \brief Returns the previous vertex as a reference point for light sampling.
     [[nodiscard]] KIRA_HOST_DEVICE LightSamplingContext getPrevLightCtx() const noexcept {
         return {.position = prevPosition, .normal = prevNormal};

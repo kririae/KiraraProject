@@ -38,6 +38,9 @@ struct GeometryInteraction {
     /// Geometry-space normal derived from the underlying surface.
     Vec3f geometricNormal{};
 
+    /// Minimum ray offset along the geometric normal in geometry space.
+    float normalOffset{};
+
     /// Geometry-space normal used to initialize shading.
     Vec3f shadingNormal{};
 

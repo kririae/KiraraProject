@@ -117,7 +117,7 @@ public:
     ///
     /// \note The OptixContext variant of flux::optix::makeSurfaceInteraction
     [[nodiscard]] KIRA_DEVICE SurfaceInteraction
-    makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept;
+    makeSurfaceInteraction(Hit const &hit) const noexcept;
 
     /// \brief Returns the shader BSDF slot for the given BSDF index.
     [[nodiscard]] KIRA_DEVICE std::uint32_t

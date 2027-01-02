@@ -64,7 +64,7 @@ void traceGuides(
             integrator.onMiss<EmbreeEvaluator>(state, params.scene.lights.envMap);
             break;
         }
-        auto const intr = params.scene.makeSurfaceInteraction(state.ray, hit);
+        auto const intr = params.scene.makeSurfaceInteraction(hit);
         if (!integrator.onSurfaceHit<EmbreeEvaluator>(state, params.scene.table, intr))
             break;
     }
@@ -107,10 +107,10 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
             continue;
 
         auto path = PathState::fromCameraRay(cameraRay, sampler);
+        auto ray = cameraRay.ray;
         while (path.active) {
             // (1) Intersection
             EmbreeContext::Hit hit;
-            auto ray = path.getRay();
             bool const hasHit{params.scene.intersect(ray, hit, path.visibility)};
 
             // (2) First hit
@@ -141,7 +141,7 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
                 if (hasScatter)
                     mediumIntr = params.scene.worldMedium.makeInteraction(ray, scatterDistance);
                 else
-                    surfaceIntr = params.scene.makeSurfaceInteraction(ray, hit);
+                    surfaceIntr = params.scene.makeSurfaceInteraction(hit);
 
                 // (4.2) Light sampling
                 Vec3f const u{path.sampler.get3D(SampleUse::Light, path.depth)};
@@ -152,14 +152,17 @@ void renderPixel(EmbreeLaunchParams const &params, std::size_t pixelIndex) noexc
                 )};
 
                 // (4.3) Scattering
-                if (hasScatter)
+                if (hasScatter) {
                     shadowRay = integrator.onMediumScatter(path, mediumIntr, light);
-                else
+                    ray = {.origin = mediumIntr.position, .direction = path.rayDirection};
+                } else {
                     shadowRay = integrator.onSurfaceHit<EmbreeEvaluator>(
                         path, params.scene,            //
                         bsdfDispatcher, edfDispatcher, //
                         surfaceIntr, light
                     );
+                    ray = surfaceIntr.spawnRay(path.rayDirection);
+                }
                 shadowRay.Ld = shadowRay.Ld * params.scene.worldMedium.transmittance(shadowRay.ray);
 
                 // (4.4) Russian roulette

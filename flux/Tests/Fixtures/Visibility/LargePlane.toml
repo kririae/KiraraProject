@@ -1,0 +1,19 @@
+[camera]
+position = [0.0, 14.0, 68.0]
+look_at = [-1.0, 0.0, 30.0]
+fov = 6.0
+
+[film]
+resolution = [32, 24]
+
+[integrator]
+max_depth = 2
+
+[envmap]
+scale = 1.0
+
+[[primitive]]
+type = "trimesh"
+path = "../Shared/Geometry/CheckerPlane.ply"
+transform = [0.0, 1000.0, 0.0, 0.0, 0.0, 0.0, 1000.0, 0.0, 1000.0, 0.0, 0.0, 0.0]
+bsdf = { type = "diffuse", R = 0.5 }

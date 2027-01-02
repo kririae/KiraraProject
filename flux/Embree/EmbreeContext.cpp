@@ -325,8 +325,7 @@ bool EmbreeContext::Impl::isVisible(Ray const &ray) const noexcept {
     return visibilityRay.tfar >= 0.0F;
 }
 
-SurfaceInteraction
-EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept {
+SurfaceInteraction EmbreeContext::Impl::makeSurfaceInteraction(Hit const &hit) const noexcept {
     auto const &primitive = table.getPrimitive(hit.primitiveIndex);
     auto const &geometry = table.getGeometry(primitive.geometryIndex);
     auto const geomIntr = geometry.computeInteraction(hit.preliminary);
@@ -337,12 +336,14 @@ EmbreeContext::Impl::makeSurfaceInteraction(Ray const &ray, Hit const &hit) cons
     // and transforms by the inverse transpose, exactly like a normal.
     auto const uvGradU = transformVec(normalTransform.data(), geomIntr.uvGradU);
     auto const uvGradV = transformVec(normalTransform.data(), geomIntr.uvGradV);
-    auto const geometricNormal =
-        transformVec(normalTransform.data(), hit.geometricNormal).normalize();
+    auto const normal = transformVec(normalTransform.data(), geomIntr.geometricNormal);
+    float const scale{1.0F / normal.norm()};
+    auto const geometricNormal = normal * scale;
     return {
-        .position = ray(hit.preliminary.distance),
+        .position = transformPointToWorld(hit.primitiveIndex, geomIntr.position),
         .distance = hit.preliminary.distance,
         .geometricNormal = geometricNormal,
+        .normalOffset = geomIntr.normalOffset * scale,
         .shadingNormal = faceForward(
             transformVec(normalTransform.data(), shadingNormal).normalize(), geometricNormal
         ),

@@ -1,8 +1,7 @@
 #pragma once
 
-#include <bit>
+#include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -45,38 +44,24 @@ public:
 };
 
 /// \brief Offsets a surface point to avoid self-intersection.
-///
-/// The normal is oriented toward \p d. The integer offset follows
-/// "A Fast and Robust Method for Avoiding Self-Intersection" by Wächter and
-/// Binder.
-[[nodiscard]] KIRA_HOST_DEVICE inline Vec3f
-offsetRayOrigin(Vec3f const &p, Vec3f const &n, Vec3f const &d) noexcept {
-    constexpr float origin = 1.0F / 32.0F;
-    constexpr float floatScale = 1.0F / 65536.0F;
-    constexpr float intScale = 256.0F;
-
-    auto const fn = d.dot(n) >= 0.0F ? n : -n;
-    auto po = p;
-    for (std::size_t i = 0; i < 3; ++i) {
-        auto const offset = static_cast<std::int32_t>(std::copysign(intScale, p[i]) * fn[i]);
-#if defined(__CUDA_ARCH__)
-        float const moved{__int_as_float(__float_as_int(p[i]) + offset)};
-#else
-        float const moved{std::bit_cast<float>(std::bit_cast<std::int32_t>(p[i]) + offset)};
-#endif
-        po[i] = std::abs(p[i]) < origin ? p[i] + floatScale * fn[i] : moved;
-    }
-    return po;
+[[nodiscard]] KIRA_HOST_DEVICE inline Vec3f offsetRayOrigin(
+    Vec3f const &p, Vec3f const &n, Vec3f const &d, float normalOffset = 0.0F
+) noexcept {
+    constexpr float absolute{0x1p-16F};
+    constexpr float relative{8.0F * std::numeric_limits<float>::epsilon()};
+    float const offset{std::max(normalOffset, absolute + relative * p.abs().hmax())};
+    return p + n * (d.dot(n) >= 0.0F ? offset : -offset);
 }
 
 /// \brief Spawns a visibility ray from \p position to \p target.
 ///
 /// A zero normal leaves its endpoint in place.
 [[nodiscard]] KIRA_HOST_DEVICE inline Ray spawnRayTo(
-    Vec3f const &position, Vec3f const &normal, Vec3f const &target, Vec3f const &targetNormal
+    Vec3f const &position, Vec3f const &normal, Vec3f const &target, Vec3f const &targetNormal,
+    float normalOffset = 0.0F
 ) noexcept {
     auto const initialD = target - position;
-    auto origin = offsetRayOrigin(position, normal, initialD);
+    auto origin = offsetRayOrigin(position, normal, initialD, normalOffset);
     auto d = offsetRayOrigin(target, targetNormal, origin - target) - origin;
     if (d.dot(initialD) <= 0.0F) {
         origin = position + initialD * 0.5F;

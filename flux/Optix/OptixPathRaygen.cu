@@ -1,7 +1,6 @@
 #include "flux/Integrator/PathIntegratorImpl.h"
 #include "flux/Optix/OptixContext.cuh"
 #include "flux/Optix/OptixEvaluator.cuh"
-#include "flux/Optix/OptixInteraction.cuh"
 #include "flux/Optix/OptixLaunchParams.cuh"
 #include "flux/Optix/OptixPathTable.cuh"
 #include "flux/Scene/AdaptiveSampling.h"
@@ -158,20 +157,24 @@ extern "C" __global__ void __raygen__path() { // NOLINT
     auto const &params{optixLaunchParams};
     Lane lane{};
     flux::PathState path;
+    flux::Ray ray{};
 
     // Every lane reaches the same two traversals in an iteration. A lane without a ray traces with
     // a zero mask.
     for (;;) {
         // (1) Camera
-        if (lane.tryClaimCameraPath())
+        if (lane.tryClaimCameraPath()) {
             path = startPath<flux::PathState>(lane.getPathIndex());
+            ray = {.origin = path.prevPosition, .direction = path.rayDirection};
+        }
 
         // (2) Intersection
         bool const hasRay{lane.hasPath()};
         if (!hasRay && !lane.mayResume())
             return;
 
-        auto ray{hasRay ? path.getRay() : flux::Ray{.origin = {}, .direction = {0.0F, 0.0F, 1.0F}}};
+        if (!hasRay)
+            ray = {.origin = {}, .direction = {0.0F, 0.0F, 1.0F}};
         flux::OptixContext::Impl::Hit hit;
         unsigned int const mask{hasRay ? static_cast<unsigned int>(path.visibility) : 0U};
         bool hasHit{params.scene.intersect(ray, hit, params.shaderReorder, mask)};
@@ -212,11 +215,8 @@ extern "C" __global__ void __raygen__path() { // NOLINT
         }
 
         // (7) Resumption
-        if (!lane.hasPath()) {
+        if (!lane.hasPath())
             hasHit = lane.tryResume(path, hit);
-            if (hasHit)
-                ray = path.getRay();
-        }
 
         // (8) Shading
         flux::ShadowRay shadowRay{};
@@ -227,7 +227,7 @@ extern "C" __global__ void __raygen__path() { // NOLINT
             if (hasScatter)
                 mediumIntr = params.scene.worldMedium.makeInteraction(ray, scatterDistance);
             else
-                surfaceIntr = params.scene.makeSurfaceInteraction(ray, hit);
+                surfaceIntr = params.scene.makeSurfaceInteraction(hit);
 
             // (8.2) Light sampling
             flux::Vec3f const u{path.sampler.get3D(flux::SampleUse::Light, path.depth)};
@@ -238,14 +238,17 @@ extern "C" __global__ void __raygen__path() { // NOLINT
             )};
 
             // (8.3) Scattering
-            if (hasScatter)
+            if (hasScatter) {
                 shadowRay = params.integrator.onMediumScatter(path, mediumIntr, light);
-            else
+                ray = {.origin = mediumIntr.position, .direction = path.rayDirection};
+            } else {
                 shadowRay = params.integrator.onSurfaceHit<OptixEvaluator>(
                     path, params.scene,                          //
                     params.bsdfDispatcher, params.edfDispatcher, //
                     surfaceIntr, light
                 );
+                ray = surfaceIntr.spawnRay(path.rayDirection);
+            }
             shadowRay.Ld = shadowRay.Ld * params.scene.worldMedium.transmittance(shadowRay.ray);
 
             // (8.4) Russian roulette
