@@ -22,7 +22,7 @@ struct GridAssetSpec {
     [[nodiscard]] friend bool operator==(GridAssetSpec const &, GridAssetSpec const &) = default;
 };
 
-/// \brief An immutable float, Fp8, or Vec3f grid.
+/// \brief An immutable NanoVDB grid.
 ///
 /// Each node with active values stores their bounds, and the minimum and maximum of each channel.
 class GridAsset final : public RefCountedBase<GridAsset> {
@@ -46,6 +46,8 @@ public:
             return function(*buffer_.data<nanovdb::FloatGrid const>());
         if (type == nanovdb::GridType::Fp8)
             return function(*buffer_.data<nanovdb::Fp8Grid const>());
+        if (type == nanovdb::GridType::Fp16)
+            return function(*buffer_.data<nanovdb::Fp16Grid const>());
         return function(*buffer_.data<nanovdb::Vec3fGrid const>());
     }
 

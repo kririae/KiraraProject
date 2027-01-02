@@ -44,6 +44,8 @@ Ref<GridAsset const> GridAssetPool::getOrCreate(GridAssetSpec const &spec) {
             addMissingStats(*floatGrid);
         else if (auto *const fp8Grid = handle.grid<nanovdb::Fp8>())
             addMissingStats(*fp8Grid);
+        else if (auto *const fp16Grid = handle.grid<nanovdb::Fp16>())
+            addMissingStats(*fp16Grid);
         else
             nanovdb::tools::GridStats<nanovdb::Vec3fGrid, ChannelExtrema>{}.update(
                 *handle.grid<nanovdb::Vec3f>()

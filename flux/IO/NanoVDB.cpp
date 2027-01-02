@@ -42,8 +42,9 @@ nanovdb::GridHandle<> readNanoVDB(
     stream.exceptions(std::ios::failbit | std::ios::badbit);
 
     auto handle{nanovdb::io::readGrid(stream, gridName, nanovdb::HostBuffer{})};
-    if (!handle.grid<float>() && !handle.grid<nanovdb::Fp8>() && !handle.grid<nanovdb::Vec3f>())
-        throw std::runtime_error("the grid holds neither float, nor Fp8, nor Vec3f");
+    if (!handle.grid<float>() && !handle.grid<nanovdb::Fp8>() && !handle.grid<nanovdb::Fp16>() &&
+        !handle.grid<nanovdb::Vec3f>())
+        throw std::runtime_error("the grid holds neither float, nor Fp8, nor Fp16, nor Vec3f");
     if (Eigen::Map<Eigen::Matrix3f const>{handle.gridData()->mMap.mMatF}.determinant() == 0.0F)
         throw std::runtime_error("the transform of the grid is singular");
     return handle;
