@@ -51,6 +51,14 @@ mae = 1e-6
 rmse = 1e-6
 
 [[case]]
+id = "large_plane"
+scene = "Visibility/LargePlane.toml"
+spp = 1024
+expected = [0.5, 0.5, 0.5]
+mae = 0.001
+rmse = 0.002
+
+[[case]]
 id = "distant_lights"
 scene = "Visibility/DistantLights.toml"
 spp = 4096

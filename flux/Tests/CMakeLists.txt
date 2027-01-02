@@ -69,6 +69,7 @@ if(FLUX_TEST_UV)
         magnification
         zero_samples
         camera_transmission
+        large_plane
         distant_lights
         distant_light_and_env_map
         box_medium
