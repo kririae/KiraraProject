@@ -29,10 +29,39 @@ public:
     [[nodiscard]] bool operator==(LightBounds const &) const = default;
 
     void extend(LightBounds const &lights) noexcept;
+};
+
+/// \brief One node of a light tree, over the lights below it.
+///
+/// Nodes are in depth-first order: the left child of an interior node is the next node.
+struct alignas(16) LightTreeNode {
+    static constexpr std::uint32_t leafBit = 1U << 31U;
+
+    Vec3f center{};
+    float squaredRadius{};
+    DirectionCone normalBounds{};
+    float sinTheta{};
+    float power{};
+    std::uint32_t twoSided{};
+    /// Right child of an interior node, or \c leafBit with the slot of the light of a leaf.
+    std::uint32_t childOrSlot{};
+
+public:
+    [[nodiscard]] bool operator==(LightTreeNode const &) const = default;
+
+    [[nodiscard]] KIRA_HOST_DEVICE bool isLeaf() const noexcept {
+        return (childOrSlot & leafBit) != 0;
+    }
+
+    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t getRightChild() const noexcept {
+        return childOrSlot;
+    }
+
+    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t getSlot() const noexcept {
+        return childOrSlot & ~leafBit;
+    }
 
     [[nodiscard]] KIRA_HOST_DEVICE float importance(Vec3f position, Vec3f normal) const noexcept {
-        auto const center = bounds.getCenter();
-        auto const squaredRadius = bounds.getDiagonal().norm2() * 0.25F;
         auto const squaredDistance = (position - center).norm2();
         if (squaredDistance <= squaredRadius)
             return power / squaredRadius;
@@ -46,7 +75,8 @@ public:
             if (twoSided)
                 cosToAxis = std::abs(cosToAxis);
             auto const emitAngle = subtractAngles(
-                subtractAngles(makeAngle(cosToAxis), makeAngle(normalBounds.cosTheta)), boxAngle
+                subtractAngles(makeAngle(cosToAxis), Vec2f{normalBounds.cosTheta, sinTheta}),
+                boxAngle
             );
             if (emitAngle.x() <= cosEmissionSpread)
                 return 0.0F;
@@ -70,32 +100,6 @@ private:
         if (a.x() > b.x())
             return {1.0F, 0.0F};
         return {a.x() * b.x() + a.y() * b.y(), a.y() * b.x() - a.x() * b.y()};
-    }
-};
-
-/// \brief One node of a light tree, over the lights below it.
-///
-/// Nodes are in depth-first order: the left child of an interior node is the next node.
-struct LightTreeNode {
-    static constexpr std::uint32_t leafBit = 1U << 31U;
-
-    LightBounds lightBounds;
-    /// Right child of an interior node, or \c leafBit with the slot of the light of a leaf.
-    std::uint32_t childOrSlot{};
-
-public:
-    [[nodiscard]] bool operator==(LightTreeNode const &) const = default;
-
-    [[nodiscard]] KIRA_HOST_DEVICE bool isLeaf() const noexcept {
-        return (childOrSlot & leafBit) != 0;
-    }
-
-    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t getRightChild() const noexcept {
-        return childOrSlot;
-    }
-
-    [[nodiscard]] KIRA_HOST_DEVICE std::uint32_t getSlot() const noexcept {
-        return childOrSlot & ~leafBit;
     }
 };
 
@@ -172,9 +176,9 @@ private:
 
     [[nodiscard]] KIRA_HOST_DEVICE ChildProbs
     computeChildProbs(Vec3f position, Vec3f normal, std::uint32_t node) const noexcept {
-        auto const leftImportance = nodes[node + 1].lightBounds.importance(position, normal);
+        auto const leftImportance = nodes[node + 1].importance(position, normal);
         auto const rightImportance =
-            nodes[nodes[node].getRightChild()].lightBounds.importance(position, normal);
+            nodes[nodes[node].getRightChild()].importance(position, normal);
         if (leftImportance == rightImportance) {
             auto const half = leftImportance == 0.0F ? 0.0F : 0.5F;
             return {.left = half, .right = half};
@@ -196,6 +200,7 @@ struct LightTreeData {
 /// \pre \p lights contains at most \c LightDistribution::maxLightCount elements.
 [[nodiscard]] LightTreeData buildLightTree(std::span<LightBounds const> lights);
 
+static_assert(sizeof(LightTreeNode) == 48);
 static_assert(std::is_standard_layout_v<LightTreeNode>);
 static_assert(std::is_trivially_copyable_v<LightTreeNode>);
 static_assert(std::is_standard_layout_v<LightTree>);

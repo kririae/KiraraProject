@@ -210,12 +210,11 @@ void expectNodesBoundTheirLight(
 ) {
     auto const leaf = tree.leaves[light];
     if (leaf == flux::LightTree::invalidNode ||
-        !(tree.nodes[leaf].lightBounds.importance(position, normal) > 0.0F))
+        !(tree.nodes[leaf].importance(position, normal) > 0.0F))
         return;
     for (auto node = tree.parents[leaf]; node != flux::LightTree::invalidNode;
          node = tree.parents[node])
-        EXPECT_GT(tree.nodes[node].lightBounds.importance(position, normal), 0.0F)
-            << light << ' ' << node;
+        EXPECT_GT(tree.nodes[node].importance(position, normal), 0.0F) << light << ' ' << node;
 }
 
 std::uint32_t expectSelectionsMatchPMF(
@@ -560,8 +559,7 @@ TEST(SamplerTests, TreeWeighsEachChildByItsImportance) {
         }
     );
     EXPECT_FLOAT_EQ(
-        quarterData.nodes[0].lightBounds.importance({3.0F, -3.0F, 0.0F}, {}),
-        2.0F * std::sqrt(0.5F) / 18.0F
+        quarterData.nodes[0].importance({3.0F, -3.0F, 0.0F}, {}), 2.0F * std::sqrt(0.5F) / 18.0F
     );
 }
 
