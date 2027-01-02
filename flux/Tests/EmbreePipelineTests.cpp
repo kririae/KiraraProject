@@ -451,7 +451,10 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
     auto const dispatcher =
         flux::EDF::Dispatcher{.types = flux::edfTypeBit(flux::EDFType::Constant)};
     // The only light is selected with probability 1.
-    auto const receiver = flux::LightSamplingContext{.position = {0.5F, -2.0F, 3.0F}};
+    auto const receiver = flux::LightSamplingContext{
+        .position = {0.5F, -2.0F, 3.0F},
+        .normal = -worldNormal,
+    };
     for (auto const &uLight : {flux::Vec2f{0.25F, 0.5F}, flux::Vec2f{0.7F, 0.1F}}) {
         auto const light = flux::detail::samplePrimLight<NoShaderEvaluator>(
             scene, dispatcher, receiver, primitiveIndex, uLight
@@ -468,9 +471,10 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
         EXPECT_NEAR(hitPdf, light.pdf, 1e-4F * light.pdf);
         EXPECT_NEAR((hitIntr.geometricNormal - light.normal).norm(), 0.0F, 1e-5F);
 
-        // A path that sampled the hit with the density of the light gains half of the emission.
+        // At a surface, equal BSDF and light PDFs give the hit half the emission.
         auto path = flux::PathState{
             .prevPosition = receiver.position,
+            .prevNormal = receiver.normal,
             .rayDirection = light.wi,
             .rayDirectionPdf = hitPdf,
         };
