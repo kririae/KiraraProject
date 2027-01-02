@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <span>
 #include <type_traits>
@@ -61,7 +62,31 @@ public:
         return childOrSlot & ~leafBit;
     }
 
+    /// \pre On the GPU, the node resides in global memory.
     [[nodiscard]] KIRA_HOST_DEVICE float importance(Vec3f position, Vec3f normal) const noexcept {
+#if defined(__CUDA_ARCH__)
+        uint4 rows[3];
+#pragma unroll
+        for (int i = 0; i < 3; ++i) {
+            auto &row = rows[i];
+            auto const *address = reinterpret_cast<unsigned char const *>(this) + i * sizeof(row);
+            asm("ld.global.v4.b32 {%0, %1, %2, %3}, [%4];"
+                : "=r"(row.x), "=r"(row.y), "=r"(row.z), "=r"(row.w)
+                : "l"(address)
+                : "memory");
+        }
+        LightTreeNode node;
+        static_assert(sizeof(node) == sizeof(rows));
+        memcpy(&node, rows, sizeof(node));
+        return node.computeImportance(position, normal);
+#else
+        return computeImportance(position, normal);
+#endif
+    }
+
+private:
+    [[nodiscard]] KIRA_HOST_DEVICE float
+    computeImportance(Vec3f position, Vec3f normal) const noexcept {
         auto const squaredDistance = (position - center).norm2();
         if (squaredDistance <= squaredRadius)
             return power / squaredRadius;
@@ -91,7 +116,6 @@ public:
         return importance * std::max(receiveAngle.x(), 0.0F);
     }
 
-private:
     [[nodiscard]] KIRA_HOST_DEVICE static Vec2f makeAngle(float cosine) noexcept {
         return {cosine, std::sqrt(std::max(1.0F - cosine * cosine, 0.0F))};
     }
