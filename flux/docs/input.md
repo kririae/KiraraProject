@@ -18,3 +18,4 @@ Past the reader, a resolved path never changes: code compares it, logs it, and o
 
 - Scene content, such as a TOML file or a USD prim, describes the scene: the `Context` and its objects. The scene objects and their adapters, the CLI and hdFLux, follow the content rules.
 - Every other API, such as a handler, a buffer, or a `Film`, takes its arguments from the calling code. Device code cannot throw, so only the host APIs check misuse that would corrupt memory.
+- An object with a singular transform renders without an error, but FLux does not guarantee how it looks.
