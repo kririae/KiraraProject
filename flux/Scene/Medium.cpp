@@ -63,6 +63,10 @@ Medium::Medium(TXContext &tx, kira::Properties const &props)
       g_(boundG(props.use_or<float>("g", 0.0F))),
       density_(Volume::resolve(tx, props, "density", Spectrum{1.0F})),
       emission_(Volume::resolve(tx, props, "emission", Spectrum{0.0F})) {
+    if (density_.dynamicCast<BlackbodyVolume const>()) {
+        LogWarn("Medium: a blackbody volume cannot be a density, using 0");
+        density_ = tx.create<ConstantVolume>(Spectrum{0.0F});
+    }
     if (props.contains("sigma_t"))
         sigmaT_ = boundFactor("sigma_t", useSpectrum(props, "sigma_t"));
     if (props.contains("emission_scale"))

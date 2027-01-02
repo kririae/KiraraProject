@@ -74,7 +74,8 @@ if(FLUX_TEST_UV)
         box_medium
         grid_medium
         grid_medium_fp8
-        grid_emission)
+        grid_emission
+        grid_blackbody)
     set(flux_optix_only_cases mtlx_cbox mtlx_checker)
     set(flux_reference_cases)
     if(KRR_FLUX_TEST_REFERENCES)

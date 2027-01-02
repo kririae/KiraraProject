@@ -1,6 +1,9 @@
 #include "flux/Scene/Volume.h"
 
+#include <algorithm>
+#include <array>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include "flux/Core/Logging.h"
@@ -8,11 +11,19 @@
 #include "flux/Core/ResolvedPath.h"
 #include "flux/Scene/GridAsset.h"
 #include "flux/Scene/TXContext.h"
+#include "flux/Scene/VolumeImpl.h"
 #include "kira/Anyhow.h"
 
 namespace flux {
 namespace {
 [[nodiscard]] Vec3f toVec3f(nanovdb::Vec3f const &value) { return {value[0], value[1], value[2]}; }
+
+[[nodiscard]] std::array<float, 2> usePair(kira::Properties const &props, std::string_view name) {
+    auto const values = props.use_array_view(name);
+    if (values.size() != 2)
+        throw kira::Anyhow("BlackbodyVolume: {} requires two numbers", name);
+    return {values.get<float>(0), values.get<float>(1)};
+}
 } // namespace
 
 Volume::~Volume() = default;
@@ -29,6 +40,8 @@ Ref<Volume> Volume::create(TXContext &tx, kira::Properties const &props) {
         return tx.create<BoxVolume>();
     if (type == "grid")
         return tx.create<GridVolume>(props);
+    if (type == "blackbody")
+        return tx.create<BlackbodyVolume>(props);
     throw kira::Anyhow("Volume: unsupported type '{}'", type);
 }
 
@@ -77,17 +90,17 @@ GridVolume::GridVolume(TXContext &tx, kira::Properties const &props) : Volume(tx
 GridVolume::~GridVolume() = default;
 
 Volume::Impl GridVolume::getImpl() const noexcept {
-    return gridAsset_->dispatch([&](auto const &grid) { return makeImpl(*gridAsset_, &grid); });
+    return gridAsset_->dispatch([&](auto const &grid) { return makeImpl(&grid); });
 }
 
-Volume::Impl GridVolume::makeImpl(GridAsset const &asset, nanovdb::GridData const *grid) noexcept {
-    auto const paddedBounds = asset.getPaddedBounds();
+Volume::Impl GridVolume::makeImpl(nanovdb::GridData const *grid) const noexcept {
+    auto const paddedBounds = gridAsset_->getPaddedBounds();
     Bounds3f const bounds{
         .lower = toVec3f(nanovdb::Vec3f{paddedBounds.min()}),
         .upper = toVec3f(nanovdb::Vec3f{paddedBounds.max()}),
     };
 
-    return asset.dispatch([&]<typename T>(nanovdb::NanoGrid<T> const &) -> Volume::Impl {
+    return gridAsset_->dispatch([&]<typename T>(nanovdb::NanoGrid<T> const &) -> Volume::Impl {
         auto const *typedGrid = static_cast<nanovdb::NanoGrid<T> const *>(grid);
         if constexpr (std::is_same_v<T, float>)
             return {
@@ -117,9 +130,9 @@ Volume::Impl GridVolume::makeImpl(GridAsset const &asset, nanovdb::GridData cons
 }
 
 Spectrum GridVolume::getActiveMax() const noexcept {
-    return gridAsset_->dispatch([](auto const &grid) {
-        return toVec3f(nanovdb::Vec3f{grid.tree().root().maximum()});
-    });
+    return getImpl().toColor(gridAsset_->dispatch([](auto const &grid) {
+        return toVec3f(nanovdb::Vec3f{grid.tree().root().maximum()}).max(0.0F);
+    }));
 }
 
 std::array<float, 12> GridVolume::getTransform() const noexcept {
@@ -131,5 +144,35 @@ std::array<float, 12> GridVolume::getTransform() const noexcept {
         matF[6], matF[7], matF[8], vecF[2],
     };
     return makeInvertible(transform);
+}
+
+BlackbodyVolume::BlackbodyVolume(TXContext &tx, kira::Properties const &props)
+    : GridVolume(tx, props) {
+    constexpr float minHottest{1000.0F};
+    auto const kelvin = usePair(props, "kelvin");
+    auto const range = props.contains("range") ? usePair(props, "range") : std::array{0.0F, 1.0F};
+    float const hottest{std::max(kelvin[1], minHottest)};
+    if (hottest != kelvin[1])
+        LogWarn("BlackbodyVolume: {} K is too cold to scale by, using {} K", kelvin[1], hottest);
+    float const coldest{std::min(kelvin[0], hottest)};
+    if (coldest != kelvin[0])
+        LogWarn("BlackbodyVolume: kelvin falls from {} K, using {} K", kelvin[0], coldest);
+    bool const rises{range[0] < range[1]};
+    if (!rises)
+        LogWarn("BlackbodyVolume: range does not rise, using {} K for every voxel", hottest);
+
+    impl_ = {
+        .hottest = hottest,
+        .hottestVoxel = range[1],
+        .slope = rises ? (hottest - coldest) / (range[1] - range[0]) : 0.0F,
+        .scale = 1.0F / luminance(detail::blackbody(hottest)),
+    };
+}
+
+Volume::Impl BlackbodyVolume::makeImpl(nanovdb::GridData const *grid) const noexcept {
+    auto impl = GridVolume::makeImpl(grid);
+    impl.isBlackbody = true;
+    impl.blackbody = impl_;
+    return impl;
 }
 } // namespace flux

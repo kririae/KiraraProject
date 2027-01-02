@@ -141,12 +141,11 @@ void EmbreeContext::rebuild() try {
                 worldGrids_.push_back(gridVolume->getGridAsset());
 
         if (auto const gridVolume = density.dynamicCast<GridVolume const>())
-            densityMajorantGridData_ = buildMajorantGrid(
-                *gridVolume->getGridAsset(), medium->computeDensityLog2BrickWidth()
-            );
+            densityMajorantGridData_ =
+                buildMajorantGrid(*gridVolume, medium->computeDensityLog2BrickWidth());
         if (auto const gridVolume = emission.dynamicCast<GridVolume const>())
             emissionMajorantGridData_ =
-                buildMajorantGrid(*gridVolume->getGridAsset(), Medium::emissionLog2BrickWidth);
+                buildMajorantGrid(*gridVolume, Medium::emissionLog2BrickWidth);
 
         worldMedium_ = medium->makeImpl(
             density->getImpl(),

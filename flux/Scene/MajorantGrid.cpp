@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "flux/Scene/GridAsset.h"
+#include "flux/Scene/VolumeImpl.h"
 
 namespace flux {
 namespace {
@@ -110,7 +111,9 @@ void mergeEmptyBricks(float *values, Coord const &size) {
 
 template <typename T>
 [[nodiscard]] MajorantGridData
-buildMajorantGrid(nanovdb::NanoGrid<T> const &grid, CoordBBox const &voxels, int log2BrickWidth) {
+buildMajorantGrid(nanovdb::NanoGrid<T> const &grid, GridVolume const &volume, int log2BrickWidth) {
+    auto const impl = volume.getImpl();
+    auto const voxels = volume.getGridAsset()->getPaddedBounds();
     CoordBBox const bricks{voxels.min() >> log2BrickWidth, voxels.max() >> log2BrickWidth};
     auto const &origin = bricks.min();
     auto const size = bricks.dim();
@@ -126,7 +129,8 @@ buildMajorantGrid(nanovdb::NanoGrid<T> const &grid, CoordBBox const &voxels, int
         for (auto const &brick : range) {
             auto const brickVoxels =
                 CoordBBox::createCube(brick << log2BrickWidth, 1 << log2BrickWidth);
-            float const majorant{computeMajorant<T>(accessor, brickVoxels.expandBy(1))};
+            float const maxVoxel{computeMajorant<T>(accessor, brickVoxels.expandBy(1))};
+            float const majorant{impl.toColor(Vec3f{maxVoxel}).hmax()};
             values[layout.getIndex(brick - origin)] = majorant > 0.0F ? majorant : -1.0F;
         }
     });
@@ -141,9 +145,9 @@ buildMajorantGrid(nanovdb::NanoGrid<T> const &grid, CoordBBox const &voxels, int
 }
 } // namespace
 
-MajorantGridData buildMajorantGrid(GridAsset const &asset, int log2BrickWidth) {
-    return asset.dispatch([&](auto const &grid) {
-        return buildMajorantGrid(grid, asset.getPaddedBounds(), log2BrickWidth);
+MajorantGridData buildMajorantGrid(GridVolume const &volume, int log2BrickWidth) {
+    return volume.getGridAsset()->dispatch([&](auto const &grid) {
+        return buildMajorantGrid(grid, volume, log2BrickWidth);
     });
 }
 

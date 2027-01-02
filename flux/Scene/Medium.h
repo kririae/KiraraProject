@@ -43,7 +43,7 @@ struct MediumSample {
 /// - \c sigma_t: optional number or RGB extinction in inverse world units, defaults to 1.
 /// - \c albedo: optional Volume, the fraction of the extinction that scatters, defaults to 0.75.
 /// - \c g: optional asymmetry of the phase function, between -1 and 1, defaults to 0.
-/// - \c density: optional Volume, defaults to 1.
+/// - \c density: optional Volume other than a \c BlackbodyVolume, defaults to 1.
 /// - \c emission: optional Volume, defaults to 0.
 /// - \c emission_scale: optional number or RGB factor on the emission, defaults to 1.
 /// - \c transform: optional row-major 3x4 matrix from the coordinates of the medium to the world.
@@ -78,7 +78,7 @@ public:
     void setG(float g);
 
     [[nodiscard]] Ref<Volume const> const &getDensity() const noexcept { return density_; }
-    /// \pre The volume is not null and belongs to the same Context.
+    /// \pre The volume is not null, belongs to the same Context, and is no \c BlackbodyVolume.
     void setDensity(Ref<Volume const> density);
 
     [[nodiscard]] Ref<Volume const> const &getEmission() const noexcept { return emission_; }

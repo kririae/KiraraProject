@@ -12,9 +12,9 @@
 #include "kira/Compiler.h"
 
 namespace flux {
-class GridAsset;
+class GridVolume;
 
-/// \brief An upper bound on the values of a grid in each brick of voxels.
+/// \brief An upper bound on a field of voxels in each brick.
 ///
 /// A bound covers every channel, in its brick and one voxel past it on each side.
 struct MajorantGrid {
@@ -70,7 +70,7 @@ struct MajorantGridData {
     std::vector<float> values;
 };
 
-[[nodiscard]] MajorantGridData buildMajorantGrid(GridAsset const &asset, int log2BrickWidth);
+[[nodiscard]] MajorantGridData buildMajorantGrid(GridVolume const &volume, int log2BrickWidth);
 
 /// \pre \p values points to the values of \p data, or to a copy of them.
 [[nodiscard]] MajorantGrid

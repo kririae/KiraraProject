@@ -98,7 +98,7 @@ private:
 /// \par Properties
 /// - \c path: NanoVDB file.
 /// - \c grid: optional name of a grid in the file, defaults to \c density.
-class GridVolume final : public Volume {
+class GridVolume : public Volume {
     friend class TXContext;
 
 public:
@@ -110,17 +110,17 @@ public:
 
     [[nodiscard]] Volume::Impl getImpl() const noexcept override;
 
-    /// \pre \p grid points to the grid of \p asset, or to a copy of it.
-    [[nodiscard]] static Volume::Impl
-    makeImpl(GridAsset const &asset, nanovdb::GridData const *grid) noexcept;
+    /// \pre \p grid points to the grid of this volume, or to a copy of it.
+    [[nodiscard]] virtual Volume::Impl makeImpl(nanovdb::GridData const *grid) const noexcept;
 
     [[nodiscard]] Spectrum getActiveMax() const noexcept override;
 
     [[nodiscard]] std::array<float, 12> getTransform() const noexcept override;
 
-private:
+protected:
     GridVolume(TXContext &tx, kira::Properties const &props);
 
+private:
     Ref<GridAsset const> gridAsset_;
 };
 
@@ -144,6 +144,44 @@ public:
     sample(Accessor const &accessor, Vec3f const &volumePosition, Vec3f const &u) const noexcept;
 };
 
+/// \brief The light of black bodies, whose temperatures are the voxels of a grid.
+///
+/// The luminance is one at the second temperature of \c kelvin, and follows that of a black body
+/// at the others. A voxel of zero gives no light.
+///
+/// \par Properties
+/// - \c path, \c grid: as for \c GridVolume.
+/// - \c kelvin: two rising temperatures. Others follow from the voxels linearly.
+/// - \c range: optional rising voxel values at the two temperatures, defaults to 0 and 1.
+class BlackbodyVolume final : public GridVolume {
+    friend class TXContext;
+
+public:
+    struct Impl {
+        /// The second temperature of \c kelvin, and the voxel value that has it.
+        float hottest{};
+        float hottestVoxel{};
+
+        /// Increase of the temperature per unit of a voxel. Not negative.
+        float slope{};
+
+        /// Factor on \c detail::blackbody.
+        float scale{};
+
+        friend bool operator==(Impl const &, Impl const &) = default;
+
+        /// \brief Returns the color of a voxel. No channel falls where \p voxel rises.
+        [[nodiscard]] KIRA_HOST_DEVICE inline Spectrum toColor(float voxel) const noexcept;
+    };
+
+    [[nodiscard]] Volume::Impl makeImpl(nanovdb::GridData const *grid) const noexcept override;
+
+private:
+    BlackbodyVolume(TXContext &tx, kira::Properties const &props);
+
+    Impl impl_;
+};
+
 struct Volume::Impl {
     VolumeType type{VolumeType::Constant};
 
@@ -158,7 +196,14 @@ struct Volume::Impl {
         GridVolume::Impl<nanovdb::Vec3f> vec3fGrid;
     } storage{.constant = Spectrum{1.0F}};
 
+    /// Whether \c blackbody maps the voxels.
+    bool isBlackbody{};
+    BlackbodyVolume::Impl blackbody{};
+
 public:
+    /// \brief Returns the color that a voxel stands for. No channel falls where \p voxel rises.
+    [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f toColor(Vec3f const &voxel) const noexcept;
+
     /// \brief Returns the value at a point as a color.
     ///
     /// For a grid, it is a random estimate that depends only on the position.
@@ -176,7 +221,7 @@ public:
         return type != VolumeType::Constant && type != VolumeType::Box;
     }
 
-    /// \brief Calls a function with the typed grid.
+    /// \brief Calls a function with the typed grid, which holds the voxels before \c toColor.
     /// \pre The field is a grid.
     template <typename Function>
     KIRA_HOST_DEVICE auto dispatch(Function const &function) const noexcept {

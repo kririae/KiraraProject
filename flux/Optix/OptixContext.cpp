@@ -206,6 +206,7 @@ public:
 
     struct MajorantGridKey {
         std::size_t assetId{};
+        BlackbodyVolume::Impl blackbody{};
         int log2BrickWidth{};
 
         friend bool operator==(MajorantGridKey const &, MajorantGridKey const &) = default;
@@ -306,8 +307,9 @@ void OptixContext::pImpl::syncMedium() {
 
     auto const getVolumeImpl = [&](Ref<Volume const> const &volume) {
         auto const gridVolume = volume.dynamicCast<GridVolume const>();
-        return gridVolume ? gridPool.getImpl(gridVolume->getGridAsset()->getId())
-                          : volume->getImpl();
+        return gridVolume
+                   ? gridVolume->makeImpl(gridPool.getGrid(gridVolume->getGridAsset()->getId()))
+                   : volume->getImpl();
     };
     auto const &density = medium->getDensity();
     auto const &emission = medium->getEmission();
@@ -331,13 +333,16 @@ MajorantGrid OptixContext::pImpl::syncMajorantGrid(
         return {};
     }
 
-    auto const &asset = *gridVolume->getGridAsset();
-    auto const key = MajorantGridKey{.assetId = asset.getId(), .log2BrickWidth = log2BrickWidth};
+    auto const key = MajorantGridKey{
+        .assetId = gridVolume->getGridAsset()->getId(),
+        .blackbody = gridVolume->getImpl().blackbody,
+        .log2BrickWidth = log2BrickWidth,
+    };
     if (entry && entry->key == key)
         return entry->impl;
 
     entry.reset();
-    auto const data = buildMajorantGrid(asset, key.log2BrickWidth);
+    auto const data = buildMajorantGrid(*gridVolume, key.log2BrickWidth);
     DeviceBuffer<float> values{getStream(), memoryPool};
     values.copyFromHostAndWait(data.values);
     auto const impl = makeMajorantGrid(data, values.data());
