@@ -10,7 +10,7 @@ __constant__ flux::OptixLaunchParams optixLaunchParams{};
 namespace {
 /// \brief Returns the \p State of the path at \p pathIndex before its first traversal.
 template <typename State>
-[[nodiscard]] KIRA_DEVICE __forceinline__ State startPath(std::uint32_t pathIndex) noexcept {
+[[nodiscard]] KIRA_DEVICE __forceinline__ State startPath(flux::OptixPathIndex pathIndex) noexcept {
     auto const &batch = optixLaunchParams.batch;
     auto const sample = optixLaunchParams.getPathSample(pathIndex);
     auto const resolution = flux::Vec2u{batch.film.width, batch.film.height};
@@ -21,7 +21,8 @@ template <typename State>
 }
 
 /// \brief Claims the next camera path of the batch, or returns false when none is left.
-[[nodiscard]] KIRA_DEVICE __forceinline__ bool claimCameraPath(std::uint32_t &pathIndex) noexcept {
+[[nodiscard]] KIRA_DEVICE __forceinline__ bool
+claimCameraPath(flux::OptixPathIndex &pathIndex) noexcept {
     auto const ticket = atomicAdd(optixLaunchParams.nextCameraPath, 1ULL);
     if (ticket >= optixLaunchParams.batch.getPathCount())
         return false;

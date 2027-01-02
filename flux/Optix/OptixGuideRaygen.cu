@@ -6,7 +6,7 @@
 #include "flux/Scene/TriangleMeshImpl.h"
 
 namespace {
-KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
+KIRA_DEVICE __forceinline__ void traceGuides(flux::OptixPathIndex pathIndex) noexcept {
     auto const &params = optixLaunchParams;
     auto const integrator = flux::GuideIntegrator{
         .maxDepth = params.integrator.maxDepth,
@@ -38,7 +38,7 @@ KIRA_DEVICE __forceinline__ void traceGuides(std::uint32_t pathIndex) noexcept {
 extern "C" __global__ void __miss__empty() {} // NOLINT
 
 extern "C" __global__ void __raygen__guide() { // NOLINT
-    std::uint32_t pathIndex{};
+    flux::OptixPathIndex pathIndex{};
     while (claimCameraPath(pathIndex))
         traceGuides(pathIndex);
 }
