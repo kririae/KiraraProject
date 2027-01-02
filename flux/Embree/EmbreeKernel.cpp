@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include "flux/Embree/EmbreeContextImpl.h"
 #include "flux/Embree/EmbreeLaunchParams.h"
 #include "flux/Integrator/GuideIntegrator.h"
 #include "flux/Integrator/PathIntegratorImpl.h"

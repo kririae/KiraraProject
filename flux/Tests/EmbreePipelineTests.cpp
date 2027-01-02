@@ -18,7 +18,7 @@
 #include "TestUtils.h"
 #include "flux/Core/ResolvedPath.h"
 #include "flux/Embree/EmbreeAccumulationBuffer.h"
-#include "flux/Embree/EmbreeContext.h"
+#include "flux/Embree/EmbreeContextImpl.h"
 #include "flux/Embree/EmbreeHandler.h"
 #include "flux/IO/ImageIO.h"
 #include "flux/Integrator/PathIntegratorImpl.h"

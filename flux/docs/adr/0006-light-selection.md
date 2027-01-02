@@ -11,7 +11,7 @@ In tree mode, compare two estimates of unoccluded irradiance at each vertex.
 - S sums the normal-incidence irradiance of each distant light and one quarter of the integral of environment radiance over the sphere. The latter averages irradiance over receiver orientations and gives πL for a constant radiance L. Use the same weights to choose among infinite lights.
 - T is the importance of the root of the bounded light tree divided by π. A one-sided diffuse patch of area A has power πAL. Dividing by π recovers the far-field factor AL before the cosine and distance terms.
 
-Give infinite lights weight min(S, T) against T. This reserves at least half the samples for the tree wherever it has positive importance. If the tree has zero importance, give all samples to the infinite lights when present. Sampling and the probability used for multiple importance sampling share this choice.
+Give infinite lights weight min(S, T) against T. This reserves at least half the samples for the tree wherever it has positive importance. If the tree is empty, or has zero importance while S is positive, give all samples to the infinite lights. Sampling and the probability used for multiple importance sampling share this choice.
 
 ## Consequences
 
