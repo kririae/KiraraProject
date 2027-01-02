@@ -4,6 +4,7 @@
 #include <type_traits>
 
 #include "flux/Core/Logging.h"
+#include "flux/Core/MathUtils.h"
 #include "flux/Core/ResolvedPath.h"
 #include "flux/Scene/GridAsset.h"
 #include "flux/Scene/TXContext.h"
@@ -124,10 +125,11 @@ Spectrum GridVolume::getActiveMax() const noexcept {
 std::array<float, 12> GridVolume::getTransform() const noexcept {
     auto const &matF = gridAsset_->getMap().mMatF;
     auto const &vecF = gridAsset_->getMap().mVecF;
-    return {
+    std::array<float, 12> const transform{
         matF[0], matF[1], matF[2], vecF[0], //
         matF[3], matF[4], matF[5], vecF[1], //
         matF[6], matF[7], matF[8], vecF[2],
     };
+    return makeInvertible(transform);
 }
 } // namespace flux
