@@ -340,7 +340,7 @@ TEST(EmbreePipelineTests, FlatteningPreservesTranslation) {
     auto const ray = flux::Ray{.origin = {2.25F, 0.25F, 1.0F}, .direction = {0.0F, 0.0F, -1.0F}};
     flux::EmbreeContext::Hit hit{};
     ASSERT_TRUE(scene.intersect(ray, hit, flux::RayVisibility::Secondary));
-    EXPECT_FLOAT_EQ(scene.makeSurfaceInteraction(ray, hit).geometricNormal.z(), 1.0F);
+    EXPECT_FLOAT_EQ(scene.makeSurfaceInteraction(hit).geometricNormal.z(), 1.0F);
 }
 
 TEST(EmbreePipelineTests, RejectsAVisibleShaderEDF) {
@@ -422,7 +422,7 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
         };
         flux::EmbreeContext::Hit hit{};
         ASSERT_TRUE(scene.intersect(ray, hit, flux::RayVisibility::Secondary));
-        auto const hitIntr = scene.makeSurfaceInteraction(ray, hit);
+        auto const hitIntr = scene.makeSurfaceInteraction(hit);
 
         EXPECT_EQ(hit.primitiveIndex, primitiveIndex);
         EXPECT_EQ(hit.preliminary.elementIndex, elementIndex);
@@ -463,7 +463,7 @@ TEST(EmbreePipelineTests, ASampledPointMatchesAHitAtIt) {
         auto const ray = flux::Ray{.origin = receiver.position, .direction = light.wi};
         flux::EmbreeContext::Hit hit{};
         ASSERT_TRUE(scene.intersect(ray, hit, flux::RayVisibility::Secondary));
-        auto const hitIntr = scene.makeSurfaceInteraction(ray, hit);
+        auto const hitIntr = scene.makeSurfaceInteraction(hit);
         auto const hitPdf = flux::pdfDirectLight(scene, receiver, hitIntr);
         EXPECT_NEAR(hitPdf, light.pdf, 1e-4F * light.pdf);
         EXPECT_NEAR((hitIntr.geometricNormal - light.normal).norm(), 0.0F, 1e-5F);

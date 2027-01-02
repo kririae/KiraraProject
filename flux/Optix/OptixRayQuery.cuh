@@ -11,6 +11,7 @@
 #include "flux/Core/Ray.h"
 #include "flux/Optix/OptixInteraction.cuh"
 #include "flux/Scene/Geometry.h"
+#include "flux/Scene/GeometryImpl.h"
 #include "flux/Scene/SceneTable.h"
 #include "flux/Shading/Interaction.h"
 #include "kira/Compiler.h"
@@ -107,6 +108,10 @@ FLUX_RQ_F32(
 )
 FLUX_RQ_U32(rqGetCommittedPrimitiveIndex, _optix_rayquery_get_committed_primitive_index)
 FLUX_RQ_U32(rqGetCommittedInstanceId, _optix_rayquery_get_committed_instance_id)
+
+FLUX_RQ_F32X4(rqGetCommittedObjectToWorldRow0, _optix_rayquery_get_committed_object_to_world_row_0)
+FLUX_RQ_F32X4(rqGetCommittedObjectToWorldRow1, _optix_rayquery_get_committed_object_to_world_row_1)
+FLUX_RQ_F32X4(rqGetCommittedObjectToWorldRow2, _optix_rayquery_get_committed_object_to_world_row_2)
 
 FLUX_RQ_F32X4(rqGetCommittedWorldToObjectRow0, _optix_rayquery_get_committed_world_to_object_row_0)
 FLUX_RQ_F32X4(rqGetCommittedWorldToObjectRow1, _optix_rayquery_get_committed_world_to_object_row_1)
@@ -210,6 +215,18 @@ public:
         return detail::rqGetCommittedInstanceId(handle_);
     }
 
+    /// \brief Returns the three rows of the row-major 3x4 object-to-world affine transform.
+    ///
+    /// \pre \c hasCommittedHit() holds.
+    [[nodiscard]] KIRA_DEVICE KIRA_FORCEINLINE std::array<float4, 3>
+    getCommittedObjectToWorldRows() const noexcept {
+        return {
+            detail::rqGetCommittedObjectToWorldRow0(handle_),
+            detail::rqGetCommittedObjectToWorldRow1(handle_),
+            detail::rqGetCommittedObjectToWorldRow2(handle_),
+        };
+    }
+
     /// \brief Returns the three rows of the row-major 3x4 world-to-object affine transform.
     ///
     /// \pre \c hasCommittedHit() holds.
@@ -252,10 +269,9 @@ private:
     auto const &geometry = table.getGeometry(primitive.geometryIndex);
     auto const preliminary = query.getCommittedIntersection();
     auto const worldToObject = query.getCommittedWorldToObjectRows();
+    auto const objectToWorld = query.getCommittedObjectToWorldRows();
     surface = makeSurfaceInteraction(
-        geometry, preliminary, primitiveIndex, ray, [&](Vec3f const &normal) noexcept {
-        return transformTransposeVec(worldToObject.data(), normal);
-    }
+        geometry, preliminary, primitiveIndex, objectToWorld.data(), worldToObject.data()
     );
     return true;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -89,8 +90,10 @@ TriangleMesh::Impl::computeInteraction(PreliminaryIntersection const &preliminar
     }
 
     return {
-        .position = vertex0 + edge1 * u + edge2 * v,
+        .position = vertex0 + (edge1 * u + edge2 * v),
         .geometricNormal = normal,
+        .normalOffset = 2.0F * std::numeric_limits<float>::epsilon() *
+                        std::max(edge1.abs().hmax(), edge2.abs().hmax()),
         .shadingNormal = normals ? interpolateShadingNormal(
                                        {shadingNormal0, shadingNormal1, shadingNormal2},
                                        preliminary.coordinates, normal

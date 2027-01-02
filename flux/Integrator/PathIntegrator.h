@@ -72,9 +72,9 @@ public:
     }
 
     /// \brief Returns the ray that leaves the previous vertex.
-    [[nodiscard]] KIRA_HOST_DEVICE Ray getRay() const noexcept {
+    [[nodiscard]] KIRA_HOST_DEVICE Ray getRay(float normalOffset) const noexcept {
         return {
-            .origin = offsetRayOrigin(prevPosition, prevNormal, rayDirection),
+            .origin = offsetRayOrigin(prevPosition, prevNormal, rayDirection, normalOffset),
             .direction = rayDirection,
         };
     }

@@ -34,6 +34,9 @@ struct SurfaceInteraction {
     /// World-space normal defined by Geometry.
     Vec3f geometricNormal{};
 
+    /// Minimum ray offset along the geometric normal in world space.
+    float normalOffset{};
+
     /// World-space normal used for shading, in the hemisphere of \c geometricNormal.
     Vec3f shadingNormal{};
 
@@ -65,14 +68,14 @@ public:
     /// \brief Spawns a semi-infinite ray along \p direction.
     [[nodiscard]] KIRA_HOST_DEVICE Ray spawnRay(Vec3f const &direction) const noexcept {
         return {
-            .origin = offsetRayOrigin(position, geometricNormal, direction),
+            .origin = offsetRayOrigin(position, geometricNormal, direction, normalOffset),
             .direction = direction,
         };
     }
 
     [[nodiscard]] KIRA_HOST_DEVICE Ray
     spawnRayTo(Vec3f const &target, Vec3f const &targetNormal) const noexcept {
-        return flux::spawnRayTo(position, geometricNormal, target, targetNormal);
+        return flux::spawnRayTo(position, geometricNormal, target, targetNormal, normalOffset);
     }
 };
 

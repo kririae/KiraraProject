@@ -142,8 +142,7 @@ public:
     [[nodiscard]] bool isVisible(Ray const &ray) const noexcept;
 
     /// \brief Returns the world-space interaction at \p hit.
-    [[nodiscard]] SurfaceInteraction
-    makeSurfaceInteraction(Ray const &ray, Hit const &hit) const noexcept;
+    [[nodiscard]] SurfaceInteraction makeSurfaceInteraction(Hit const &hit) const noexcept;
 
     /// \brief Maps a geometry-space point through primitive \p primitiveIndex.
     [[nodiscard]] Vec3f
