@@ -21,6 +21,7 @@ enum class VolumeType : std::uint8_t {
     Box,
     FloatGrid,
     Fp8Grid,
+    Fp16Grid,
     Vec3fGrid,
 };
 
@@ -96,7 +97,7 @@ private:
 ///
 /// \par Properties
 /// - \c path: NanoVDB file.
-/// - \c grid: optional name of a float, Fp8, or Vec3f grid in the file, defaults to \c density.
+/// - \c grid: optional name of a grid in the file, defaults to \c density.
 class GridVolume final : public Volume {
     friend class TXContext;
 
@@ -123,7 +124,6 @@ private:
     Ref<GridAsset const> gridAsset_;
 };
 
-/// \tparam T Type of a voxel, \c float, \c nanovdb::Fp8, or \c nanovdb::Vec3f.
 template <typename T> struct GridVolume::Impl {
     using Value = std::conditional_t<std::is_same_v<T, nanovdb::Vec3f>, Spectrum, float>;
 
@@ -154,6 +154,7 @@ struct Volume::Impl {
         Spectrum constant;
         GridVolume::Impl<float> floatGrid;
         GridVolume::Impl<nanovdb::Fp8> fp8Grid;
+        GridVolume::Impl<nanovdb::Fp16> fp16Grid;
         GridVolume::Impl<nanovdb::Vec3f> vec3fGrid;
     } storage{.constant = Spectrum{1.0F}};
 
@@ -175,6 +176,8 @@ public:
             return function(storage.floatGrid);
         if (type == VolumeType::Fp8Grid)
             return function(storage.fp8Grid);
+        if (type == VolumeType::Fp16Grid)
+            return function(storage.fp16Grid);
         return function(storage.vec3fGrid);
     }
 };
