@@ -4,12 +4,11 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <type_traits>
 #include <vector>
 
-#include "flux/Core/Bounds.h"
 #include "flux/Core/Math.h"
+#include "flux/Core/Ray.h"
 #include "kira/Compiler.h"
 
 namespace flux {
@@ -20,52 +19,45 @@ class GridAsset;
 /// A bound covers every channel, in its brick and one voxel past each face.
 struct MajorantGrid {
     int log2BrickWidth{};
+
+    /// Brick zero of this grid, in the grid of bricks that starts at voxel zero.
     std::array<int, 3> minBrick{};
+
     std::array<int, 3> brickCount{};
 
     /// The bound of each brick, with X varying fastest.
     ///
     /// An empty brick holds -n, where n is the side in bricks of an empty cube that contains it. n
-    /// is a power of two, and the cube starts at a multiple of n from \c minBrick.
+    /// is a power of two, and the cube starts at a multiple of n.
     float const *values{};
 
 public:
-    /// \brief Returns the index of \p brick in \c values.
-    [[nodiscard]] KIRA_HOST_DEVICE std::size_t
-    getIndex(nanovdb::Coord const &brick) const noexcept {
-        auto const local = brick - nanovdb::Coord{minBrick[0], minBrick[1], minBrick[2]};
-        auto const row = static_cast<std::size_t>(local[2]) * brickCount[1] + local[1];
-        return row * brickCount[0] + local[0];
+    /// \brief Maps a ray from the space of the voxels to one in which brick \c i spans
+    /// \f$[i, i+1)\f$.
+    ///
+    /// The points of a brick are those that are nearest to its voxels.
+    [[nodiscard]] KIRA_HOST_DEVICE Ray toBrickSpace(Ray ray) const noexcept {
+        float const scale{1.0F / static_cast<float>(1 << log2BrickWidth)};
+        Vec3f const firstBrick{
+            static_cast<float>(minBrick[0]), static_cast<float>(minBrick[1]),
+            static_cast<float>(minBrick[2])
+        };
+        ray.origin = (ray.origin + Vec3f{0.5F}) * scale - firstBrick;
+        ray.direction = ray.direction * scale;
+        return ray;
     }
 
-    /// \brief Returns the brick of the voxel nearest to a point.
+    /// \brief Returns the brick nearest to a point.
     [[nodiscard]] KIRA_HOST_DEVICE nanovdb::Coord getBrick(Vec3f const &position) const noexcept {
-        auto brick = nanovdb::Coord::Floor(position + Vec3f{0.5F}) >> log2BrickWidth;
+        auto brick = nanovdb::Coord::Floor(position);
         for (int axis{0}; axis < 3; ++axis)
-            brick[axis] =
-                std::clamp(brick[axis], minBrick[axis], minBrick[axis] + brickCount[axis] - 1);
+            brick[axis] = std::clamp(brick[axis], 0, brickCount[axis] - 1);
         return brick;
     }
 
-    [[nodiscard]] KIRA_HOST_DEVICE float getMajorant(nanovdb::Coord const &brick) const noexcept {
-        return std::max(0.0F, values[getIndex(brick)]);
-    }
-
-    /// \brief Returns a box around \p brick in which its majorant holds.
-    ///
-    /// The box extends a quarter voxel past each face of the brick, or of its empty cube.
-    [[nodiscard]] KIRA_HOST_DEVICE Bounds3f
-    getTraversalBounds(nanovdb::Coord const &brick) const noexcept {
-        int const side{static_cast<int>(std::max(1.0F, -values[getIndex(brick)]))};
-        auto const local = brick - nanovdb::Coord{minBrick[0], minBrick[1], minBrick[2]};
-        auto const first = brick - (local & (side - 1));
-        nanovdb::Vec3f const voxel{first << log2BrickWidth};
-        Vec3f const firstVoxelCenter{voxel[0], voxel[1], voxel[2]};
-        float const width{static_cast<float>(side << log2BrickWidth)};
-        return {
-            .lower = firstVoxelCenter - Vec3f{0.75F},
-            .upper = firstVoxelCenter + Vec3f{width - 0.25F},
-        };
+    /// \brief Returns the index of \p brick in \c values.
+    [[nodiscard]] KIRA_HOST_DEVICE int getIndex(nanovdb::Coord const &brick) const noexcept {
+        return (brick[2] * brickCount[1] + brick[1]) * brickCount[0] + brick[0];
     }
 };
 

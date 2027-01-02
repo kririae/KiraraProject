@@ -127,7 +127,7 @@ buildMajorantGrid(nanovdb::NanoGrid<T> const &grid, CoordBBox const &voxels, int
             auto const brickVoxels =
                 CoordBBox::createCube(brick << log2BrickWidth, 1 << log2BrickWidth);
             float const majorant{computeMajorant<T>(accessor, brickVoxels.expandBy(1))};
-            values[layout.getIndex(brick)] = majorant > 0.0F ? majorant : -1.0F;
+            values[layout.getIndex(brick - origin)] = majorant > 0.0F ? majorant : -1.0F;
         }
     });
 
