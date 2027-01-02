@@ -21,11 +21,9 @@ PathIntegrator::Impl::onMiss(PathState &path, Scene const &scene) const noexcept
 
     Spectrum const Le{scene.lights.envMap->template eval<Evaluator>(path.rayDirection, angle)};
     float const weight{
-        path.prevDelta ? 1.0F
-                       : misWeight(
-                             path.rayDirectionPdf,
-                             pdfDirectLight(scene, path.getPrevLightCtx(), path.rayDirection)
-                         )
+        path.prevDelta
+            ? 1.0F
+            : misWeight(path, pdfDirectLight(scene, path.getPrevLightCtx(), path.rayDirection))
     };
     path.radiance = path.radiance + path.throughput * Le * weight;
 }
@@ -46,11 +44,8 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onSurfaceHit(
         Spectrum const Le{edfDispatcher.evaluate<Evaluator>(edf, intr, wo)};
 
         float const weight{
-            path.prevDelta
-                ? 1.0F
-                : misWeight(
-                      path.rayDirectionPdf, pdfDirectLight(scene, path.getPrevLightCtx(), intr)
-                  )
+            path.prevDelta ? 1.0F
+                           : misWeight(path, pdfDirectLight(scene, path.getPrevLightCtx(), intr))
         };
         path.radiance = path.radiance + path.throughput * Le * weight;
     }
@@ -109,7 +104,8 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE bool PathIntegrator::Impl::sampleMediumScatter
 
     if (medium.isEmissive() && path.depth < maxDepth) {
         float const uEmission{path.sampler.get1D(SampleUse::Emission, path.depth)};
-        Spectrum const Le{medium.sampleEmission(ray, mediumSample, uEmission)};
+        Vec3f const uFilter{path.sampler.get3D(SampleUse::Emission, path.depth)};
+        Spectrum const Le{medium.sampleEmission(ray, mediumSample, uEmission, uFilter)};
         path.radiance = path.radiance + path.throughput * Le;
     }
 
@@ -133,11 +129,13 @@ KIRA_HOST_DEVICE KIRA_FORCEINLINE ShadowRay PathIntegrator::Impl::onMediumScatte
     if (light.pdf > 0.0F) {
         float const value{intr.phase.eval(wo, light.wi)};
         // Phase sampling cannot reach a delta light.
-        float const weight{light.delta ? 1.0F : misWeight(light.pdf, value)};
-        shadowRay.ray = light.isInfLight()
-                            ? Ray{.origin = intr.position, .direction = light.wi}
-                            : spawnRayTo(intr.position, Vec3f{}, light.position, light.normal);
-        shadowRay.Ld = path.throughput * value * light.radiance * (weight / light.pdf);
+        float const weight{light.delta ? 1.0F : 1.0F - phaseWeight(value, light.pdf)};
+        if (weight > 0.0F) {
+            shadowRay.ray = light.isInfLight()
+                                ? Ray{.origin = intr.position, .direction = light.wi}
+                                : spawnRayTo(intr.position, Vec3f{}, light.position, light.normal);
+            shadowRay.Ld = path.throughput * value * light.radiance * (weight / light.pdf);
+        }
     }
 
     // ------------------------------------ Next ray -----------------------------------

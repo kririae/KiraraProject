@@ -34,7 +34,7 @@ A class that does the job of a class of the standard library mimics it, and its 
 
 1. Define the entity in one sentence, in the terms of the mental model that [design](../design/SKILL.md) defines: what it is, or what it does or returns. If the sentence needs "and", go back to design.
 2. List candidate words. [Survey](../survey/SKILL.md) how precedents and references use each. Drop words whose established meaning differs from your definition.
-3. Read each candidate at a use site. Omit what the scope and types imply. Add what a wider scope requires. Use a short form whenever readers can expand it unambiguously at the use site. Write `envMap` for `environmentMap`, `infLight` for `infiniteLight`, and `reflectionProb` for `reflectionProbability`.
+3. Read each candidate at a use site. Omit what the scope and types imply. Add what a wider scope requires. Use a short form whenever readers can expand it unambiguously at the use site. A short form drops modifiers, never the head noun: `deviceGrid` becomes `grid`, not `device`. Write `envMap` for `environmentMap`, `infLight` for `infiniteLight`, and `reflectionProb` for `reflectionProbability`.
 4. Check:
    1. For each new or renamed public name, write a naming entry in the design or the report: its definition, its candidates with their sources, the choice and why, and one use site. A name with no source is a fault, unless no precedent exists.
    2. Give an agent that has not read the code only the declarations of the new public names, without comments, and have it define each one. Rename each name that it defines differently from you.
@@ -47,7 +47,7 @@ Rename a bad name that you find in code you change.
 - `isNotEmpty`, or `disableCache = false`. A negation in a name doubles in every test of it.
 - `open()` with `destroy()`. Two operations that form a pair take a standard pair: `open` and `close`.
 - `mesh` for a list of meshes. A collection is plural.
-- `std::remove`, which moves the kept elements forward and leaves the size of the container unchanged. A word against its established meaning trips every reader, even in a standard library.
+- `flight` for a flight sample. `flight.weight` then reads as the weight of a flight.
 - `find` that throws when the key is absent. Elsewhere, `find` reports an absent key in its result, and `at` throws.
 - `clear()` on a class that mimics `std::vector`, where it frees the memory. A mimic keeps the standard meanings, and `std::vector::clear` keeps the capacity.
 - `takeChunk` for a function that hands out the next chunk of a loop without waiting. A queue's `take` waits for an item, as `BlockingQueue.take` in Java does. Schedulers claim or fetch work, or return the next item, as `GOMP_loop_dynamic_next` does.

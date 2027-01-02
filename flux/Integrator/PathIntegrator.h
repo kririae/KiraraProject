@@ -204,6 +204,25 @@ public:
         }
 
     private:
+        /// \brief Returns the weight of the light that the ray of \p path reaches.
+        ///
+        /// A light sample at the previous vertex gets the rest.
+        [[nodiscard]] KIRA_HOST_DEVICE static float
+        misWeight(PathState const &path, float lightPdf) noexcept {
+            bool const fromMedium{path.prevNormal.norm2() == 0.0F};
+            return fromMedium ? phaseWeight(path.rayDirectionPdf, lightPdf)
+                              : misWeight(path.rayDirectionPdf, lightPdf);
+        }
+
+        /// \brief Returns the weight of a phase sample.
+        ///
+        /// A light sample of the same direction gets the rest, which is zero where its PDF is no
+        /// more than that of the phase function.
+        [[nodiscard]] KIRA_HOST_DEVICE static float
+        phaseWeight(float phasePdf, float lightPdf) noexcept {
+            return phasePdf >= lightPdf ? 1.0F : phasePdf / lightPdf;
+        }
+
         /// \brief Returns the power-heuristic weight for the technique that drew the sample.
         [[nodiscard]] KIRA_HOST_DEVICE static float
         misWeight(float samplePdf, float otherPdf) noexcept {

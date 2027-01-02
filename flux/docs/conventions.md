@@ -29,7 +29,7 @@ How FLux writes C++, beyond what `.clang-format` and `.clang-tidy` check.
   - An interaction is the data that shading reads at a point. A point that light sampling chose has one too.
   - A vertex is the camera or the point of an event. The word is for comments, not for types or variables.
   - A path scatters at an event when it leaves along a new direction. Otherwise it ends there.
-- A formula uses the short symbols of its field, so that the math stands out. Each of these has one meaning in the transport through a medium:
+- The local variables of a formula are the symbols of its field, as in pbrt, and not words, so that the math stands out. Each of these has one meaning in the transport through a medium:
   - `t` is a distance along a ray, and `s` is a length from the start of its interval.
   - `u` holds uniform random numbers.
   - `d` is the density at a point.
@@ -38,6 +38,8 @@ How FLux writes C++, beyond what `.clang-format` and `.clang-tidy` check.
   - `c` is a color channel, and `pRgb` holds the probability of each.
   - `pdf` is a probability density, and `p` is a probability. `pT` is that of a real collision.
   - `w` is the weight of a medium sample so far, and `wT` is its part that a real collision takes.
+  - `q` is the rate per unit length at which a sampled distance covers a position, as the extinction is that of a scatter.
+  - `m` is the majorant of the emission, and `P` is its integral along the ray so far. A suffix names a point, such as the `x` of `qx`. [ADR 0007](adr/0007-volume-emission.md) defines the points.
 - Name a local interaction `intr`. Where two are in scope, give each a prefix, such as `surfaceIntr` and `mediumIntr`. A `GeometryInteraction` is `geomIntr`.
 - A value that fully describes what to build is a spec, named `XSpec`. Equal specs build the same result. A spec holds values only, never a pointer to a live object, since a new object at the same address would compare equal.
 - Give a new type that only wraps CUDA the prefix `Cuda`, and a new type of the OptiX backend the prefix `Optix`.

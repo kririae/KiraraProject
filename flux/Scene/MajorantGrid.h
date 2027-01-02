@@ -16,7 +16,7 @@ class GridAsset;
 
 /// \brief An upper bound on the values of a grid in each brick of voxels.
 ///
-/// A bound covers every channel, in its brick and at its upper faces.
+/// A bound covers every channel, in its brick and one voxel past it on each side.
 struct MajorantGrid {
     int log2BrickWidth{};
 
@@ -35,14 +35,15 @@ public:
     /// \brief Maps a ray from the space of the voxels to one in which brick \c i spans
     /// \f$[i, i+1)\f$.
     ///
-    /// At a point of a brick, trilinear interpolation reads only voxels that its bound covers.
+    /// Faces lie halfway between voxel centers. At a point of a brick, or up to half a voxel
+    /// outside it, trilinear interpolation reads only voxels that its bound covers.
     [[nodiscard]] KIRA_HOST_DEVICE Ray toBrickSpace(Ray ray) const noexcept {
         float const scale{1.0F / static_cast<float>(1 << log2BrickWidth)};
         Vec3f const firstBrick{
             static_cast<float>(minBrick[0]), static_cast<float>(minBrick[1]),
             static_cast<float>(minBrick[2])
         };
-        ray.origin = ray.origin * scale - firstBrick;
+        ray.origin = (ray.origin + Vec3f{0.5F}) * scale - firstBrick;
         ray.direction = ray.direction * scale;
         return ray;
     }

@@ -26,6 +26,12 @@ struct MediumSample {
 
     /// Distance along the ray. Valid only if \c scatters.
     float distance{};
+
+    /// Density where the flight scatters. Valid only if \c scatters.
+    Spectrum density{};
+
+    /// The filter draw that found \c density. Valid only if \c scatters and the density is a grid.
+    Vec3f uFilter{};
 };
 
 /// \brief A participating medium, which absorbs, scatters, and emits light.
@@ -178,10 +184,11 @@ public:
     /// Its product with the throughput of the path after the flight is unbiased on average over
     /// flights.
     ///
-    /// \pre \p mediumSample comes from \c sampleFreeFlight for \p worldRay. \p u is uniform in
-    /// \f$[0,1)\f$.
-    [[nodiscard]] KIRA_HOST_DEVICE Spectrum
-    sampleEmission(Ray const &worldRay, MediumSample const &mediumSample, float u) const noexcept;
+    /// \pre \p mediumSample comes from \c sampleFreeFlight for \p worldRay. \p u and
+    /// \p uFilter are uniform in \f$[0,1)\f$ and \f$[0,1)^3\f$.
+    [[nodiscard]] KIRA_HOST_DEVICE Spectrum sampleEmission(
+        Ray const &worldRay, MediumSample const &mediumSample, float u, Vec3f const &uFilter
+    ) const noexcept;
 
     [[nodiscard]] KIRA_HOST_DEVICE MediumInteraction
     makeInteraction(Ray const &worldRay, float distance) const noexcept;
@@ -199,7 +206,7 @@ private:
 
     template <typename Grid>
     [[nodiscard]] KIRA_HOST_DEVICE MediumSample spectralTracking(
-        Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f u,
+        Grid const &grid, Ray const &volumeRay, Spectrum const &pRgb, Vec2f const &u,
         IndependentSampler::Impl sampler
     ) const noexcept;
     template <typename Grid>
