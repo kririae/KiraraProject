@@ -203,7 +203,7 @@ TEST(ShadingTests, StopsVisibilityRaysBeforeTheEmitterAfterOffsetting) {
     EXPECT_LT(grazing(grazing.maxDistance).y(), 1.0F - 1.0e-5F);
 
     auto const infinite = surface.spawnRay(d.normalize());
-    EXPECT_EQ(infinite.maxDistance, std::numeric_limits<float>::max());
+    EXPECT_EQ(infinite.maxDistance, flux::Ray{}.maxDistance);
     EXPECT_EQ(infinite.direction, d.normalize());
 }
 
