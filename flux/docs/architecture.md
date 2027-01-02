@@ -28,3 +28,4 @@ How FLux applies the [design skill](../../.agents/skills/design/SKILL.md) to its
 - Empirical notes on temporal denoising, which reuses the previous image, are in [temporal-denoising](research/temporal-denoising.md).
 - [ADR 0004](adr/0004-udim-textures.md) describes how UDIM multi-tile textures are discovered, stored, and sampled across OptiX and Embree.
 - [ADR 0006](adr/0006-light-selection.md) explains how the light tree splits direct light samples between infinite and bounded lights.
+- [ADR 0007](adr/0007-volume-emission.md) explains how a path gathers the emission of a medium.

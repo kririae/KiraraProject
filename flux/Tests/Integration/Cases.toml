@@ -93,6 +93,17 @@ expected = [0.13533528, 1.0, 0.13533528]
 mae = 0.002
 rmse = 0.003
 
+# The medium only absorbs, and emits in proportion to its density. A view along one axis equals
+# emission_scale * (1 - exp(-sigma_t * L)) / sigma_t for the integral L of the density, and
+# emission_scale * L in red, which has no extinction.
+[[case]]
+id = "grid_emission"
+scene = "Medium/GridEmission.toml"
+spp = 1048576
+expected = [1.0, 0.86466472, 0.98168436]
+mae = 0.002
+rmse = 0.003
+
 [[case]]
 id = "cbox"
 scene = "Cbox/Cbox.toml"

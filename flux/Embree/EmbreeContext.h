@@ -106,8 +106,9 @@ private:
     /// Keeps the grids read by \c worldMedium_ alive until the next sync.
     std::vector<Ref<GridAsset const>> worldGrids_;
 
-    /// The majorant grid read by \c worldMedium_.
-    MajorantGridData majorantGridData_;
+    /// The majorant grids read by \c worldMedium_.
+    MajorantGridData densityMajorantGridData_;
+    MajorantGridData emissionMajorantGridData_;
     Medium::Impl worldMedium_{};
 };
 

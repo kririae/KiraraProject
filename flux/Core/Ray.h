@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
 #include "flux/Core/EnumFlags.h"
 #include "flux/Core/Math.h"
@@ -35,7 +34,8 @@ struct Ray {
 
     float minDistance{0.0F};
 
-    float maxDistance{std::numeric_limits<float>::max()};
+    /// The default reaches past any scene, and its square is finite.
+    float maxDistance{1.0e18F};
 
 public:
     /// \brief Returns the point at \p distance.

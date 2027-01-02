@@ -43,11 +43,13 @@ enum class SampleUse : std::uint8_t {
     FreeFlight,
     /// Direction from the phase function of a medium.
     Phase,
+    /// Emission of a medium along a free flight.
+    Emission,
 };
 
 /// Number of \c SampleUse values.
-inline constexpr std::uint32_t sampleUseCount = 7;
-static_assert(static_cast<std::uint32_t>(SampleUse::Phase) + 1 == sampleUseCount);
+inline constexpr std::uint32_t sampleUseCount = 8;
+static_assert(static_cast<std::uint32_t>(SampleUse::Emission) + 1 == sampleUseCount);
 
 /// \brief Host-side sampling configuration selected by a context.
 ///

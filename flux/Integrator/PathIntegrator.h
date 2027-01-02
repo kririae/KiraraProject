@@ -156,7 +156,7 @@ public:
 
         /// \brief Samples the distance at which a path scatters in the medium.
         ///
-        /// Updates the throughput of the path.
+        /// Updates the throughput of the path, and adds the emission of the medium up to there.
         ///
         /// \param ray Ray of the path, which ends at the surface hit if there is one.
         /// \param distance Set only if the path scatters.

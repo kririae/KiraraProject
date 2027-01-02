@@ -1698,7 +1698,7 @@ TEST(OptixFuzzUpdateTests, FollowsEveryInputOfTheMajorantGrid) {
         GTEST_SKIP() << "Stream-ordered CUDA allocation is unavailable";
 
     auto const getLog2BrickWidth = [](Rig const &rig) {
-        return rig.context->getWorldMedium()->computeLog2BrickWidth();
+        return rig.context->getWorldMedium()->computeDensityLog2BrickWidth();
     };
 
     Spec::Medium medium{

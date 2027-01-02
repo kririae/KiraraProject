@@ -218,12 +218,19 @@ public:
     };
 
     void syncMedium();
-    void syncMajorantGrid();
+
+    /// \brief Returns the majorant grid of \p volume, which \p entry owns.
+    ///
+    /// It is empty if \p volume is not a grid.
+    [[nodiscard]] MajorantGrid syncMajorantGrid(
+        std::optional<MajorantGridEntry> &entry, Ref<Volume const> const &volume, int log2BrickWidth
+    );
 
     OptixGridPool gridPool{getStream(), memoryPool};
 
-    /// Set iff the density of the world medium is a grid.
-    std::optional<MajorantGridEntry> majorantGrid;
+    /// Each is set iff its volume of the world medium is a grid.
+    std::optional<MajorantGridEntry> densityMajorantGridEntry;
+    std::optional<MajorantGridEntry> emissionMajorantGridEntry;
     Medium::Impl worldMedium{};
 };
 
@@ -288,46 +295,54 @@ void OptixContext::pImpl::sync() {
 
 void OptixContext::pImpl::syncMedium() {
     gridPool.sync(context);
-    syncMajorantGrid();
 
     worldMedium = {};
     auto const medium = context.getWorldMedium();
-    if (!medium)
+    if (!medium) {
+        densityMajorantGridEntry.reset();
+        emissionMajorantGridEntry.reset();
         return;
+    }
 
     auto const getVolumeImpl = [&](Ref<Volume const> const &volume) {
         auto const gridVolume = volume.dynamicCast<GridVolume const>();
         return gridVolume ? gridPool.getImpl(gridVolume->getGridAsset()->getId())
                           : volume->getImpl();
     };
+    auto const &density = medium->getDensity();
+    auto const &emission = medium->getEmission();
+    auto const densityMajorantGrid =
+        syncMajorantGrid(densityMajorantGridEntry, density, medium->computeDensityLog2BrickWidth());
+    auto const emissionMajorantGrid =
+        syncMajorantGrid(emissionMajorantGridEntry, emission, Medium::emissionLog2BrickWidth);
     worldMedium = medium->makeImpl(
-        getVolumeImpl(medium->getDensity()), majorantGrid ? majorantGrid->impl : MajorantGrid{},
-        getVolumeImpl(medium->getAlbedo())
+        getVolumeImpl(density), densityMajorantGrid, //
+        getVolumeImpl(medium->getAlbedo()),          //
+        getVolumeImpl(emission), emissionMajorantGrid
     );
 }
 
-void OptixContext::pImpl::syncMajorantGrid() {
-    auto const medium = context.getWorldMedium();
-    auto const density = medium ? medium->getDensity().dynamicCast<GridVolume const>() : nullptr;
-    if (!density) {
-        majorantGrid.reset();
-        return;
+MajorantGrid OptixContext::pImpl::syncMajorantGrid(
+    std::optional<MajorantGridEntry> &entry, Ref<Volume const> const &volume, int log2BrickWidth
+) {
+    auto const gridVolume = volume.dynamicCast<GridVolume const>();
+    if (!gridVolume) {
+        entry.reset();
+        return {};
     }
 
-    auto const &asset = *density->getGridAsset();
-    auto const key = MajorantGridKey{
-        .assetId = asset.getId(),
-        .log2BrickWidth = medium->computeLog2BrickWidth(),
-    };
-    if (majorantGrid && majorantGrid->key == key)
-        return;
+    auto const &asset = *gridVolume->getGridAsset();
+    auto const key = MajorantGridKey{.assetId = asset.getId(), .log2BrickWidth = log2BrickWidth};
+    if (entry && entry->key == key)
+        return entry->impl;
 
-    majorantGrid.reset();
+    entry.reset();
     auto const data = buildMajorantGrid(asset, key.log2BrickWidth);
     DeviceBuffer<float> values{getStream(), memoryPool};
     values.copyFromHostAndWait(data.values);
     auto const impl = makeMajorantGrid(data, values.data());
-    majorantGrid = MajorantGridEntry{.key = key, .values = std::move(values), .impl = impl};
+    entry = MajorantGridEntry{.key = key, .values = std::move(values), .impl = impl};
+    return impl;
 }
 
 void OptixContext::pImpl::syncGeometry() {
