@@ -171,11 +171,6 @@ public:
     [[nodiscard]] KIRA_HOST_DEVICE inline float
     getTriangleArea(std::uint32_t triangle) const noexcept;
 
-    /// \brief Interpolates the shading normal, or returns \p geometricNormal.
-    [[nodiscard]] KIRA_HOST_DEVICE inline Vec3f interpolateShadingNormal(
-        PreliminaryIntersection const &preliminary, Vec3f const &geometricNormal
-    ) const noexcept;
-
     /// \brief Interpolates \p cornerNormals at \p coordinates, or returns \p geometricNormal
     ///        when the result has no direction.
     [[nodiscard]] KIRA_HOST_DEVICE static inline Vec3f interpolateShadingNormal(

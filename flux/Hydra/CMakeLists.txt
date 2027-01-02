@@ -5,6 +5,9 @@ if((NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
    OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
     message(FATAL_ERROR "The Hydra delegate requires x64 Windows or Linux")
 endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    message(FATAL_ERROR "The Hydra delegate requires GCC on Linux, not ${CMAKE_CXX_COMPILER_ID}")
+endif()
 
 set(KRR_HFS
     ""

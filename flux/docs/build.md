@@ -3,6 +3,7 @@
 How FLux applies the [verify skill](../../.agents/skills/verify/SKILL.md).
 
 - Clone with `git clone --recurse-submodules`. Install CMake, Ninja, and a CUDA Toolkit that supports the host compiler.
+- On Linux, install Clang, the default compiler for C and C++ that the root `CMakeLists.txt` sets. NVCC still uses GCC for CUDA host code. hdFLux needs GCC, since the USD headers define `TfHashMap` under Clang as another type than the libraries of Houdini use.
 - On Windows, configure from an x64 Visual Studio developer shell. To use Clang for C and C++, set `CC` and `CXX` to `clang-cl` before the first configure. NVCC still uses MSVC for CUDA host code.
 - Configure the main worktree with `cmake --preset flux`. Configure other worktrees with `tools/worktree-add.sh --preset flux <path>`. Build with `cmake --build --preset flux`.
 - The option `KRR_BUILD_FLUX_HYDRA` of the root `CMakeLists.txt` builds hdFLux. `flux/Hydra/CMakeLists.txt` says what it needs.

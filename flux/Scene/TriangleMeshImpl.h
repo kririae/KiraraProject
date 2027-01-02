@@ -19,19 +19,6 @@ TriangleMesh::Impl::getTriangleArea(std::uint32_t triangle) const noexcept {
 }
 
 KIRA_HOST_DEVICE inline Vec3f TriangleMesh::Impl::interpolateShadingNormal(
-    PreliminaryIntersection const &preliminary, Vec3f const &geometricNormal
-) const noexcept {
-    if (!normals)
-        return geometricNormal;
-
-    auto const indices = normalIndices[preliminary.elementIndex];
-    return interpolateShadingNormal(
-        {normals[indices[0]], normals[indices[1]], normals[indices[2]]}, preliminary.coordinates,
-        geometricNormal
-    );
-}
-
-KIRA_HOST_DEVICE inline Vec3f TriangleMesh::Impl::interpolateShadingNormal(
     std::array<Vec3f, 3> const &cornerNormals, Vec2f const &coordinates,
     Vec3f const &geometricNormal
 ) noexcept {
